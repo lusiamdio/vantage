@@ -13,6 +13,7 @@ import {
   saveRoadmapMilestonesToSupabase,
 } from '../../services/supabase';
 import { getTranslator, SupportedLanguage } from '../../services/i18n';
+import { useI18n } from '../../services/i18nContext';
 
 interface CareerRoadmapViewProps {
   targetCareer: CareerMatch | null;
@@ -24,59 +25,139 @@ interface CareerRoadmapViewProps {
   onOpenReport: () => void;
 }
 
+type TrFn = (en: string, fr: string, pt: string) => string;
+
+function translatePhase(phase: RoadmapMilestone['phase'], tr: TrFn): string {
+  switch (phase) {
+    case '0-3 Months (Immediate Skills)':
+      return tr('0-3 Months (Immediate Skills)', '0-3 Mois (Compétences immédiates)', '0-3 Meses (Competências Imediatas)');
+    case '3-12 Months (Accreditation)':
+      return tr('3-12 Months (Accreditation)', '3-12 Mois (Accréditation)', '3-12 Meses (Acreditação)');
+    case '1-2 Years (Practical Mastery)':
+      return tr('1-2 Years (Practical Mastery)', '1-2 Ans (Maîtrise pratique)', '1-2 Anos (Domínio Prático)');
+    case '2-5 Years (Leadership & Impact)':
+      return tr('2-5 Years (Leadership & Impact)', '2-5 Ans (Leadership & Impact)', '2-5 Anos (Liderança e Impacto)');
+    default:
+      return phase;
+  }
+}
+
+function translateCategory(category: RoadmapMilestone['category'], tr: TrFn): string {
+  switch (category) {
+    case 'Skill Acquisition':
+      return tr('Skill Acquisition', 'Acquisition de compétences', 'Aquisição de Competências');
+    case 'Mentorship':
+      return tr('Mentorship', 'Mentorat', 'Mentoria');
+    case 'Certification':
+      return tr('Certification', 'Certification', 'Certificação');
+    case 'Project / Internship':
+      return tr('Project / Internship', 'Projet / Stage', 'Projeto / Estágio');
+    case 'Academic / Degree':
+      return tr('Academic / Degree', 'Académique / Diplôme', 'Académico / Licenciatura');
+    default:
+      return category;
+  }
+}
+
 function buildDefaultMilestones(
   targetCareer: CareerMatch,
-  userProfile?: UserProfile | null
+  userProfile?: UserProfile | null,
+  tr: TrFn = (en) => en
 ): RoadmapMilestone[] {
   return [
     {
       id: `${targetCareer.id}_m1`,
       phase: '0-3 Months (Immediate Skills)',
-      title: 'Targeted Technical Foundation & Micro-credentials',
-      description: `Complete introductory coursework in ${targetCareer.essentialSkills?.[0] || 'core technical competencies'} and ${targetCareer.essentialSkills?.[1] || 'domain methodologies'}. Build a public Git repository showcasing a working prototype.`,
+      title: tr(
+        'Targeted Technical Foundation & Micro-credentials',
+        'Bases techniques ciblées & micro-certifications',
+        'Base Técnica Direcionada e Microcredenciais'
+      ),
+      description: tr(
+        `Complete introductory coursework in ${targetCareer.essentialSkills?.[0] || 'core technical competencies'} and ${targetCareer.essentialSkills?.[1] || 'domain methodologies'}. Build a public Git repository showcasing a working prototype.`,
+        `Suivez une formation d’introduction en ${targetCareer.essentialSkills?.[0] || 'compétences techniques clés'} et ${targetCareer.essentialSkills?.[1] || 'méthodologies métier'}. Créez un dépôt Git public présentant un prototype fonctionnel.`,
+        `Conclua cursos introdutórios em ${targetCareer.essentialSkills?.[0] || 'competências técnicas essenciais'} e ${targetCareer.essentialSkills?.[1] || 'metodologias da área'}. Crie um repositório Git público com um protótipo funcional.`
+      ),
       category: 'Skill Acquisition',
       completed: false,
     },
     {
       id: `${targetCareer.id}_m2`,
       phase: '0-3 Months (Immediate Skills)',
-      title: 'Psychometric Profile Alignment & Mentorship Onboarding',
-      description:
+      title: tr(
+        'Psychometric Profile Alignment & Mentorship Onboarding',
+        'Alignement du profil psychométrique & mentorat',
+        'Alinhamento do Perfil Psicométrico e Integração em Mentoria'
+      ),
+      description: tr(
         'Connect with a senior industry mentor registered through accredited professional bodies or national engineering and occupational councils.',
+        'Connectez-vous avec un mentor senior inscrit auprès d’organismes professionnels accrédités ou de conseils nationaux d’ingénierie et de métiers.',
+        'Ligue-se a um mentor sénior registado em ordens profissionais acreditadas ou conselhos nacionais de engenharia e ocupações.'
+      ),
       category: 'Mentorship',
       completed: false,
     },
     {
       id: `${targetCareer.id}_m3`,
       phase: '3-12 Months (Accreditation)',
-      title: 'Formal Professional Certification Examination',
-      description: `Prepare for and pass ${targetCareer.globalCertifications?.[0] || 'the primary industry accreditation credential'}.`,
+      title: tr(
+        'Formal Professional Certification Examination',
+        'Examen officiel de certification professionnelle',
+        'Exame Formal de Certificação Profissional'
+      ),
+      description: tr(
+        `Prepare for and pass ${targetCareer.globalCertifications?.[0] || 'the primary industry accreditation credential'}.`,
+        `Préparez et obtenez ${targetCareer.globalCertifications?.[0] || 'la certification sectorielle principale'}.`,
+        `Prepare-se e obtenha aprovação em ${targetCareer.globalCertifications?.[0] || 'a principal credencial de acreditação da indústria'}.`
+      ),
       category: 'Certification',
       completed: false,
     },
     {
       id: `${targetCareer.id}_m4`,
       phase: '3-12 Months (Accreditation)',
-      title: 'Applied Industrial Residency or Fellowship',
-      description:
+      title: tr(
+        'Applied Industrial Residency or Fellowship',
+        'Résidence industrielle appliquée ou bourse pratique',
+        'Residência Industrial Aplicada ou Bolsa Prática'
+      ),
+      description: tr(
         'Undertake a 6-month hands-on fellowship or commercial apprenticeship focused on enterprise architecture and scalable deployments.',
+        'Réalisez une immersion pratique ou un apprentissage commercial de 6 mois axé sur l’architecture d’entreprise et les déploiements évolutifs.',
+        'Realize uma bolsa prática ou estágio comercial de 6 meses focado em arquitetura empresarial e implementações escaláveis.'
+      ),
       category: 'Project / Internship',
       completed: false,
     },
     {
       id: `${targetCareer.id}_m5`,
       phase: '1-2 Years (Practical Mastery)',
-      title: 'Lead Production Rollout in Target Market',
-      description: `Execute a multi-stakeholder deployment adhering to regional data sovereignty (POPIA/NDPA) and infrastructure requirements in ${userProfile?.country || 'your target jurisdiction'}.`,
+      title: tr(
+        'Lead Production Rollout in Target Market',
+        'Diriger un déploiement en production sur le marché cible',
+        'Liderar Implementação em Produção no Mercado-Alvo'
+      ),
+      description: tr(
+        `Execute a multi-stakeholder deployment adhering to regional data sovereignty (POPIA/NDPA) and infrastructure requirements in ${userProfile?.country || 'your target jurisdiction'}.`,
+        `Pilotez un déploiement multipartite conforme aux exigences régionales de souveraineté des données (POPIA/NDPA) et d’infrastructure dans ${userProfile?.country || 'votre juridiction cible'}.`,
+        `Execute uma implementação multipartidária em conformidade com a soberania regional de dados (POPIA/NDPA) e requisitos de infraestrutura em ${userProfile?.country || 'a sua jurisdição-alvo'}.`
+      ),
       category: 'Project / Internship',
       completed: false,
     },
     {
       id: `${targetCareer.id}_m6`,
       phase: '2-5 Years (Leadership & Impact)',
-      title: 'Executive Technical & Strategic Leadership',
-      description:
+      title: tr(
+        'Executive Technical & Strategic Leadership',
+        'Leadership technique et stratégique exécutif',
+        'Liderança Técnica e Estratégica Executiva'
+      ),
+      description: tr(
         'Scale engineering or product teams, participate in national policy consultations, and sponsor junior development cohorts.',
+        'Faites évoluer des équipes d’ingénierie ou produit, participez aux consultations publiques nationales et parrainez de jeunes cohortes.',
+        'Escale equipas de engenharia ou produto, participe em consultas de política nacional e oriente coortes júniores em desenvolvimento.'
+      ),
       category: 'Academic / Degree',
       completed: false,
     },
@@ -87,17 +168,19 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
   targetCareer,
   userProfile,
   settings,
-  language = 'en',
+  language: propLanguage,
   aiSeedMilestones,
   onBrowseCareers,
   onOpenReport,
 }) => {
+  const { language: ctxLanguage, tr } = useI18n();
+  const language = propLanguage || ctxLanguage;
   const t = getTranslator(language);
   const showForecasts = settings?.showPredictiveForecasts ?? true;
   const userId = userProfile?.id || 'usr_guest';
 
   const [milestones, setMilestones] = useState<RoadmapMilestone[]>(() =>
-    targetCareer ? buildDefaultMilestones(targetCareer, userProfile) : []
+    targetCareer ? buildDefaultMilestones(targetCareer, userProfile, tr) : []
   );
   const [syncBadge, setSyncBadge] = useState<string | null>(null);
   const [newTitle, setNewTitle] = useState('');
@@ -111,12 +194,12 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
     } catch {
       // ignore local cache write error
     }
-    setSyncBadge('Saving...');
+    setSyncBadge(tr('Saving...', 'Enregistrement...', 'A guardar...'));
     const ok = await savePlatformRoadmap(userId, targetCareer.id, updated);
     if (userProfile?.id) {
       await saveRoadmapMilestonesToSupabase(userProfile.id, targetCareer.id, updated);
     }
-    setSyncBadge(ok ? 'Synced' : 'Saved locally');
+    setSyncBadge(ok ? tr('Synced', 'Synchronisé', 'Sincronizado') : tr('Saved locally', 'Enregistré localement', 'Guardado localmente'));
     setTimeout(() => setSyncBadge(null), 2500);
   };
 
@@ -130,7 +213,7 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
     const cacheKey = `vantage_roadmap_${userId}_${targetCareer.id}`;
 
     const hydrate = async () => {
-      const defaults = buildDefaultMilestones(targetCareer, userProfile);
+      const defaults = buildDefaultMilestones(targetCareer, userProfile, tr);
       let loaded: RoadmapMilestone[] | null = null;
 
       if (userProfile?.id) {
@@ -164,7 +247,7 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [targetCareer?.id, userId, aiSeedMilestones]);
+  }, [targetCareer?.id, userId, aiSeedMilestones, language]);
 
   if (!targetCareer) {
     return (
@@ -175,20 +258,24 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
           </div>
           <div className="space-y-2">
             <span className="text-[10px] font-mono text-teal-400 uppercase tracking-widest font-bold block">
-              Career Roadmap Empty
+              {tr('Career Roadmap Empty', 'Feuille de route vide', 'Roteiro de Carreira Vazio')}
             </span>
             <h1 className="text-2xl font-bold text-white tracking-tight">
-              No Target Career Selected Yet
+              {tr('No Target Career Selected Yet', 'Aucun métier cible sélectionné', 'Nenhuma Carreira-Alvo Selecionada')}
             </h1>
             <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-              Select a matched occupation from the Occupational Matching Engine to generate a phased 0–5 year milestone roadmap tailored to your psychometric profile.
+              {tr(
+                'Select a matched occupation from the Occupational Matching Engine to generate a phased 0–5 year milestone roadmap tailored to your psychometric profile.',
+                'Sélectionnez un métier correspondant dans le moteur professionnel pour générer une feuille de route sur 0 à 5 ans adaptée à votre profil psychométrique.',
+                'Selecione uma ocupação correspondente no Motor de Correspondência para gerar um roteiro faseado de 0 a 5 anos adaptado ao seu perfil psicométrico.'
+              )}
             </p>
           </div>
           <button
             onClick={onBrowseCareers}
             className="px-6 py-3 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors shadow-sm"
           >
-            Browse Occupational Matches →
+            {tr('Browse Occupational Matches →', 'Parcourir les métiers correspondants →', 'Explorar Correspondências Ocupacionais →')}
           </button>
         </div>
       </div>
@@ -216,7 +303,11 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
       id: `m_${Date.now()}`,
       phase: newPhase,
       title: newTitle.trim(),
-      description: 'User-defined strategic action milestone.',
+      description: tr(
+        'User-defined strategic action milestone.',
+        'Jalon d’action stratégique défini par l’utilisateur.',
+        'Marco de ação estratégica definido pelo utilizador.'
+      ),
       category: 'Skill Acquisition',
       completed: false,
     };
@@ -245,7 +336,7 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
           <div className="flex items-center gap-2 text-xs text-slate-400 mb-2">
             <span>{t.roadmap}</span>
             <span aria-hidden="true">·</span>
-            <span>ISCO {targetCareer.iscoCode}</span>
+            <span>{tr('ISCO', 'CITP', 'CIUO')} {targetCareer.iscoCode}</span>
             <span aria-hidden="true">·</span>
             <span className="text-teal-400 font-medium">{targetCareer.demandTier}</span>
             {syncBadge && (
@@ -261,12 +352,20 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
           </h1>
 
           <p className="text-sm text-slate-300 max-w-2xl leading-relaxed">
-            Personalized Career Progression Roadmap tailored for{' '}
-            <strong className="text-white">{userProfile?.fullName || 'the Candidate'}</strong>
+            {tr(
+              'Personalized Career Progression Roadmap tailored for ',
+              'Feuille de route de progression professionnelle personnalisée pour ',
+              'Roteiro Personalizado de Progressão na Carreira adaptado para '
+            )}
+            <strong className="text-white">{userProfile?.fullName || tr('the Candidate', 'le candidat', 'o Candidato')}</strong>
             {userProfile?.city || userProfile?.country
               ? ` (${[userProfile.city, userProfile.country].filter(Boolean).join(', ')})`
               : ''}
-            . Track completion of critical skills, university credits, and professional certifications.
+            {tr(
+              '. Track completion of critical skills, university credits, and professional certifications.',
+              '. Suivez l’acquisition des compétences critiques, crédits universitaires et certifications professionnelles.',
+              '. Acompanhe a conclusão de competências críticas, créditos académicos e certificações profissionais.'
+            )}
           </p>
         </div>
 
@@ -275,7 +374,7 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
             onClick={onBrowseCareers}
             className="px-4 py-2.5 text-xs font-semibold text-slate-300 hover:text-white bg-slate-950 rounded-xl transition-colors whitespace-nowrap shrink-0"
           >
-            Switch Target Track
+            {tr('Switch Target Track', 'Changer de parcours cible', 'Mudar Percurso-Alvo')}
           </button>
           <button
             onClick={onOpenReport}
@@ -291,10 +390,14 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
         <div className="bg-slate-900 rounded-2xl p-6 sm:p-8 flex flex-col justify-between">
           <div>
             <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider block mb-1">
-              Execution Velocity
+              {tr('Execution Velocity', 'Vélocité d’exécution', 'Velocidade de Execução')}
             </span>
             <div className="text-xl font-bold text-white font-mono tabular-nums mb-4">
-              {completedCount} of {milestones.length} Milestones Achieved ({progressPct}%)
+              {tr(
+                `${completedCount} of ${milestones.length} Milestones Achieved (${progressPct}%)`,
+                `${completedCount} sur ${milestones.length} jalons atteints (${progressPct}%)`,
+                `${completedCount} de ${milestones.length} marcos concluídos (${progressPct}%)`
+              )}
             </div>
           </div>
 
@@ -311,29 +414,39 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-teal-400 uppercase tracking-wider">
-                  Predictive Success Trajectory
+                  {tr('Predictive Success Trajectory', 'Trajectoire prédictive de réussite', 'Trajetória Preditiva de Sucesso')}
                 </span>
                 {targetCareer.predictiveForecast && (
                   <span className="text-xs font-mono font-bold text-teal-300">
-                    {targetCareer.predictiveForecast.educationalSuccessProbability}% Completion Likelihood
+                    {targetCareer.predictiveForecast.educationalSuccessProbability}%{' '}
+                    {tr('Completion Likelihood', 'Probabilité de réussite', 'Probabilidade de Conclusão')}
                   </span>
                 )}
               </div>
               <p className="text-xs text-slate-300 leading-relaxed">
                 {targetCareer.predictiveForecast?.growthCatalyst ||
-                  `Calibrated trajectory toward ${targetCareer.title}.`}
+                  tr(
+                    `Calibrated trajectory toward ${targetCareer.title}.`,
+                    `Trajectoire calibrée vers ${targetCareer.title}.`,
+                    `Trajetória calibrada para ${targetCareer.title}.`
+                  )}
               </p>
             </div>
 
             <div className="pt-3 grid grid-cols-2 gap-3 text-xs text-slate-400">
               <div className="p-2.5 bg-slate-950/60 rounded-lg">
-                <span className="text-[10px] text-slate-500 block uppercase">Mastery Horizon</span>
+                <span className="text-[10px] text-slate-500 block uppercase">
+                  {tr('Mastery Horizon', 'Horizon de maîtrise', 'Horizonte de Domínio')}
+                </span>
                 <strong className="text-white font-mono">
-                  ~{targetCareer.predictiveForecast?.projectedMasteryMonths || 18} Months
+                  ~{targetCareer.predictiveForecast?.projectedMasteryMonths || 18}{' '}
+                  {tr('Months', 'Mois', 'Meses')}
                 </strong>
               </div>
               <div className="p-2.5 bg-slate-950/60 rounded-lg">
-                <span className="text-[10px] text-slate-500 block uppercase">Trajectory Alignment</span>
+                <span className="text-[10px] text-slate-500 block uppercase">
+                  {tr('Trajectory Alignment', 'Alignement de trajectoire', 'Alinhamento da Trajetória')}
+                </span>
                 <strong className="text-teal-400 font-mono">
                   {targetCareer.predictiveForecast?.harmonicResonanceScore || 88}%
                 </strong>
@@ -352,9 +465,10 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
           return (
             <div key={phase} className="bg-slate-900/60 rounded-2xl p-6 sm:p-8 w-full">
               <h2 className="text-sm font-bold text-white uppercase tracking-wider mb-6 flex items-center justify-between">
-                <span>{phase}</span>
+                <span>{translatePhase(phase, tr)}</span>
                 <span className="text-xs text-slate-500 font-mono font-normal">
-                  {phaseMilestones.filter((m) => m.completed).length}/{phaseMilestones.length} Done
+                  {phaseMilestones.filter((m) => m.completed).length}/{phaseMilestones.length}{' '}
+                  {tr('Done', 'Terminé', 'Concluído')}
                 </span>
               </h2>
 
@@ -385,7 +499,7 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
                           >
                             {m.title}
                           </span>
-                          <span className="text-[11px] text-slate-500">· {m.category}</span>
+                          <span className="text-[11px] text-slate-500">· {translateCategory(m.category, tr)}</span>
                         </div>
                         <p className="text-xs text-slate-400 leading-relaxed">
                           {m.description}
@@ -395,7 +509,7 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
                         type="button"
                         onClick={(e) => deleteMilestone(e, m.id)}
                         className="text-[11px] text-slate-500 hover:text-rose-400 px-2 py-1 rounded transition-colors"
-                        title="Remove milestone"
+                        title={tr('Remove milestone', 'Supprimer le jalon', 'Remover marco')}
                       >
                         ✕
                       </button>
@@ -410,7 +524,9 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
 
       {/* Add Custom Milestone Form */}
       <div className="bg-slate-900 rounded-2xl p-6 sm:p-8 w-full">
-        <h3 className="text-sm font-semibold text-white mb-3">Add Custom Milestone</h3>
+        <h3 className="text-sm font-semibold text-white mb-3">
+          {tr('Add Custom Milestone', 'Ajouter un jalon personnalisé', 'Adicionar Marco Personalizado')}
+        </h3>
         <form onSubmit={handleAddMilestone} className="flex flex-col sm:flex-row gap-3">
           <select
             value={newPhase}
@@ -419,7 +535,7 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
           >
             {phases.map((p) => (
               <option key={p} value={p}>
-                {p}
+                {translatePhase(p, tr)}
               </option>
             ))}
           </select>
@@ -428,7 +544,11 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
             type="text"
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
-            placeholder="e.g. Complete AWS Certified Solutions Architect exam"
+            placeholder={tr(
+              'e.g. Complete AWS Certified Solutions Architect exam',
+              'ex. Réussir l’examen AWS Certified Solutions Architect',
+              'ex. Concluir o exame AWS Certified Solutions Architect'
+            )}
             className="flex-1 bg-slate-950 text-xs text-white rounded-xl px-4 py-2.5 focus:outline-none focus:ring-1 focus:ring-teal-400"
           />
 
@@ -436,7 +556,7 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
             type="submit"
             className="px-6 py-2.5 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors whitespace-nowrap shrink-0"
           >
-            Add Milestone
+            {tr('Add Milestone', 'Ajouter le jalon', 'Adicionar Marco')}
           </button>
         </form>
       </div>

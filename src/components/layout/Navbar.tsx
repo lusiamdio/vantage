@@ -6,8 +6,10 @@
  */
 
 import React, { useState, useRef, useEffect } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import { UserProfile, UserRole } from '../../types';
 import { SupportedLanguage, TRANSLATIONS } from '../../services/i18n';
+import { useI18n } from '../../services/i18nContext';
 
 interface NavbarProps {
   activeView: string;
@@ -38,6 +40,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const { tr } = useI18n();
+  const prefersReduced = useReducedMotion();
   const t = TRANSLATIONS[currentLanguage] || TRANSLATIONS.en;
 
   // Close dropdown on outside click
@@ -58,13 +62,13 @@ export const Navbar: React.FC<NavbarProps> = ({
   const getRoleLabel = () => {
     switch (activeRole) {
       case 'institution_admin':
-        return 'University / HR';
+        return tr('University / HR', 'Université / RH', 'Universidade / RH');
       case 'government_analyst':
-        return 'Ministry / Gov';
+        return tr('Ministry / Gov', 'Ministère / État', 'Ministério / Estado');
       case 'platform_superadmin':
-        return 'Psychometrics Admin';
+        return tr('Psychometrics Admin', 'Admin Psychométrie', 'Admin Psicometria');
       default:
-        return 'Candidate';
+        return tr('Candidate', 'Candidat', 'Candidato');
     }
   };
 
@@ -121,10 +125,10 @@ export const Navbar: React.FC<NavbarProps> = ({
               },
             ]
           : [
-              { label: 'Admin Platform', view: 'admin', isActive: activeView === 'admin' },
-              { label: 'B2B Console', view: 'institutional', isActive: activeView === 'institutional' },
-              { label: 'B2G Telemetry', view: 'government', isActive: activeView === 'government' },
-              { label: 'DIF Standards', view: 'gov_dif_standards', isActive: activeView === 'gov_dif_standards' },
+              { label: tr('Admin Platform', 'Plateforme Admin', 'Plataforma Admin'), view: 'admin', isActive: activeView === 'admin' },
+              { label: tr('B2B Console', 'Console B2B', 'Consola B2B'), view: 'institutional', isActive: activeView === 'institutional' },
+              { label: tr('B2G Telemetry', 'Télémétrie B2G', 'Telemetria B2G'), view: 'government', isActive: activeView === 'government' },
+              { label: tr('DIF Standards', 'Normes DIF', 'Normas DIF'), view: 'gov_dif_standards', isActive: activeView === 'gov_dif_standards' },
               {
                 label: t.privacyGovernance,
                 view: 'gov_privacy_framework',
@@ -142,18 +146,47 @@ export const Navbar: React.FC<NavbarProps> = ({
       <div className="w-full px-6 sm:px-8 lg:px-12 h-16 flex items-center justify-between gap-4">
         {/* Zone 1: Wordmark & Quick Search Trigger */}
         <div className="flex items-center gap-3 sm:gap-4">
-          <button
+          <motion.button
             onClick={() => handleMobileNavigate('landing')}
-            className="text-left text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 hover:text-teal-400 transition-colors"
+            initial={prefersReduced ? { opacity: 1, y: 0 } : { opacity: 0, y: -10, scale: 0.92 }}
+            animate={
+              prefersReduced
+                ? { opacity: 1, y: 0, scale: 1 }
+                : {
+                    opacity: 1,
+                    y: [0, -5, 0, -2, 0],
+                    scale: 1,
+                  }
+            }
+            transition={
+              prefersReduced
+                ? { duration: 0 }
+                : {
+                    opacity: { duration: 0.35 },
+                    scale: { type: 'spring', stiffness: 420, damping: 14 },
+                    y: { duration: 0.9, repeat: Infinity, repeatDelay: 4.5, ease: 'easeInOut' },
+                  }
+            }
+            whileHover={
+              prefersReduced
+                ? {}
+                : {
+                    y: -3,
+                    scale: 1.07,
+                    transition: { type: 'spring', stiffness: 480, damping: 12 },
+                  }
+            }
+            whileTap={prefersReduced ? {} : { scale: 0.94, y: 1 }}
+            className="text-left text-lg font-extrabold tracking-wider text-white whitespace-nowrap shrink-0 hover:text-teal-400 transition-colors cursor-pointer"
           >
-            Vantage
-          </button>
+            VANTAGE
+          </motion.button>
 
           {/* Desktop Quick Command Palette Button */}
           <button
             onClick={onOpenCommandPalette}
             className="hidden sm:flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-850 text-slate-400 hover:text-slate-200 text-xs transition-colors"
-            title="Search careers, modules, or policies (Cmd+K)"
+            title={t.searchPlaceholder}
           >
             <svg className="w-3.5 h-3.5 text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
@@ -168,7 +201,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             onClick={onOpenCommandPalette}
             className="sm:hidden p-2 rounded-xl bg-slate-900 hover:bg-slate-850 text-teal-400 transition-colors"
-            aria-label="Open platform search"
+            aria-label={t.commandKHint}
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
@@ -249,7 +282,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         </div>
                       </div>
                       <div className="pt-2 flex items-center justify-between text-[10px]">
-                        <span className="text-slate-400">Role:</span>
+                        <span className="text-slate-400">{tr('Role:', 'Rôle :', 'Perfil:')}</span>
                         <span className="px-2 py-0.5 rounded bg-slate-900 text-teal-400 font-mono font-medium">
                           {getRoleLabel()}
                         </span>
@@ -267,7 +300,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <svg className="w-4 h-4 text-teal-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
                       </svg>
-                      <span>Edit Profile & Calibration</span>
+                      <span>{t.profileEdit}</span>
                     </button>
 
                     {/* Menu Option 2: Settings */}
@@ -282,7 +315,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                       </svg>
-                      <span>Settings & Data Export</span>
+                      <span>{t.settings}</span>
                     </button>
 
                     {/* Menu Option 3: Switch Role */}
@@ -296,7 +329,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <svg className="w-4 h-4 text-emerald-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
                       </svg>
-                      <span>Switch Role / Workspace</span>
+                      <span>{tr('Switch Role / Workspace', 'Changer de rôle / espace', 'Mudar de perfil / espaço')}</span>
                     </button>
 
                     <div className="pt-1" />
@@ -312,7 +345,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <svg className="w-4 h-4 text-rose-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
                       </svg>
-                      <span>Log Out</span>
+                      <span>{t.logout}</span>
                     </button>
                   </div>
                 )}
@@ -380,7 +413,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               }}
               className="w-full text-left px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-300 hover:bg-slate-900/60 hover:text-white transition-colors"
             >
-              Platform Search &amp; Directory
+              {tr('Platform Search & Directory', 'Recherche & Répertoire', 'Pesquisa e Diretório')}
             </button>
           </div>
 
@@ -393,7 +426,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 }}
                 className="py-2.5 px-4 text-xs font-semibold text-slate-200 bg-slate-900 rounded-xl text-center"
               >
-                Sign In
+                {t.signIn}
               </button>
               <button
                 onClick={() => {
@@ -402,7 +435,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 }}
                 className="py-2.5 px-4 text-xs font-bold text-slate-950 bg-teal-400 rounded-xl text-center"
               >
-                Sign Up Free
+                {t.createAccount}
               </button>
             </div>
           )}

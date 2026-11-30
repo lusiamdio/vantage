@@ -19,6 +19,7 @@ import {
   claimAdminSetup,
   ADMIN_COMMAND_EMAIL,
 } from '../../services/supabase';
+import { useI18n } from '../../services/i18nContext';
 
 interface UnifiedAuthFormProps {
   initialMode?: 'signin' | 'signup';
@@ -118,9 +119,32 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
   onNavigateToPolicy,
   compact = false,
 }) => {
+  const { tr } = useI18n();
   const prefersReduced = useReducedMotion();
   const safeInitialRole: UserRole =
     preferredRole === 'platform_superadmin' ? 'individual' : preferredRole;
+
+  const localizedRolePresets = PUBLIC_ROLE_PRESETS.map((p) => {
+    if (p.role === 'individual') {
+      return {
+        ...p,
+        title: tr('Candidate / Learner', 'Candidat / Apprenant', 'Candidato / Estudante'),
+        description: tr('Personal profiling & career discovery', 'Profilage & orientation professionnelle', 'Perfilamento e descoberta de carreira'),
+      };
+    }
+    if (p.role === 'institution_admin') {
+      return {
+        ...p,
+        title: tr('University & Enterprise HR', 'Université & RH Entreprise', 'Universidade e RH'),
+        description: tr('Cohort analytics & skills-gap analysis', 'Analyse de cohortes & compétences', 'Análise de coortes e competências'),
+      };
+    }
+    return {
+      ...p,
+      title: tr('Ministry of Labour / TVET', 'Ministère du Travail / EFTP', 'Ministério do Trabalho / EFTP'),
+      description: tr('National workforce & policy telemetry', 'Télémétrie nationale de l’emploi', 'Telemetria nacional do emprego'),
+    };
+  });
 
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>(initialMode);
   const [morphTilt, setMorphTilt] = useState<number>(0);
@@ -201,10 +225,18 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
 
   const validateStrongPassword = (pwd: string): string | null => {
     if (pwd.length < 8) {
-      return 'Password must be at least 8 characters long.';
+      return tr(
+        'Password must be at least 8 characters long.',
+        'Le mot de passe doit contenir au moins 8 caractères.',
+        'A palavra-passe deve ter pelo menos 8 caracteres.'
+      );
     }
     if (!/[A-Z]/.test(pwd) || !/[a-z]/.test(pwd) || !/[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(pwd)) {
-      return 'Password must include uppercase, lowercase, and a number or symbol.';
+      return tr(
+        'Password must include uppercase, lowercase, and a number or symbol.',
+        'Le mot de passe doit inclure majuscule, minuscule et chiffre ou symbole.',
+        'A palavra-passe deve incluir maiúscula, minúscula e número ou símbolo.'
+      );
     }
     return null;
   };
@@ -218,11 +250,22 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
       const { error } = await supabaseOAuthSignIn(provider);
       if (error) {
         triggerError(
-          `Single Sign-On could not start (${error.message}). Please use your email and password below.`
+          tr(
+            `Single Sign-On could not start (${error.message}). Please use your email and password below.`,
+            `L’authentification unique n’a pas pu démarrer (${error.message}). Utilisez votre e-mail et mot de passe ci-dessous.`,
+            `Não foi possível iniciar o início de sessão único (${error.message}). Use o seu e-mail e palavra-passe abaixo.`
+          )
         );
       }
     } catch (err: any) {
-      triggerError(err?.message || 'Unable to initiate OAuth sign-in.');
+      triggerError(
+        err?.message ||
+          tr(
+            'Unable to initiate OAuth sign-in.',
+            'Impossible d’initier la connexion OAuth.',
+            'Não foi possível iniciar a sessão OAuth.'
+          )
+      );
     } finally {
       setIsLoading(false);
     }
@@ -233,11 +276,23 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
     setRecoveryMessage(null);
     const trimmed = email.trim().toLowerCase();
     if (!trimmed || !trimmed.includes('@')) {
-      triggerError('Enter your registered email address first to receive recovery instructions.');
+      triggerError(
+        tr(
+          'Enter your registered email address first to receive recovery instructions.',
+          'Saisissez d’abord votre adresse e-mail pour recevoir le lien de récupération.',
+          'Introduza primeiro o seu e-mail registado para receber instruções de recuperação.'
+        )
+      );
       return;
     }
     if (trimmed === ADMIN_COMMAND_EMAIL) {
-      triggerError('Platform Administrator credentials are managed by CogniSacra Governance Security.');
+      triggerError(
+        tr(
+          'Platform Administrator credentials are managed by CogniSacra Governance Security.',
+          'Les identifiants administrateur sont gérés par la gouvernance de sécurité.',
+          'As credenciais de administrador são geridas pela governança de segurança.'
+        )
+      );
       return;
     }
 
@@ -248,7 +303,13 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
     if (error) {
       triggerError(error.message);
     } else {
-      setRecoveryMessage(`Password recovery link dispatched to ${trimmed}. Check your inbox.`);
+      setRecoveryMessage(
+        tr(
+          `Password recovery link dispatched to ${trimmed}. Check your inbox.`,
+          `Lien de réinitialisation envoyé à ${trimmed}. Vérifiez votre boîte de réception.`,
+          `Link de recuperação enviado para ${trimmed}. Verifique a sua caixa de entrada.`
+        )
+      );
       setTimeout(() => setRecoveryMessage(null), 6000);
     }
   };
@@ -304,11 +365,23 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
     try {
       if (authMode === 'signup') {
         if (trimmedEmail === ADMIN_COMMAND_EMAIL) {
-          triggerError('Administrator email cannot be registered publicly. Use Sign In instead.');
+          triggerError(
+            tr(
+              'Administrator email cannot be registered publicly. Use Sign In instead.',
+              'L’adresse administrateur ne peut pas être inscrite publiquement. Utilisez Connexion.',
+              'O e-mail de administrador não pode ser registado publicamente. Utilize Iniciar Sessão.'
+            )
+          );
           return;
         }
         if (!fullName.trim() || fullName.trim().length < 2) {
-          triggerError('Please enter your full legal name.');
+          triggerError(
+            tr(
+              'Please enter your full legal name.',
+              'Veuillez saisir votre nom complet.',
+              'Por favor, introduza o seu nome completo.'
+            )
+          );
           return;
         }
         const pwdIssue = validateStrongPassword(password);
@@ -330,7 +403,14 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
         });
 
         if (error) {
-          triggerError(error.message || 'Account registration failed. Please verify your details.');
+          triggerError(
+            error.message ||
+              tr(
+                'Account registration failed. Please verify your details.',
+                'Échec de l’inscription. Vérifiez vos informations.',
+                'Falha no registo da conta. Verifique os seus dados.'
+              )
+          );
           return;
         }
 
@@ -346,7 +426,11 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
 
         if (requiresEmailConfirmation) {
           setInfoMessage(
-            `Verification link sent to ${trimmedEmail}. Please confirm your email address, then sign in.`
+            tr(
+              `Verification link sent to ${trimmedEmail}. Please confirm your email address, then sign in.`,
+              `Lien de vérification envoyé à ${trimmedEmail}. Confirmez votre adresse puis connectez-vous.`,
+              `Link de verificação enviado para ${trimmedEmail}. Confirme o seu e-mail e inicie sessão.`
+            )
           );
           switchMode('signin');
           setPassword('');
@@ -361,7 +445,13 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
           return;
         }
 
-        triggerError('Unable to finalize registration session. Please try signing in.');
+        triggerError(
+          tr(
+            'Unable to finalize registration session. Please try signing in.',
+            'Impossible de finaliser la session. Veuillez vous connecter.',
+            'Não foi possível finalizar o registo. Tente iniciar sessão.'
+          )
+        );
       } else {
         // Unified Sign-In: Cryptographic Admin verification + strict Supabase GoTrue auth
         const { user, profile, role, error } = await unifiedLogin(trimmedEmail, password);
@@ -372,11 +462,22 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
             setShowAdminClaimPanel(true);
             setAuthError(null);
             setInfoMessage(
-              'First-run Superadmin setup: Choose a strong administrator password below to claim your console.'
+              tr(
+                'First-run Superadmin setup: Choose a strong administrator password below to claim your console.',
+                'Configuration initiale Superadmin : définissez un mot de passe robuste ci-dessous.',
+                'Configuração inicial Superadmin: defina uma palavra-passe forte abaixo.'
+              )
             );
             return;
           }
-          triggerError(error?.message || 'Invalid email or password.');
+          triggerError(
+            error?.message ||
+              tr(
+                'Invalid email or password.',
+                'Adresse e-mail ou mot de passe invalide.',
+                'E-mail ou palavra-passe inválidos.'
+              )
+          );
           return;
         }
 
@@ -395,7 +496,14 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
         completeWithPulse(role, profile);
       }
     } catch (err: any) {
-      triggerError(err?.message || 'Authentication failed. Please try again.');
+      triggerError(
+        err?.message ||
+          tr(
+            'Authentication failed. Please try again.',
+            'Échec de l’authentification. Veuillez réessayer.',
+            'Falha na autenticação. Por favor, tente novamente.'
+          )
+      );
     } finally {
       setIsLoading(false);
     }
@@ -418,14 +526,19 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
     >
       {/* Cohort Invitation Banner */}
       {inviteContext && (
-        <div className="p-3.5 rounded-xl bg-[#2DD4BF]/10 border border-[#2DD4BF]/25 text-xs text-teal-100 space-y-1">
-          <div className="font-mono text-[10px] text-[#2DD4BF] uppercase tracking-wider font-bold">
-            Authorized Cohort Invitation
+        <div className="p-3.5 rounded-xl bg-[#2DD4BF]/10 text-xs text-teal-100 space-y-1">
+          <div className="text-xs text-[#2DD4BF] font-semibold">
+            {tr('Cohort Invitation', 'Invitation de cohorte', 'Convite de Coorte')}
           </div>
           <div>
-            You have been invited by{' '}
+            {tr('You have been invited by ', 'Vous êtes invité(e) par ', 'Foi convidado(a) por ')}
             <strong className="text-white">{inviteContext.organizationName || 'Partner Institution'}</strong>
-            {inviteContext.campaignName ? ` (${inviteContext.campaignName})` : ''}. Sign in or create an account below to launch your battery.
+            {inviteContext.campaignName ? ` (${inviteContext.campaignName})` : ''}.{' '}
+            {tr(
+              'Sign in or create an account below to launch your battery.',
+              'Connectez-vous ou créez un compte ci-dessous pour démarrer votre évaluation.',
+              'Inicie sessão ou crie uma conta abaixo para iniciar a sua bateria.'
+            )}
           </div>
         </div>
       )}
@@ -433,22 +546,31 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
       {/* Header & Mode Switcher */}
       <div className="space-y-4">
         <div>
-          <p className="text-[11px] font-mono text-[#2DD4BF] mb-1.5">
-            {supabaseConnected ? 'Connected · Unified Portal & Command Access' : 'Secure Auth Server Active'}
-          </p>
           <h2 className={`${compact ? 'text-xl' : 'text-xl sm:text-2xl'} font-extrabold text-white tracking-tight`}>
             {showAdminClaimPanel
-              ? 'Initialize Superadmin Console'
+              ? tr('Initialize Superadmin Console', 'Initialiser la console Superadmin', 'Inicializar Consola Superadmin')
               : authMode === 'signin'
-                ? 'Sign in to Vantage'
-                : 'Create Account'}
+                ? tr('Sign in to Vantage', 'Connexion à Vantage', 'Entrar na Vantage')
+                : tr('Create Account', 'Créer un compte', 'Criar Conta')}
           </h2>
           <p className="text-xs text-slate-400 mt-1">
             {showAdminClaimPanel
-              ? 'First-run security setup: create a strong password to initialize platform administrator access.'
+              ? tr(
+                  'First-run security setup: create a strong password to initialize platform administrator access.',
+                  'Configuration initiale : créez un mot de passe robuste pour activer l’accès administrateur.',
+                  'Configuração de segurança inicial: crie uma palavra-passe forte para ativar o acesso administrador.'
+                )
               : authMode === 'signin'
-                ? 'Unified access for candidates, universities, ministries, and authorized platform administrators.'
-                : 'Create a candidate, institutional, or ministry profile to access live assessments and analytics.'}
+                ? tr(
+                    'Unified access for candidates, universities, ministries, and authorized platform administrators.',
+                    'Accès unifié pour candidats, universités, ministères et administrateurs autorisés.',
+                    'Acesso unificado para candidatos, universidades, ministérios e administradores autorizados.'
+                  )
+                : tr(
+                    'Create a candidate, institutional, or ministry profile to access live assessments and analytics.',
+                    'Créez un profil candidat, institutionnel ou ministériel pour accéder aux évaluations et analyses.',
+                    'Crie um perfil de candidato, institucional ou ministerial para aceder a avaliações e análises.'
+                  )}
           </p>
         </div>
 
@@ -461,7 +583,7 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className="p-3 rounded-xl bg-[#F5B544]/12 border-b-2 border-[#F5B544] text-amber-100 text-xs font-medium"
+              className="p-3 rounded-xl bg-[#F5B544]/12 text-amber-100 text-xs font-medium"
             >
               {authError}
             </motion.div>
@@ -471,7 +593,7 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
         {infoMessage && (
           <div
             role="status"
-            className="p-3 rounded-xl bg-[#2DD4BF]/12 border-b-2 border-[#2DD4BF] text-teal-100 text-xs font-medium"
+            className="p-3 rounded-xl bg-[#2DD4BF]/12 text-teal-100 text-xs font-medium"
           >
             {infoMessage}
           </div>
@@ -488,7 +610,7 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
                 : 'text-slate-400 hover:text-white'
             }`}
           >
-            Sign In
+            {tr('Sign In', 'Connexion', 'Entrar')}
           </button>
           <button
             type="button"
@@ -499,7 +621,7 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
                 : 'text-slate-400 hover:text-white'
             }`}
           >
-            Create Account
+            {tr('Create Account', 'Créer un compte', 'Criar Conta')}
           </button>
         </div>
       </div>
@@ -541,7 +663,9 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
       <div className="flex items-center gap-3 py-1">
         <div className="flex-1 h-px bg-slate-800/70" />
         <span className="text-[10px] font-mono text-slate-500 uppercase tracking-wider">
-          {authMode === 'signin' ? 'Or sign in with credentials' : 'Or register with email'}
+          {authMode === 'signin'
+            ? tr('Or sign in with credentials', 'Ou connectez-vous par e-mail', 'Ou entre com as suas credenciais')
+            : tr('Or register with email', 'Ou inscrivez-vous par e-mail', 'Ou registe-se com e-mail')}
         </span>
         <div className="flex-1 h-px bg-slate-800/70" />
       </div>
@@ -561,10 +685,10 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
           {authMode === 'signup' && (
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-2">
-                Account Type
+                {tr('Account Type', 'Type de compte', 'Tipo de Conta')}
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                {PUBLIC_ROLE_PRESETS.map((preset) => {
+                {localizedRolePresets.map((preset) => {
                   const isSelected = selectedRole === preset.role;
                   return (
                     <button
@@ -596,7 +720,9 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
               <MotionField delayIndex={0} hasError={Boolean(authError && !fullName.trim())}>
                 {(setFocused) => (
                   <div>
-                    <label className="block text-xs font-medium text-slate-300 mb-1">Full Legal Name</label>
+                    <label className="block text-xs font-medium text-slate-300 mb-1">
+                      {tr('Full Legal Name', 'Nom complet', 'Nome Completo')}
+                    </label>
                     <input
                       type="text"
                       required
@@ -604,7 +730,7 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
                       onFocus={() => setFocused(true)}
                       onBlur={() => setFocused(false)}
                       onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Enter your full legal name"
+                      placeholder={tr('Enter your full legal name', 'Saisissez votre nom complet', 'Introduza o seu nome completo')}
                       className="w-full bg-[#0B1026]/85 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none"
                     />
                   </div>
@@ -614,7 +740,9 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
               <MotionField delayIndex={1}>
                 {(setFocused) => (
                   <div>
-                    <label className="block text-xs font-medium text-slate-300 mb-1">Country</label>
+                    <label className="block text-xs font-medium text-slate-300 mb-1">
+                      {tr('Country', 'Pays', 'País')}
+                    </label>
                     <select
                       value={country}
                       onFocus={() => setFocused(true)}
@@ -625,10 +753,14 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
                       <option value="Ghana">Ghana</option>
                       <option value="Kenya">Kenya</option>
                       <option value="Nigeria">Nigeria</option>
-                      <option value="South Africa">South Africa</option>
+                      <option value="South Africa">{tr('South Africa', 'Afrique du Sud', 'África do Sul')}</option>
+                      <option value="Angola">Angola</option>
+                      <option value="Mozambique">{tr('Mozambique', 'Mozambique', 'Moçambique')}</option>
+                      <option value="Côte d'Ivoire">Côte d&apos;Ivoire</option>
+                      <option value="Senegal">{tr('Senegal', 'Sénégal', 'Senegal')}</option>
                       <option value="Rwanda">Rwanda</option>
-                      <option value="Uganda">Uganda</option>
-                      <option value="Tanzania">Tanzania</option>
+                      <option value="Uganda">{tr('Uganda', 'Ouganda', 'Uganda')}</option>
+                      <option value="Tanzania">{tr('Tanzania', 'Tanzanie', 'Tanzânia')}</option>
                       <option value="International">International</option>
                     </select>
                   </div>
@@ -641,7 +773,9 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
             {(setFocused) => (
               <div>
                 <label className="block text-xs font-medium text-slate-300 mb-1">
-                  {authMode === 'signin' ? 'Email Address' : 'Work or Academic Email'}
+                  {authMode === 'signin'
+                    ? tr('Email Address', 'Adresse e-mail', 'Endereço de E-mail')
+                    : tr('Work or Academic Email', 'E-mail professionnel ou académique', 'E-mail Profissional ou Académico')}
                 </label>
                 <input
                   type="email"
@@ -663,7 +797,9 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-medium text-slate-300">
-                    {showAdminClaimPanel ? 'Choose Superadmin Password' : 'Password'}
+                    {showAdminClaimPanel
+                      ? tr('Choose Superadmin Password', 'Choisir le mot de passe Superadmin', 'Definir palavra-passe Superadmin')
+                      : tr('Password', 'Mot de passe', 'Palavra-passe')}
                   </label>
                   {authMode === 'signin' && !showAdminClaimPanel && (
                     <button
@@ -671,7 +807,7 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
                       onClick={handleForgotPassword}
                       className="text-[11px] text-[#2DD4BF] hover:text-white transition-colors"
                     >
-                      Forgot password?
+                      {tr('Forgot password?', 'Mot de passe oublié ?', 'Esqueceu-se da palavra-passe?')}
                     </button>
                   )}
                 </div>
@@ -697,12 +833,16 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
                     onClick={() => setShowPassword(!showPassword)}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 text-xs"
                   >
-                    {showPassword ? 'Hide' : 'Show'}
+                    {showPassword ? tr('Hide', 'Masquer', 'Ocultar') : tr('Show', 'Afficher', 'Mostrar')}
                   </button>
                 </div>
                 {(authMode === 'signup' || showAdminClaimPanel) && (
                   <p className="text-[10px] text-slate-500 mt-1">
-                    Minimum 8 characters with uppercase, lowercase, and a number or symbol.
+                    {tr(
+                      'Minimum 8 characters with uppercase, lowercase, and a number or symbol.',
+                      '8 caractères minimum avec majuscule, minuscule et chiffre ou symbole.',
+                      'Mínimo 8 caracteres com maiúscula, minúscula e número ou símbolo.'
+                    )}
                   </p>
                 )}
               </div>
@@ -714,7 +854,7 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
               {(setFocused) => (
                 <div>
                   <label className="block text-xs font-medium text-slate-300 mb-1">
-                    Confirm Superadmin Password
+                    {tr('Confirm Superadmin Password', 'Confirmer le mot de passe Superadmin', 'Confirmar palavra-passe Superadmin')}
                   </label>
                   <input
                     type={showPassword ? 'text' : 'password'}
@@ -737,7 +877,7 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
               {(setFocused) => (
                 <div>
                   <label className="block text-xs font-medium text-slate-300 mb-1">
-                    Institution, Ministry or Organization Name
+                    {tr('Institution, Ministry or Organization Name', 'Nom de l’institution, ministère ou entreprise', 'Nome da Instituição, Ministério ou Organização')}
                   </label>
                   <input
                     type="text"
@@ -746,7 +886,7 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
                     onFocus={() => setFocused(true)}
                     onBlur={() => setFocused(false)}
                     onChange={(e) => setOrganization(e.target.value)}
-                    placeholder="Organization, university, or ministry name"
+                    placeholder={tr('Organization, university, or ministry name', 'Nom de l’organisation ou université', 'Nome da organização, universidade ou ministério')}
                     className="w-full bg-[#0B1026]/85 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none"
                   />
                 </div>
@@ -793,11 +933,11 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
                   />
                 </svg>
               ) : showAdminClaimPanel ? (
-                'Initialize & Enter Admin Console'
+                tr('Initialize & Enter Admin Console', 'Initialiser et accéder à la console', 'Inicializar e aceder à consola')
               ) : authMode === 'signin' ? (
-                'Sign In to Vantage'
+                tr('Sign In to Vantage', 'Se connecter à Vantage', 'Entrar na Vantage')
               ) : (
-                'Create Free Account'
+                tr('Create Free Account', 'Créer un compte gratuit', 'Criar Conta Gratuita')
               )}
             </motion.button>
           </div>
@@ -806,7 +946,7 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
 
       {/* Terms & Privacy Statement */}
       <p className="text-[11px] text-slate-500 text-center leading-relaxed pt-1">
-        By authenticating, you agree to Vantage&apos;s{' '}
+        {tr('By authenticating, you agree to Vantage’s ', 'En vous connectant, vous acceptez les ', 'Ao autenticar-se, aceita os ')}{' '}
         {onNavigateToPolicy ? (
           <>
             <button
@@ -814,19 +954,25 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
               onClick={() => onNavigateToPolicy('gov_ethical_ai')}
               className="text-slate-400 underline hover:text-white"
             >
-              Terms of Service
+              {tr('Terms of Service', 'Conditions d’utilisation', 'Termos de Serviço')}
             </button>{' '}
-            and{' '}
+            {tr('and', 'et la', 'e a')}{' '}
             <button
               type="button"
               onClick={() => onNavigateToPolicy('gov_privacy_framework')}
               className="text-slate-400 underline hover:text-white"
             >
-              POPIA/GDPR Privacy Policy
+              {tr('POPIA/GDPR Privacy Policy', 'Politique de confidentialité POPIA/RGPD', 'Política de Privacidade POPIA/RGPD')}
             </button>
           </>
         ) : (
-          <span>Terms of Service and POPIA/GDPR Privacy Policy</span>
+          <span>
+            {tr(
+              'Terms of Service and POPIA/GDPR Privacy Policy',
+              'Conditions d’utilisation et Politique de confidentialité POPIA/RGPD',
+              'Termos de Serviço e Política de Privacidade POPIA/RGPD'
+            )}
+          </span>
         )}
         .
       </p>

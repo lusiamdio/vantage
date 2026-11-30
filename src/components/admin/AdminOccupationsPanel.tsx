@@ -5,6 +5,7 @@
  */
 
 import React, { useState } from 'react';
+import { useI18n } from '../../services/i18nContext';
 import { CareerMatch } from '../../types';
 import { Briefcase, Plus, Search, Edit3, Trash2, ArrowLeft, Upload } from 'lucide-react';
 
@@ -23,6 +24,7 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
   onDeleteOccupation,
   compactTables = false,
 }) => {
+  const { tr } = useI18n();
   const [searchQuery, setSearchQuery] = useState('');
   const [editingOcc, setEditingOcc] = useState<CareerMatch | null>(null);
   const [isNewOcc, setIsNewOcc] = useState(false);
@@ -32,6 +34,21 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
   const [showBulkImporter, setShowBulkImporter] = useState(false);
   const [bulkRawInput, setBulkRawInput] = useState('');
   const [bulkFeedback, setBulkFeedback] = useState<string | null>(null);
+
+  const demandTierLabel = (tier: CareerMatch['demandTier']) => {
+    switch (tier) {
+      case 'Exponential Growth':
+        return tr('Exponential Growth', 'Croissance exponentielle', 'Crescimento exponencial');
+      case 'High National Demand':
+        return tr('High National Demand', 'Forte demande nationale', 'Alta demanda nacional');
+      case 'Stable Professional':
+        return tr('Stable Professional', 'Professionnel stable', 'Profissional estável');
+      case 'Transformational':
+        return tr('Transformational', 'Transformationnel', 'Transformacional');
+      default:
+        return tier;
+    }
+  };
 
   const filtered = occupations.filter((o) => {
     const q = searchQuery.trim().toLowerCase();
@@ -114,23 +131,31 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
           className="inline-flex items-center gap-2 text-xs font-semibold text-teal-400 hover:text-teal-300 transition-colors"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to ISCO-08 Taxonomy</span>
+          <span>{tr('Back to ISCO-08 Taxonomy', 'Retour à la taxonomie CITP-08', 'Voltar à taxonomia CIUO-08')}</span>
         </button>
 
         <div className="bg-slate-900 rounded-2xl p-6 sm:p-8 space-y-6">
           <div>
             <h2 className="text-lg font-bold text-white">
-              {isNewOcc ? 'Add ISCO-08 Occupation Profile' : `Edit Occupation: ${editingOcc.title}`}
+              {isNewOcc
+                ? tr('Add ISCO-08 Occupation Profile', 'Ajouter un profil métier CITP-08', 'Adicionar perfil ocupacional CIUO-08')
+                : tr(`Edit Occupation: ${editingOcc.title}`, `Modifier le métier : ${editingOcc.title}`, `Editar ocupação: ${editingOcc.title}`)}
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Published benchmarks sync across Candidate Career Matching, Career Roadmaps, and Global Search.
+              {tr(
+                'Published benchmarks sync across Candidate Career Matching, Career Roadmaps, and Global Search.',
+                'Les référentiels publiés se synchronisent avec l’appariement professionnel, les feuilles de route et la recherche.',
+                'Os referenciais publicados sincronizam com a correspondência de carreiras, roteiros e busca global.'
+              )}
             </p>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-slate-300 mb-1">Occupation Title</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Occupation Title', 'Intitulé du métier', 'Título da ocupação')}
+                </label>
                 <input
                   type="text"
                   required
@@ -140,7 +165,9 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">ISCO-08 Code</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('ISCO-08 Code', 'Code CITP-08', 'Código CIUO-08')}
+                </label>
                 <input
                   type="text"
                   required
@@ -153,7 +180,9 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Industry Sector</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Industry Sector', 'Secteur d’activité', 'Setor industrial')}
+                </label>
                 <input
                   type="text"
                   required
@@ -163,7 +192,9 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Holland Code (3-Letter)</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Holland Code (3-Letter)', 'Code Holland (3 lettres)', 'Código Holland (3 letras)')}
+                </label>
                 <input
                   type="text"
                   maxLength={3}
@@ -176,7 +207,9 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Market Demand Tier</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Market Demand Tier', 'Niveau de demande du marché', 'Nível de demanda do mercado')}
+                </label>
                 <select
                   value={editingOcc.demandTier}
                   onChange={(e) =>
@@ -184,16 +217,18 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
                   }
                   className="w-full bg-slate-950 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-400"
                 >
-                  <option value="Exponential Growth">Exponential Growth</option>
-                  <option value="High National Demand">High National Demand</option>
-                  <option value="Stable Professional">Stable Professional</option>
-                  <option value="Transformational">Transformational</option>
+                  <option value="Exponential Growth">{tr('Exponential Growth', 'Croissance exponentielle', 'Crescimento exponencial')}</option>
+                  <option value="High National Demand">{tr('High National Demand', 'Forte demande nationale', 'Alta demanda nacional')}</option>
+                  <option value="Stable Professional">{tr('Stable Professional', 'Professionnel stable', 'Profissional estável')}</option>
+                  <option value="Transformational">{tr('Transformational', 'Transformationnel', 'Transformacional')}</option>
                 </select>
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">Job Description</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                {tr('Job Description', 'Description du poste', 'Descrição do cargo')}
+              </label>
               <textarea
                 rows={3}
                 required
@@ -205,7 +240,9 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div>
-                <label className="block text-[11px] font-medium text-slate-400 mb-1">USD Estimate</label>
+                <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                  {tr('USD Estimate', 'Estimation USD', 'Estimativa USD')}
+                </label>
                 <input
                   type="text"
                   value={editingOcc.salaryEstimates.usd}
@@ -219,7 +256,9 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-slate-400 mb-1">ZAR Estimate</label>
+                <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                  {tr('ZAR Estimate', 'Estimation ZAR', 'Estimativa ZAR')}
+                </label>
                 <input
                   type="text"
                   value={editingOcc.salaryEstimates.zar}
@@ -233,7 +272,9 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-slate-400 mb-1">KES Estimate</label>
+                <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                  {tr('KES Estimate', 'Estimation KES', 'Estimativa KES')}
+                </label>
                 <input
                   type="text"
                   value={editingOcc.salaryEstimates.kes}
@@ -247,7 +288,9 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-slate-400 mb-1">NGN Estimate</label>
+                <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                  {tr('NGN Estimate', 'Estimation NGN', 'Estimativa NGN')}
+                </label>
                 <input
                   type="text"
                   value={editingOcc.salaryEstimates.ngn}
@@ -264,7 +307,9 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Essential Skills (comma-separated)</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Essential Skills (comma-separated)', 'Compétences clés (séparées par des virgules)', 'Competências essenciais (separadas por vírgula)')}
+                </label>
                 <input
                   type="text"
                   value={skillsText}
@@ -273,7 +318,9 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Academic Hubs (comma-separated)</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Academic Hubs (comma-separated)', 'Pôles académiques (séparés par des virgules)', 'Polos acadêmicos (separados por vírgula)')}
+                </label>
                 <input
                   type="text"
                   value={hubsText}
@@ -289,14 +336,16 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
                 onClick={() => setEditingOcc(null)}
                 className="px-4 py-2 text-xs text-slate-400 hover:text-white"
               >
-                Cancel
+                {tr('Cancel', 'Annuler', 'Cancelar')}
               </button>
               <button
                 type="submit"
                 disabled={isSaving}
                 className="px-5 py-2.5 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl"
               >
-                {isSaving ? 'Publishing...' : 'Save Occupation'}
+                {isSaving
+                  ? tr('Publishing...', 'Publication...', 'Publicando...')
+                  : tr('Save Occupation', 'Enregistrer le métier', 'Salvar ocupação')}
               </button>
             </div>
           </form>
@@ -379,7 +428,7 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
       }
 
       if (parsedList.length === 0) {
-        setBulkFeedback('No valid occupation rows detected.');
+        setBulkFeedback(tr('No valid occupation rows detected.', 'Aucune ligne métier valide détectée.', 'Nenhuma linha de ocupação válida detectada.'));
         return;
       }
 
@@ -388,9 +437,15 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
       setIsSaving(false);
       setBulkRawInput('');
       setShowBulkImporter(false);
-      setBulkFeedback(`Imported ${parsedList.length} ISCO-08 occupations.`);
+      setBulkFeedback(
+        tr(
+          `Imported ${parsedList.length} ISCO-08 occupations.`,
+          `${parsedList.length} métiers CITP-08 importés.`,
+          `${parsedList.length} ocupações CIUO-08 importadas.`
+        )
+      );
     } catch (err: any) {
-      setBulkFeedback(err?.message || 'Unable to parse CSV/JSON payload.');
+      setBulkFeedback(err?.message || tr('Unable to parse CSV/JSON payload.', 'Impossible d’analyser le fichier CSV/JSON.', 'Não foi possível analisar o CSV/JSON.'));
       setIsSaving(false);
     }
   };
@@ -399,9 +454,15 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold text-white tracking-tight">Occupational Taxonomy (ISCO-08)</h2>
+          <h2 className="text-lg font-bold text-white tracking-tight">
+            {tr('Occupational Taxonomy (ISCO-08)', 'Taxonomie professionnelle (CITP-08)', 'Taxonomia ocupacional (CIUO-08)')}
+          </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Changes sync live to Candidate Career Matching, Career Roadmaps, and Global Search.
+            {tr(
+              'Changes sync live to Candidate Career Matching, Career Roadmaps, and Global Search.',
+              'Les modifications se synchronisent en direct avec l’appariement, les feuilles de route et la recherche.',
+              'As alterações sincronizam ao vivo com correspondência de carreiras, roteiros e busca global.'
+            )}
           </p>
         </div>
 
@@ -413,7 +474,7 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
               className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-200 bg-slate-900 hover:bg-slate-850 rounded-xl transition-colors"
             >
               <Upload className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Bulk CSV / JSON Import</span>
+              <span>{tr('Bulk CSV / JSON Import', 'Import massif CSV / JSON', 'Importação em lote CSV / JSON')}</span>
             </button>
           )}
           <button
@@ -421,7 +482,7 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
             className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Add ISCO-08 Occupation</span>
+            <span>{tr('Add ISCO-08 Occupation', 'Ajouter un métier CITP-08', 'Adicionar ocupação CIUO-08')}</span>
           </button>
         </div>
       </div>
@@ -429,9 +490,15 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
       {showBulkImporter && onBulkImportOccupations && (
         <div className="bg-slate-900 rounded-2xl p-6 space-y-4">
           <div>
-            <h3 className="text-sm font-bold text-white">Bulk ISCO-08 Taxonomy Importer</h3>
+            <h3 className="text-sm font-bold text-white">
+              {tr('Bulk ISCO-08 Taxonomy Importer', 'Importateur massif de taxonomie CITP-08', 'Importador em lote da taxonomia CIUO-08')}
+            </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Paste a JSON array of occupation objects or CSV lines (<code>title,iscoCode,industry,riasecCode,demandTier,usdSalary,skill1|skill2</code>).
+              {tr(
+                'Paste a JSON array of occupation objects or CSV lines (title,iscoCode,industry,riasecCode,demandTier,usdSalary,skill1|skill2).',
+                'Collez un tableau JSON d’objets métiers ou des lignes CSV (title,iscoCode,industry,riasecCode,demandTier,usdSalary,skill1|skill2).',
+                'Cole um array JSON de objetos de ocupação ou linhas CSV (title,iscoCode,industry,riasecCode,demandTier,usdSalary,skill1|skill2).'
+              )}
             </p>
           </div>
           <textarea
@@ -450,7 +517,7 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
               onClick={() => setShowBulkImporter(false)}
               className="px-4 py-2 text-xs text-slate-400 hover:text-white"
             >
-              Close
+              {tr('Close', 'Fermer', 'Fechar')}
             </button>
             <button
               type="button"
@@ -458,7 +525,9 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
               onClick={handleBulkImport}
               className="px-5 py-2 text-xs font-bold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl disabled:opacity-50"
             >
-              {isSaving ? 'Importing...' : 'Import Batch to Taxonomy'}
+              {isSaving
+                ? tr('Importing...', 'Importation...', 'Importando...')
+                : tr('Import Batch to Taxonomy', 'Importer le lot dans la taxonomie', 'Importar lote para taxonomia')}
             </button>
           </div>
         </div>
@@ -472,11 +541,13 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Filter by title, ISCO code, industry, or RIASEC..."
+            placeholder={tr('Filter by title, ISCO code, industry, or RIASEC...', 'Filtrer par titre, code CITP, secteur ou RIASEC...', 'Filtrar por título, código CIUO, setor ou RIASEC...')}
             className="w-full bg-slate-950 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-teal-400"
           />
         </div>
-        <span className="text-xs font-mono text-slate-400 tabular-nums">{filtered.length} Profiles Indexed</span>
+        <span className="text-xs font-mono text-slate-400 tabular-nums">
+          {filtered.length} {tr('Profiles Indexed', 'profils indexés', 'perfis indexados')}
+        </span>
       </div>
 
       {/* Table */}
@@ -485,12 +556,12 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
           <table className="w-full text-xs text-left">
             <thead>
               <tr className="text-slate-400 bg-slate-950/50">
-                <th className="py-3.5 px-4 font-medium">Occupation Title</th>
-                <th className="py-3.5 px-4 font-medium">ISCO-08</th>
+                <th className="py-3.5 px-4 font-medium">{tr('Occupation Title', 'Intitulé du métier', 'Título da ocupação')}</th>
+                <th className="py-3.5 px-4 font-medium">{tr('ISCO-08', 'CITP-08', 'CIUO-08')}</th>
                 <th className="py-3.5 px-4 font-medium">Holland</th>
-                <th className="py-3.5 px-4 font-medium">Demand Tier</th>
-                <th className="py-3.5 px-4 font-medium">Salary Benchmark (USD)</th>
-                <th className="py-3.5 px-4 font-medium text-right">Actions</th>
+                <th className="py-3.5 px-4 font-medium">{tr('Demand Tier', 'Niveau de demande', 'Nível de demanda')}</th>
+                <th className="py-3.5 px-4 font-medium">{tr('Salary Benchmark (USD)', 'Salaire de référence (USD)', 'Referência salarial (USD)')}</th>
+                <th className="py-3.5 px-4 font-medium text-right">{tr('Actions', 'Actions', 'Ações')}</th>
               </tr>
             </thead>
             <tbody>
@@ -509,21 +580,21 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
                     </td>
                     <td className={`${cellPad} px-4 font-mono text-slate-300 tabular-nums`}>{occ.iscoCode}</td>
                     <td className={`${cellPad} px-4 font-mono font-bold text-cyan-400`}>{occ.riasecCode}</td>
-                    <td className={`${cellPad} px-4 text-emerald-400 font-medium`}>{occ.demandTier}</td>
+                    <td className={`${cellPad} px-4 text-emerald-400 font-medium`}>{demandTierLabel(occ.demandTier)}</td>
                     <td className={`${cellPad} px-4 font-mono text-slate-300 tabular-nums`}>{occ.salaryEstimates.usd}</td>
                     <td className={`${cellPad} px-4 text-right`}>
                       <div className="inline-flex items-center gap-1.5">
                         <button
                           onClick={() => openEditForm(occ)}
                           className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-950"
-                          title="Edit occupation"
+                          title={tr('Edit occupation', 'Modifier le métier', 'Editar ocupação')}
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                         </button>
                         <button
                           onClick={() => onDeleteOccupation(occ.id)}
                           className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-slate-950"
-                          title="Remove occupation"
+                          title={tr('Remove occupation', 'Supprimer le métier', 'Remover ocupação')}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -537,8 +608,16 @@ export const AdminOccupationsPanel: React.FC<AdminOccupationsPanelProps> = ({
                 <tr>
                   <td colSpan={6} className="py-10 text-center text-slate-500">
                     {occupations.length === 0
-                      ? 'No ISCO-08 occupations configured yet. Click "Add ISCO-08 Occupation" to define career benchmarks.'
-                      : 'No occupations match the active filter.'}
+                      ? tr(
+                          'No ISCO-08 occupations configured yet. Click "Add ISCO-08 Occupation" to define career benchmarks.',
+                          'Aucun métier CITP-08 configuré pour le moment. Cliquez sur « Ajouter un métier CITP-08 » pour définir des référentiels.',
+                          'Nenhuma ocupação CIUO-08 configurada ainda. Clique em "Adicionar ocupação CIUO-08" para definir referenciais.'
+                        )
+                      : tr(
+                          'No occupations match the active filter.',
+                          'Aucun métier ne correspond au filtre actif.',
+                          'Nenhuma ocupação corresponde ao filtro ativo.'
+                        )}
                   </td>
                 </tr>
               )}

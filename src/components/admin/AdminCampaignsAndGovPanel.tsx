@@ -5,6 +5,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import { useI18n } from '../../services/i18nContext';
 import {
   EnterpriseCampaignRecord,
   OrganizationRecord,
@@ -25,6 +26,7 @@ export const AdminCampaignsPanel: React.FC<AdminCampaignsPanelProps> = ({
   onSaveCampaign,
   compactTables = false,
 }) => {
+  const { tr } = useI18n();
   const [editingCamp, setEditingCamp] = useState<EnterpriseCampaignRecord | null>(null);
   const [isNewCamp, setIsNewCamp] = useState(false);
 
@@ -61,43 +63,55 @@ export const AdminCampaignsPanel: React.FC<AdminCampaignsPanelProps> = ({
           className="inline-flex items-center gap-2 text-xs font-semibold text-teal-400 hover:text-teal-300 transition-colors"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to Enterprise Campaigns</span>
+          <span>{tr('Back to Enterprise Campaigns', 'Retour aux campagnes B2B', 'Voltar às campanhas corporativas')}</span>
         </button>
 
         <div className="bg-slate-900 rounded-2xl p-6 sm:p-8 space-y-6">
           <div>
-            <h2 className="text-lg font-bold text-white">Launch Enterprise Campaign</h2>
+            <h2 className="text-lg font-bold text-white">
+              {tr('Launch Enterprise Campaign', 'Lancer une campagne entreprise', 'Lançar campanha corporativa')}
+            </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Assign tenant organization, candidate capacity, Cut-Off Sten threshold, and intake deadline.
+              {tr(
+                'Assign tenant organization, candidate capacity, Cut-Off Sten threshold, and intake deadline.',
+                'Attribuez l’organisation, la capacité de candidats, le seuil Sten et la date limite.',
+                'Atribua organização, capacidade de candidatos, nota de corte Sten e prazo.'
+              )}
             </p>
           </div>
 
           <form onSubmit={handleSave} className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">Campaign Title</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                {tr('Campaign Title', 'Intitulé de la campagne', 'Título da campanha')}
+              </label>
               <input
                 type="text"
                 required
                 value={editingCamp.name}
                 onChange={(e) => setEditingCamp({ ...editingCamp, name: e.target.value })}
-                placeholder="Cohort or graduate intake campaign title"
+                placeholder={tr('Cohort or graduate intake campaign title', 'Titre de campagne de recrutement ou cohorte', 'Título da campanha de seleção ou coorte')}
                 className="w-full bg-slate-950 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-400"
               />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Target Role</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Target Role', 'Poste ciblé', 'Cargo-alvo')}
+                </label>
                 <input
                   type="text"
                   required
                   value={editingCamp.targetRole}
                   onChange={(e) => setEditingCamp({ ...editingCamp, targetRole: e.target.value })}
-                  placeholder="e.g. Graduate Engineering Track"
+                  placeholder={tr('e.g. Graduate Engineering Track', 'ex. Programme jeunes diplômés ingénierie', 'ex. Trilha de engenharia trainee')}
                   className="w-full bg-slate-950 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-400"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Tenant Organization</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Tenant Organization', 'Organisation partenaire', 'Organização parceira')}
+                </label>
                 <select
                   value={editingCamp.organizationId || ''}
                   onChange={(e) => {
@@ -110,7 +124,7 @@ export const AdminCampaignsPanel: React.FC<AdminCampaignsPanelProps> = ({
                   }}
                   className="w-full bg-slate-950 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-400"
                 >
-                  <option value="">Independent / Direct Cohort</option>
+                  <option value="">{tr('Independent / Direct Cohort', 'Cohorte indépendante / directe', 'Coorte independente / direta')}</option>
                   {organizations.map((o) => (
                     <option key={o.id} value={o.id}>
                       {o.name}
@@ -121,7 +135,9 @@ export const AdminCampaignsPanel: React.FC<AdminCampaignsPanelProps> = ({
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Invites</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Invites', 'Invitations', 'Convites')}
+                </label>
                 <input
                   type="number"
                   min={1}
@@ -133,7 +149,9 @@ export const AdminCampaignsPanel: React.FC<AdminCampaignsPanelProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Cut-Off Sten</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Cut-Off Sten', 'Seuil Sten', 'Corte Sten')}
+                </label>
                 <input
                   type="number"
                   step="0.5"
@@ -147,7 +165,9 @@ export const AdminCampaignsPanel: React.FC<AdminCampaignsPanelProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Deadline</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Deadline', 'Échéance', 'Prazo')}
+                </label>
                 <input
                   type="date"
                   value={editingCamp.deadline}
@@ -162,13 +182,13 @@ export const AdminCampaignsPanel: React.FC<AdminCampaignsPanelProps> = ({
                 onClick={() => setEditingCamp(null)}
                 className="px-4 py-2 text-xs text-slate-400 hover:text-white"
               >
-                Cancel
+                {tr('Cancel', 'Annuler', 'Cancelar')}
               </button>
               <button
                 type="submit"
                 className="px-5 py-2.5 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl"
               >
-                Publish Campaign
+                {tr('Publish Campaign', 'Publier la campagne', 'Publicar campanha')}
               </button>
             </div>
           </form>
@@ -181,9 +201,15 @@ export const AdminCampaignsPanel: React.FC<AdminCampaignsPanelProps> = ({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold text-white tracking-tight">Enterprise Assessment Campaigns (B2B)</h2>
+          <h2 className="text-lg font-bold text-white tracking-tight">
+            {tr('Enterprise Assessment Campaigns (B2B)', 'Campagnes d’évaluation entreprise (B2B)', 'Campanhas de avaliação corporativa (B2B)')}
+          </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Oversee active institutional and corporate recruitment cohorts, adjust Sten cut-offs, or pause dispatches.
+            {tr(
+              'Oversee active institutional and corporate recruitment cohorts, adjust Sten cut-offs, or pause dispatches.',
+              'Supervisez les cohortes de recrutement actives, ajustez les seuils Sten ou mettez en pause les envois.',
+              'Gerencie coortes de recrutamento ativas, ajuste notas de corte Sten ou pause envios.'
+            )}
           </p>
         </div>
 
@@ -192,7 +218,7 @@ export const AdminCampaignsPanel: React.FC<AdminCampaignsPanelProps> = ({
           className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors shrink-0"
         >
           <Plus className="w-3.5 h-3.5" />
-          <span>Create Cohort Campaign</span>
+          <span>{tr('Create Cohort Campaign', 'Créer une campagne', 'Criar campanha')}</span>
         </button>
       </div>
 
@@ -201,12 +227,12 @@ export const AdminCampaignsPanel: React.FC<AdminCampaignsPanelProps> = ({
           <table className="w-full text-xs text-left">
             <thead>
               <tr className="text-slate-400 bg-slate-950/50">
-                <th className="py-3.5 px-4 font-medium">Campaign &amp; Tenant</th>
-                <th className="py-3.5 px-4 font-medium">Target Role</th>
-                <th className="py-3.5 px-4 font-medium text-right">Participation</th>
-                <th className="py-3.5 px-4 font-medium text-right">Cut-Off Sten</th>
-                <th className="py-3.5 px-4 font-medium">Status</th>
-                <th className="py-3.5 px-4 font-medium text-right">Deadline</th>
+                <th className="py-3.5 px-4 font-medium">{tr('Campaign & Tenant', 'Campagne et organisation', 'Campanha e organização')}</th>
+                <th className="py-3.5 px-4 font-medium">{tr('Target Role', 'Poste ciblé', 'Cargo-alvo')}</th>
+                <th className="py-3.5 px-4 font-medium text-right">{tr('Participation', 'Participation', 'Participação')}</th>
+                <th className="py-3.5 px-4 font-medium text-right">{tr('Cut-Off Sten', 'Seuil Sten', 'Corte Sten')}</th>
+                <th className="py-3.5 px-4 font-medium">{tr('Status', 'Statut', 'Status')}</th>
+                <th className="py-3.5 px-4 font-medium text-right">{tr('Deadline', 'Échéance', 'Prazo')}</th>
               </tr>
             </thead>
             <tbody>
@@ -220,7 +246,7 @@ export const AdminCampaignsPanel: React.FC<AdminCampaignsPanelProps> = ({
                         <div>
                           <div className="font-semibold text-white">{camp.name}</div>
                           <div className="text-[11px] text-slate-400">
-                            {camp.organizationName || 'Partner Institution'}
+                            {camp.organizationName || tr('Partner Institution', 'Institution partenaire', 'Instituição parceira')}
                           </div>
                         </div>
                       </div>
@@ -238,11 +264,11 @@ export const AdminCampaignsPanel: React.FC<AdminCampaignsPanelProps> = ({
                         onChange={(e) => onSaveCampaign({ ...camp, status: e.target.value }, false)}
                         className="bg-slate-950 rounded-lg px-2 py-1 text-[11px] font-mono text-white focus:outline-none focus:ring-1 focus:ring-teal-400"
                       >
-                        <option value="Draft">Draft</option>
-                        <option value="Active">Active</option>
-                        <option value="Paused">Paused</option>
-                        <option value="Completed">Completed</option>
-                        <option value="Archived">Archived</option>
+                        <option value="Draft">{tr('Draft', 'Brouillon', 'Rascunho')}</option>
+                        <option value="Active">{tr('Active', 'Active', 'Ativa')}</option>
+                        <option value="Paused">{tr('Paused', 'En pause', 'Pausada')}</option>
+                        <option value="Completed">{tr('Completed', 'Terminée', 'Concluída')}</option>
+                        <option value="Archived">{tr('Archived', 'Archivée', 'Arquivada')}</option>
                       </select>
                     </td>
                     <td className={`${cellPad} px-4 text-right font-mono text-slate-400 tabular-nums`}>
@@ -255,7 +281,11 @@ export const AdminCampaignsPanel: React.FC<AdminCampaignsPanelProps> = ({
               {campaigns.length === 0 && (
                 <tr>
                   <td colSpan={6} className="py-10 text-center text-slate-500">
-                    No assessment campaigns scheduled yet. Create a cohort campaign above or launch one from an institutional account.
+                    {tr(
+                      'No assessment campaigns scheduled yet. Create a cohort campaign above or launch one from an institutional account.',
+                      'Aucune campagne programmée pour le moment. Créez une campagne ci-dessus ou lancez-en une depuis un compte institutionnel.',
+                      'Nenhuma campanha agendada ainda. Crie uma campanha acima ou inicie uma a partir de uma conta institucional.'
+                    )}
                   </td>
                 </tr>
               )}
@@ -278,6 +308,7 @@ export const AdminGovernmentPanel: React.FC<AdminGovernmentPanelProps> = ({
   onSaveCountryIndicator,
   onBulkImportGovIndicators,
 }) => {
+  const { tr } = useI18n();
   const keys = Object.keys(govIndicators);
   const [selectedKey, setSelectedKey] = useState<string>(keys[0] || '');
   const current = selectedKey ? govIndicators[selectedKey] : govIndicators[keys[0]];
@@ -363,14 +394,20 @@ export const AdminGovernmentPanel: React.FC<AdminGovernmentPanelProps> = ({
     try {
       const parsed = JSON.parse(bulkJsonInput);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        setBulkJsonError('Payload must be a JSON object keyed by country slug (e.g. {"ghana": {...}}).');
+        setBulkJsonError(
+          tr(
+            'Payload must be a JSON object keyed by country slug (e.g. {"ghana": {...}}).',
+            'Le JSON doit être un objet indexé par code pays (ex. {"ghana": {...}}).',
+            'O payload deve ser um objeto JSON indexado por código de país (ex. {"ghana": {...}}).'
+          )
+        );
         return;
       }
       await onBulkImportGovIndicators(parsed as Record<string, GovernmentWorkforceMetrics>);
       setBulkJsonInput('');
       setShowBulkJson(false);
     } catch (err: any) {
-      setBulkJsonError(err?.message || 'Invalid JSON format.');
+      setBulkJsonError(err?.message || tr('Invalid JSON format.', 'Format JSON invalide.', 'Formato JSON inválido.'));
     }
   };
 
@@ -378,9 +415,15 @@ export const AdminGovernmentPanel: React.FC<AdminGovernmentPanelProps> = ({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold text-white tracking-tight">Public Sector Workforce Indicators (B2G)</h2>
+          <h2 className="text-lg font-bold text-white tracking-tight">
+            {tr('Public Sector Workforce Indicators (B2G)', 'Indicateurs nationaux du travail (B2G)', 'Indicadores nacionais do trabalho (B2G)')}
+          </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Manage national telemetry feeds published to Ministry of Labour and TVET Analyst consoles.
+            {tr(
+              'Manage national telemetry feeds published to Ministry of Labour and TVET Analyst consoles.',
+              'Gérez les flux nationaux publiés vers les consoles des ministères du Travail et de l’EFTP.',
+              'Gerencie os fluxos de telemetria publicados para os consoles dos ministérios do Trabalho e EPT.'
+            )}
           </p>
         </div>
 
@@ -392,7 +435,7 @@ export const AdminGovernmentPanel: React.FC<AdminGovernmentPanelProps> = ({
               className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-200 bg-slate-900 hover:bg-slate-850 rounded-xl transition-colors"
             >
               <Upload className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Bulk JSON Import</span>
+              <span>{tr('Bulk JSON Import', 'Import massif JSON', 'Importação em lote JSON')}</span>
             </button>
           )}
           <button
@@ -400,7 +443,7 @@ export const AdminGovernmentPanel: React.FC<AdminGovernmentPanelProps> = ({
             className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-xl transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Add Sovereign Nation Dataset</span>
+            <span>{tr('Add Sovereign Nation Dataset', 'Ajouter un jeu national', 'Adicionar base nacional')}</span>
           </button>
         </div>
       </div>
@@ -408,9 +451,15 @@ export const AdminGovernmentPanel: React.FC<AdminGovernmentPanelProps> = ({
       {showBulkJson && onBulkImportGovIndicators && (
         <div className="bg-slate-900 rounded-2xl p-5 space-y-3">
           <div>
-            <h3 className="text-sm font-bold text-white">Bulk Sovereign Workforce Dataset Importer (JSON)</h3>
+            <h3 className="text-sm font-bold text-white">
+              {tr('Bulk Sovereign Workforce Dataset Importer (JSON)', 'Importateur massif de données nationales (JSON)', 'Importador em lote de dados nacionais (JSON)')}
+            </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Paste a JSON object keyed by country code containing <code>countryName</code>, <code>totalYouthAssessed</code>, <code>regions</code>, and <code>criticalShortageOccupations</code>.
+              {tr(
+                'Paste a JSON object keyed by country code containing countryName, totalYouthAssessed, regions, and criticalShortageOccupations.',
+                'Collez un objet JSON indexé par code pays contenant countryName, totalYouthAssessed, regions et criticalShortageOccupations.',
+                'Cole um objeto JSON indexado por código do país contendo countryName, totalYouthAssessed, regions e criticalShortageOccupations.'
+              )}
             </p>
           </div>
           <textarea
@@ -427,14 +476,14 @@ export const AdminGovernmentPanel: React.FC<AdminGovernmentPanelProps> = ({
               onClick={() => setShowBulkJson(false)}
               className="px-4 py-2 text-xs text-slate-400 hover:text-white"
             >
-              Cancel
+              {tr('Cancel', 'Annuler', 'Cancelar')}
             </button>
             <button
               type="button"
               onClick={handleBulkJsonImport}
               className="px-4 py-2 text-xs font-bold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-xl"
             >
-              Publish JSON Datasets
+              {tr('Publish JSON Datasets', 'Publier les jeux JSON', 'Publicar dados JSON')}
             </button>
           </div>
         </div>
@@ -446,7 +495,9 @@ export const AdminGovernmentPanel: React.FC<AdminGovernmentPanelProps> = ({
           className="bg-slate-900 rounded-2xl p-5 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
         >
           <div className="sm:col-span-3">
-            <label className="block text-xs text-slate-300 mb-1">Country Slug</label>
+            <label className="block text-xs text-slate-300 mb-1">
+              {tr('Country Slug', 'Identifiant pays', 'Slug do país')}
+            </label>
             <input
               type="text"
               required
@@ -457,13 +508,15 @@ export const AdminGovernmentPanel: React.FC<AdminGovernmentPanelProps> = ({
             />
           </div>
           <div className="sm:col-span-6">
-            <label className="block text-xs text-slate-300 mb-1">Ministry / National Title</label>
+            <label className="block text-xs text-slate-300 mb-1">
+              {tr('Ministry / National Title', 'Ministère / Intitulé national', 'Ministério / Título nacional')}
+            </label>
             <input
               type="text"
               required
               value={newCountryTitle}
               onChange={(e) => setNewCountryTitle(e.target.value)}
-              placeholder="Ministry of Labour & Employment"
+              placeholder={tr('Ministry of Labour & Employment', 'Ministère du Travail et de l’Emploi', 'Ministério do Trabalho e Emprego')}
               className="w-full bg-slate-950 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-400"
             />
           </div>
@@ -471,7 +524,7 @@ export const AdminGovernmentPanel: React.FC<AdminGovernmentPanelProps> = ({
             type="submit"
             className="sm:col-span-3 px-4 py-2 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl"
           >
-            Initialize Nation Feed
+            {tr('Initialize Nation Feed', 'Initialiser le flux', 'Inicializar fluxo nacional')}
           </button>
         </form>
       )}
@@ -501,7 +554,9 @@ export const AdminGovernmentPanel: React.FC<AdminGovernmentPanelProps> = ({
           >
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
               <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-slate-300 mb-1">Ministry / Entity Title</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Ministry / Entity Title', 'Ministère / Entité', 'Ministério / Entidade')}
+                </label>
                 <input
                   type="text"
                   value={countryName}
@@ -510,7 +565,9 @@ export const AdminGovernmentPanel: React.FC<AdminGovernmentPanelProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Youth Assessed</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Youth Assessed', 'Jeunes évalués', 'Jovens avaliados')}
+                </label>
                 <input
                   type="number"
                   min={0}
@@ -520,7 +577,9 @@ export const AdminGovernmentPanel: React.FC<AdminGovernmentPanelProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Active Labor Surveys</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Active Labor Surveys', 'Enquêtes emploi actives', 'Pesquisas de trabalho ativas')}
+                </label>
                 <input
                   type="number"
                   min={0}
@@ -533,21 +592,29 @@ export const AdminGovernmentPanel: React.FC<AdminGovernmentPanelProps> = ({
 
             <div className="flex items-center justify-between pt-2">
               <span className="text-xs text-slate-400">
-                {current.regions.length} Administrative Regions · {current.criticalShortageOccupations.length} National Deficit Advisories
+                {current.regions.length} {tr('Administrative Regions', 'régions administratives', 'regiões administrativas')} · {current.criticalShortageOccupations.length} {tr('National Deficit Advisories', 'alertes de déficit national', 'alertas nacionais de déficit')}
               </span>
               <button
                 type="submit"
                 className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl"
               >
                 <Save className="w-3.5 h-3.5" />
-                <span>{savedNotice ? 'Synced to B2G Console' : 'Publish National Indicators'}</span>
+                <span>
+                  {savedNotice
+                    ? tr('Synced to B2G Console', 'Synchronisé avec la console B2G', 'Sincronizado com o console B2G')
+                    : tr('Publish National Indicators', 'Publier les indicateurs', 'Publicar indicadores nacionais')}
+                </span>
               </button>
             </div>
           </form>
         </>
       ) : (
         <div className="bg-slate-900 rounded-2xl p-10 text-center text-xs text-slate-500">
-          No sovereign workforce datasets published yet. Click "Add Sovereign Nation Dataset" to initialize a ministry feed.
+          {tr(
+            'No sovereign workforce datasets published yet. Click "Add Sovereign Nation Dataset" to initialize a ministry feed.',
+            'Aucun jeu de données national publié pour le moment. Cliquez sur « Ajouter un jeu national » pour initialiser un flux ministériel.',
+            'Nenhuma base nacional publicada ainda. Clique em "Adicionar base nacional" para inicializar um fluxo ministerial.'
+          )}
         </div>
       )}
     </div>

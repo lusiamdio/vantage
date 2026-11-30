@@ -9,11 +9,13 @@
  * - 2-second breathing interlude between assessment sections
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { AssessmentSection, CandidateResponse, AssessmentResultRecord } from '../../types';
 import { calculatePsychometricScores } from '../../services/scoringEngine';
+import { localizeAssessmentSections } from '../../data/assessments';
 import { getTranslator, SupportedLanguage } from '../../services/i18n';
+import { useI18n } from '../../services/i18nContext';
 import confetti from 'canvas-confetti';
 
 interface AssessmentSessionRunnerProps {
@@ -36,14 +38,17 @@ interface SessionDraftPayload {
 const MILESTONES = [25, 50, 75] as const;
 
 export const AssessmentSessionRunner: React.FC<AssessmentSessionRunnerProps> = ({
-  sections,
+  sections: rawSections,
   userId = 'usr_current',
   normGroupId = 'norm_tertiary_all',
-  language = 'en',
+  language: languageProp,
   onComplete,
   onExit,
 }) => {
+  const { language: ctxLanguage, tr } = useI18n();
+  const language = languageProp || ctxLanguage;
   const t = getTranslator(language);
+  const sections = useMemo(() => localizeAssessmentSections(rawSections, language), [rawSections, language]);
   const prefersReduced = useReducedMotion();
   const draftStorageKey = `vantage_session_draft_${userId}_${sections.map((s) => s.id).join('_')}`;
 
@@ -372,7 +377,11 @@ export const AssessmentSessionRunner: React.FC<AssessmentSessionRunnerProps> = (
   if (!currentQuestion) {
     return (
       <div className="p-8 text-center text-slate-400">
-        Assessment configuration is loading...
+        {tr(
+          'Assessment configuration is loading...',
+          'Chargement de la configuration du bilan...',
+          'A carregar configuração da avaliação...'
+        )}
       </div>
     );
   }
@@ -382,13 +391,21 @@ export const AssessmentSessionRunner: React.FC<AssessmentSessionRunnerProps> = (
       <div className="w-full max-w-3xl space-y-6">
         {/* Saved Draft Resume Banner */}
         {pendingDraft && (
-          <div className="vantage-glass border border-[#2DD4BF]/25 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="vantage-glass rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg">
             <div className="text-xs space-y-1">
               <strong className="text-[#2DD4BF] block">
-                Saved Assessment Progress Found ({pendingDraft.responses.length} answered items)
+                {tr(
+                  `Saved Assessment Progress Found (${pendingDraft.responses.length} answered items)`,
+                  `Progression sauvegardée détectée (${pendingDraft.responses.length} réponses enregistrées)`,
+                  `Progresso guardado encontrado (${pendingDraft.responses.length} itens respondidos)`
+                )}
               </strong>
               <span className="text-slate-300">
-                Last autosaved {new Date(pendingDraft.savedAt).toLocaleString()}. Would you like to resume where you left off?
+                {tr(
+                  `Last autosaved ${new Date(pendingDraft.savedAt).toLocaleString()}. Would you like to resume where you left off?`,
+                  `Dernière sauvegarde automatique : ${new Date(pendingDraft.savedAt).toLocaleString()}. Souhaitez-vous reprendre où vous vous êtes arrêté(e) ?`,
+                  `Última gravação automática em ${new Date(pendingDraft.savedAt).toLocaleString()}. Deseja retomar de onde parou?`
+                )}
               </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -411,18 +428,23 @@ export const AssessmentSessionRunner: React.FC<AssessmentSessionRunnerProps> = (
         )}
 
         {/* Top Calm Progress Bar + 25% / 50% / 75% Milestone Ripples */}
-        <div className="vantage-glass rounded-2xl p-6 w-full border border-white/5">
+        <div className="vantage-glass rounded-2xl p-6 w-full">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
             <div>
               <div className="flex items-center gap-2 text-xs text-slate-400 mb-1">
                 <span>{currentSection.title}</span>
                 <span aria-hidden="true">·</span>
                 <span>
-                  Section {currentSectionIndex + 1} of {sections.length}
+                  {tr(
+                    `Section ${currentSectionIndex + 1} of ${sections.length}`,
+                    `Section ${currentSectionIndex + 1} sur ${sections.length}`,
+                    `Secção ${currentSectionIndex + 1} de ${sections.length}`
+                  )}
                 </span>
               </div>
               <h2 className="text-base font-semibold text-white">
-                Item <span className="font-mono tabular-nums">{currentGlobalQuestionNum}</span> of{' '}
+                {tr('Item', 'Item', 'Item')} <span className="font-mono tabular-nums">{currentGlobalQuestionNum}</span>{' '}
+                {tr('of', 'sur', 'de')}{' '}
                 <span className="font-mono tabular-nums">{totalQuestionsAllSections}</span>
               </h2>
             </div>
@@ -440,7 +462,7 @@ export const AssessmentSessionRunner: React.FC<AssessmentSessionRunnerProps> = (
                 }}
                 className="px-3.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white bg-[#0B1026]/80 rounded-lg transition-colors"
               >
-                {isPaused ? 'Resume' : 'Pause'}
+                {isPaused ? tr('Resume', 'Reprendre', 'Retomar') : tr('Pause', 'Pause', 'Pausar')}
               </button>
               <button
                 onClick={() => {
@@ -449,7 +471,7 @@ export const AssessmentSessionRunner: React.FC<AssessmentSessionRunnerProps> = (
                 }}
                 className="px-3.5 py-1.5 text-xs font-medium text-slate-400 hover:text-[#F5B544] bg-[#0B1026]/80 rounded-lg transition-colors"
               >
-                Exit
+                {tr('Exit', 'Quitter', 'Sair')}
               </button>
             </div>
           </div>
@@ -490,7 +512,7 @@ export const AssessmentSessionRunner: React.FC<AssessmentSessionRunnerProps> = (
                       initial={{ scale: 0.8, opacity: 0.85 }}
                       animate={{ scale: 3.4, opacity: 0 }}
                       transition={{ duration: 0.85, ease: 'easeOut' }}
-                      className="absolute inset-0 rounded-full border border-[#F5B544]"
+                      className="absolute inset-0 rounded-full bg-[#F5B544]/35"
                     />
                   )}
                 </div>
@@ -501,16 +523,22 @@ export const AssessmentSessionRunner: React.FC<AssessmentSessionRunnerProps> = (
 
         {/* Center Interactive Area: Paused OR 2s Breathing Interlude OR Active Question Card */}
         {isPaused ? (
-          <div className="vantage-glass rounded-3xl p-12 text-center w-full border border-white/5">
-            <h3 className="text-lg font-bold text-white mb-2">Assessment Paused</h3>
+          <div className="vantage-glass rounded-3xl p-12 text-center w-full">
+            <h3 className="text-lg font-bold text-white mb-2">
+              {tr('Assessment Paused', 'Évaluation en pause', 'Avaliação em Pausa')}
+            </h3>
             <p className="text-sm text-slate-400 mb-6">
-              Your progress is autosaved locally and your reaction clock is paused. Resume whenever you are ready.
+              {tr(
+                'Your progress is autosaved locally and your reaction clock is paused. Resume whenever you are ready.',
+                'Votre progression est enregistrée localement et votre chronomètre est en pause. Reprenez dès que vous êtes prêt(e).',
+                'O seu progresso está guardado localmente e o cronómetro está em pausa. Retome quando estiver pronto.'
+              )}
             </p>
             <button
               onClick={() => setIsPaused(false)}
               className="px-6 py-3 text-xs font-semibold text-[#0B1026] bg-[#2DD4BF] hover:bg-teal-300 rounded-xl transition-colors"
             >
-              Resume Assessment
+              {tr('Resume Assessment', 'Reprendre l’évaluation', 'Retomar Avaliação')}
             </button>
           </div>
         ) : isBreathingInterlude ? (
@@ -519,7 +547,7 @@ export const AssessmentSessionRunner: React.FC<AssessmentSessionRunnerProps> = (
             initial={prefersReduced ? { opacity: 1 } : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="vantage-glass rounded-3xl p-14 text-center w-full border border-white/5 flex flex-col items-center justify-center space-y-8 min-h-[420px]"
+            className="vantage-glass rounded-3xl p-14 text-center w-full flex flex-col items-center justify-center space-y-8 min-h-[420px]"
           >
             {/* Expanding & Contracting Calm Breathing Circle */}
             <div className="relative w-32 h-32 flex items-center justify-center">
@@ -533,7 +561,7 @@ export const AssessmentSessionRunner: React.FC<AssessmentSessionRunnerProps> = (
                 aria-hidden="true"
                 animate={{ scale: [0.78, 1.15, 0.85] }}
                 transition={{ duration: 2.0, ease: 'easeInOut' }}
-                className="w-24 h-24 rounded-full border border-[#2DD4BF]/50 bg-[#0B1026]/80 flex items-center justify-center shadow-[0_0_32px_rgba(45,212,191,0.22)]"
+                className="w-24 h-24 rounded-full bg-[#0B1026]/80 flex items-center justify-center shadow-[0_0_32px_rgba(45,212,191,0.35)]"
               >
                 <span className="w-3 h-3 rounded-full bg-[#F5B544]" />
               </motion.div>
@@ -541,10 +569,14 @@ export const AssessmentSessionRunner: React.FC<AssessmentSessionRunnerProps> = (
 
             <div className="space-y-2 max-w-md">
               <p className="font-serif italic text-2xl sm:text-3xl text-[#F5B544]">
-                Take a breath. Answer honestly.
+                {tr(
+                  'Take a breath. Answer honestly.',
+                  'Respirez un instant. Répondez avec sincérité.',
+                  'Respire fundo. Responda com honestidade.'
+                )}
               </p>
               <p className="text-xs text-slate-400">
-                Transitioning to{' '}
+                {tr('Transitioning to', 'Transition vers', 'A avançar para')}{' '}
                 <strong className="text-slate-200">
                   {sections[pendingNextSectionIdx ?? currentSectionIndex]?.title}
                 </strong>
@@ -565,7 +597,7 @@ export const AssessmentSessionRunner: React.FC<AssessmentSessionRunnerProps> = (
               }}
               className="text-xs text-slate-400 hover:text-white transition-colors"
             >
-              Continue →
+              {tr('Continue →', 'Continuer →', 'Continuar →')}
             </button>
           </motion.div>
         ) : (
@@ -585,7 +617,7 @@ export const AssessmentSessionRunner: React.FC<AssessmentSessionRunnerProps> = (
                   : { opacity: 0, x: direction > 0 ? -40 : 40 }
               }
               transition={prefersReduced ? { duration: 0 } : { duration: 0.4, ease: 'easeOut' }}
-              className="vantage-glass rounded-3xl p-8 sm:p-12 shadow-2xl w-full border border-white/5"
+              className="vantage-glass rounded-3xl p-8 sm:p-12 shadow-2xl w-full"
             >
               <div className="text-xs text-slate-400 mb-6 bg-[#0B1026]/55 p-4 rounded-xl">
                 <span>{currentSection.instructions}</span>
@@ -655,7 +687,7 @@ export const AssessmentSessionRunner: React.FC<AssessmentSessionRunnerProps> = (
                       : 'text-slate-300 hover:text-white bg-[#0B1026]/80 hover:bg-slate-800'
                   }`}
                 >
-                  Previous
+                  {tr('Previous', 'Précédent', 'Anterior')}
                 </button>
 
                 <button
@@ -668,8 +700,8 @@ export const AssessmentSessionRunner: React.FC<AssessmentSessionRunnerProps> = (
                   }`}
                 >
                   {isFinalQuestionOverall
-                    ? `${t.submitAssessment} & Generate Career Intelligence`
-                    : 'Next Question'}
+                    ? `${t.submitAssessment} & ${tr('Generate Career Intelligence', 'Générer l’intelligence carrière', 'Gerar Inteligência de Carreira')}`
+                    : tr('Next Question', 'Question suivante', 'Próxima Questão')}
                 </button>
               </div>
             </motion.div>

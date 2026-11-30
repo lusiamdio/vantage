@@ -12,6 +12,7 @@ import {
   runClientSecurityAudit,
   SecurityAuditReport,
 } from '../../services/security';
+import { useI18n } from '../../services/i18nContext';
 
 interface SecurityAuditorPageProps {
   onBack: () => void;
@@ -26,19 +27,26 @@ export const SecurityAuditorPage: React.FC<SecurityAuditorPageProps> = ({
   results,
   settings,
 }) => {
+  const { tr } = useI18n();
   const [auditReport, setAuditReport] = useState<SecurityAuditReport | null>(null);
-  const [checksum, setChecksum] = useState<string>('No assessment record loaded');
+  const [checksum, setChecksum] = useState<string>('');
   const [isVerifying, setIsVerifying] = useState(false);
   const [serverPosture, setServerPosture] = useState<any>(null);
   const [certDownloaded, setCertDownloaded] = useState(false);
 
   useEffect(() => {
     if (results) {
-      setChecksum('Computing digest...');
+      setChecksum(tr('Computing digest...', 'Calcul de l’empreinte...', 'A calcular resumo...'));
       generateRecordChecksum(results).then((hash) => setChecksum(hash));
       runClientSecurityAudit(results).then((rep) => setAuditReport(rep));
     } else {
-      setChecksum('Complete an assessment to generate and verify your record SHA-256 checksum');
+      setChecksum(
+        tr(
+          'Complete an assessment to generate and verify your record SHA-256 checksum',
+          'Complétez une évaluation pour générer et vérifier votre somme de contrôle SHA-256',
+          'Conclua uma avaliação para gerar e verificar a soma de verificação SHA-256 do seu registo'
+        )
+      );
       setAuditReport(null);
     }
 
@@ -116,16 +124,20 @@ export const SecurityAuditorPage: React.FC<SecurityAuditorPageProps> = ({
               onClick={onBack}
               className="text-teal-400 hover:text-teal-300 font-semibold transition-colors"
             >
-              ← Back
+              {tr('← Back', '← Retour', '← Voltar')}
             </button>
             <span aria-hidden="true">/</span>
-            <span>Enterprise Cryptographic Defense</span>
+            <span>{tr('Enterprise Cryptographic Defense', 'Défense cryptographique d’entreprise', 'Defesa Criptográfica Empresarial')}</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-            Platform Security &amp; Cryptographic Assurance
+            {tr('Platform Security & Cryptographic Assurance', 'Sécurité de la plateforme & assurance cryptographique', 'Segurança da Plataforma e Garantia Criptográfica')}
           </h1>
           <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-2xl">
-            Inspect SHA-256 assessment record integrity, OWASP Top 10 protections, and your live telemetry privacy controls.
+            {tr(
+              'Inspect SHA-256 assessment record integrity, OWASP Top 10 protections, and your live telemetry privacy controls.',
+              'Inspectez l’intégrité SHA-256 des évaluations, les protections OWASP Top 10 et vos contrôles de confidentialité.',
+              'Inspecione a integridade SHA-256 dos registos de avaliação, as proteções OWASP Top 10 e os seus controlos de privacidade.'
+            )}
           </p>
         </div>
 
@@ -135,7 +147,7 @@ export const SecurityAuditorPage: React.FC<SecurityAuditorPageProps> = ({
             onClick={onOpenSettings}
             className="px-4 py-2.5 text-xs font-semibold text-slate-200 hover:text-white bg-slate-800 hover:bg-slate-750 rounded-xl transition-colors whitespace-nowrap shrink-0"
           >
-            Configure Privacy Settings
+            {tr('Configure Privacy Settings', 'Configurer la confidentialité', 'Configurar Privacidade')}
           </button>
         )}
       </div>
@@ -145,10 +157,10 @@ export const SecurityAuditorPage: React.FC<SecurityAuditorPageProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <span className="text-[10px] font-mono text-teal-400 uppercase tracking-widest font-bold block mb-0.5">
-              RECORD INTEGRITY CHECKSUM (SHA-256)
+              {tr('RECORD INTEGRITY CHECKSUM (SHA-256)', 'EMPREINTE D’INTÉGRITÉ (SHA-256)', 'SOMA DE INTEGRIDADE DO REGISTO (SHA-256)')}
             </span>
             <h2 className="text-base font-bold text-white">
-              Deterministic Cryptographic Tamper-Proof Signature
+              {tr('Deterministic Cryptographic Tamper-Proof Signature', 'Signature cryptographique infalsifiable déterministe', 'Assinatura Criptográfica Determinística Anti-Adulteração')}
             </h2>
           </div>
           {results && (
@@ -159,14 +171,18 @@ export const SecurityAuditorPage: React.FC<SecurityAuditorPageProps> = ({
                 disabled={isVerifying}
                 className="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-850 text-teal-300 font-mono text-xs transition-colors"
               >
-                {isVerifying ? 'Verifying...' : 'Re-compute Digest'}
+                {isVerifying
+                  ? tr('Verifying...', 'Vérification...', 'A verificar...')
+                  : tr('Re-compute Digest', 'Recalculer l’empreinte', 'Recalcular Resumo')}
               </button>
               <button
                 type="button"
                 onClick={handleDownloadCertificate}
                 className="px-4 py-2 rounded-xl bg-teal-400 hover:bg-teal-300 text-slate-950 font-bold text-xs transition-colors"
               >
-                {certDownloaded ? '✓ Downloaded' : 'Download Audit Cert'}
+                {certDownloaded
+                  ? tr('✓ Downloaded', '✓ Téléchargé', '✓ Transferido')
+                  : tr('Download Audit Cert', 'Télécharger le certificat', 'Transferir Certificado')}
               </button>
             </div>
           )}
@@ -180,7 +196,11 @@ export const SecurityAuditorPage: React.FC<SecurityAuditorPageProps> = ({
         </div>
 
         <p className="text-xs text-slate-400 leading-relaxed">
-          Every candidate response vector, cognitive percentile, and Holland code is cryptographically hashed at the conclusion of testing. Any unauthorized alteration invalidates the digest immediately.
+          {tr(
+            'Every candidate response vector, cognitive percentile, and Holland code is cryptographically hashed at the conclusion of testing. Any unauthorized alteration invalidates the digest immediately.',
+            'Chaque vecteur de réponses, percentile cognitif et code de Holland est haché cryptographiquement à la fin du test. Toute modification non autorisée invalide immédiatement l’empreinte.',
+            'Cada vetor de respostas, percentil cognitivo e código de Holland é protegido por hash criptográfico no final do teste. Qualquer alteração não autorizada invalida o resumo de imediato.'
+          )}
         </p>
       </div>
 
@@ -189,26 +209,28 @@ export const SecurityAuditorPage: React.FC<SecurityAuditorPageProps> = ({
         <div className="bg-slate-900 p-6 rounded-2xl grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
           <div className="p-4 bg-slate-950/70 rounded-xl space-y-1">
             <span className="text-[10px] font-mono text-slate-500 uppercase block">
-              MACRO TELEMETRY SYNC
+              {tr('MACRO TELEMETRY SYNC', 'TÉLÉMÉTRIE MACRO', 'SINCRONIZAÇÃO TELEMÉTRICA')}
             </span>
             <strong className={settings.careerTelemetrics ? 'text-teal-400' : 'text-amber-400'}>
-              {settings.careerTelemetrics ? 'Enabled' : 'Opted Out'}
+              {settings.careerTelemetrics ? tr('Enabled', 'Activée', 'Ativa') : tr('Opted Out', 'Désactivée', 'Desativada')}
             </strong>
           </div>
           <div className="p-4 bg-slate-950/70 rounded-xl space-y-1">
             <span className="text-[10px] font-mono text-slate-500 uppercase block">
-              DIF ANONYMIZED RESEARCH
+              {tr('DIF ANONYMIZED RESEARCH', 'RECHERCHE ANONYME DIF', 'INVESTIGAÇÃO ANÓNIMA DIF')}
             </span>
             <strong className={settings.researchAnonymization ? 'text-teal-400' : 'text-amber-400'}>
-              {settings.researchAnonymization ? 'Enabled' : 'Opted Out'}
+              {settings.researchAnonymization ? tr('Enabled', 'Activée', 'Ativa') : tr('Opted Out', 'Désactivée', 'Desativada')}
             </strong>
           </div>
           <div className="p-4 bg-slate-950/70 rounded-xl space-y-1">
             <span className="text-[10px] font-mono text-slate-500 uppercase block">
-              RIGHT-TO-ERASURE STATUS
+              {tr('RIGHT-TO-ERASURE STATUS', 'STATUT DROIT À L’EFFACEMENT', 'ESTADO DIREITO AO APAGAMENTO')}
             </span>
             <strong className={settings.erasureRequestedAt ? 'text-rose-400' : 'text-emerald-400'}>
-              {settings.erasureRequestedAt ? 'Purge Requested' : 'No Erasure Pending'}
+              {settings.erasureRequestedAt
+                ? tr('Purge Requested', 'Suppression demandée', 'Eliminação Solicitada')
+                : tr('No Erasure Pending', 'Aucun effacement en attente', 'Nenhum Apagamento Pendente')}
             </strong>
           </div>
         </div>
@@ -217,31 +239,49 @@ export const SecurityAuditorPage: React.FC<SecurityAuditorPageProps> = ({
       {/* Real-time Security Architecture Metrics */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <div className="p-5 bg-slate-900 rounded-2xl space-y-1">
-          <span className="text-[10px] font-mono text-slate-500 uppercase block">IN-TRANSIT ENCRYPTION</span>
+          <span className="text-[10px] font-mono text-slate-500 uppercase block">
+            {tr('IN-TRANSIT ENCRYPTION', 'CHIFFREMENT EN TRANSIT', 'ENCRIPTAÇÃO EM TRÂNSITO')}
+          </span>
           <strong className="text-sm font-bold text-white block">TLS 1.3</strong>
           <span className="text-[10px] text-teal-400 block font-mono">ECDHE-RSA-AES256</span>
         </div>
         <div className="p-5 bg-slate-900 rounded-2xl space-y-1">
-          <span className="text-[10px] font-mono text-slate-500 uppercase block">REST ENCRYPTION</span>
+          <span className="text-[10px] font-mono text-slate-500 uppercase block">
+            {tr('REST ENCRYPTION', 'CHIFFREMENT AU REPOS', 'ENCRIPTAÇÃO EM REPOUSO')}
+          </span>
           <strong className="text-sm font-bold text-white block">AES-256</strong>
-          <span className="text-[10px] text-cyan-400 block font-mono">Hardware-Enforced</span>
+          <span className="text-[10px] text-cyan-400 block font-mono">
+            {tr('Hardware-Enforced', 'Accélération matérielle', 'Aplicado por Hardware')}
+          </span>
         </div>
         <div className="p-5 bg-slate-900 rounded-2xl space-y-1">
-          <span className="text-[10px] font-mono text-slate-500 uppercase block">RATE LIMITING</span>
-          <strong className="text-sm font-bold text-white block">Active Buffer</strong>
-          <span className="text-[10px] text-emerald-400 block font-mono">DoS / Brute-Force Safe</span>
+          <span className="text-[10px] font-mono text-slate-500 uppercase block">
+            {tr('RATE LIMITING', 'LIMITATION DE DÉBIT', 'LIMITAÇÃO DE TAXA')}
+          </span>
+          <strong className="text-sm font-bold text-white block">
+            {tr('Active Buffer', 'Tampon actif', 'Buffer Ativo')}
+          </strong>
+          <span className="text-[10px] text-emerald-400 block font-mono">
+            {tr('DoS / Brute-Force Safe', 'Protection DoS / Force brute', 'Proteção DoS / Força Bruta')}
+          </span>
         </div>
         <div className="p-5 bg-slate-900 rounded-2xl space-y-1">
-          <span className="text-[10px] font-mono text-slate-500 uppercase block">COMMERCIAL SHARING</span>
-          <strong className="text-sm font-bold text-white block">Zero Selling</strong>
-          <span className="text-[10px] text-purple-400 block font-mono">Strict Air-Gap</span>
+          <span className="text-[10px] font-mono text-slate-500 uppercase block">
+            {tr('COMMERCIAL SHARING', 'PARTAGE COMMERCIAL', 'PARTILHA COMERCIAL')}
+          </span>
+          <strong className="text-sm font-bold text-white block">
+            {tr('Zero Selling', 'Zéro revente', 'Venda Zero')}
+          </strong>
+          <span className="text-[10px] text-purple-400 block font-mono">
+            {tr('Strict Air-Gap', 'Cloisonnement strict', 'Isolamento Estrito')}
+          </span>
         </div>
       </div>
 
       {/* OWASP Top 10 Mitigation Table */}
       <div className="bg-slate-900 p-6 sm:p-8 rounded-2xl space-y-4">
         <span className="text-xs font-mono text-slate-400 uppercase font-bold block">
-          OWASP Top 10 Mitigation &amp; Controls Status
+          {tr('OWASP Top 10 Mitigation & Controls Status', 'Statut des contrôles & atténuation OWASP Top 10', 'Estado de Mitigação e Controlos OWASP Top 10')}
         </span>
         {auditReport?.owaspTop10Compliance && auditReport.owaspTop10Compliance.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -254,13 +294,19 @@ export const SecurityAuditorPage: React.FC<SecurityAuditorPageProps> = ({
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-400">{item.description}</p>
-                <div className="text-[11px] text-teal-300 font-mono">Control: {item.mitigation}</div>
+                <div className="text-[11px] text-teal-300 font-mono">
+                  {tr('Control:', 'Contrôle :', 'Controlo:')} {item.mitigation}
+                </div>
               </div>
             ))}
           </div>
         ) : (
           <p className="text-xs text-slate-400">
-            Server-side security posture verified: {serverPosture?.tamperDetection || 'FIPS 180-4 SHA-256'} active. Complete an assessment to inspect per-record cryptographic verification rows.
+            {tr(
+              `Server-side security posture verified: ${serverPosture?.tamperDetection || 'FIPS 180-4 SHA-256'} active. Complete an assessment to inspect per-record cryptographic verification rows.`,
+              `Posture de sécurité serveur vérifiée : ${serverPosture?.tamperDetection || 'FIPS 180-4 SHA-256'} actif. Complétez une évaluation pour inspecter les preuves par enregistrement.`,
+              `Postura de segurança do servidor verificada: ${serverPosture?.tamperDetection || 'FIPS 180-4 SHA-256'} ativo. Conclua uma avaliação para inspecionar os registos criptográficos.`
+            )}
           </p>
         )}
       </div>
@@ -269,17 +315,19 @@ export const SecurityAuditorPage: React.FC<SecurityAuditorPageProps> = ({
       {auditReport?.statutoryChecklist && auditReport.statutoryChecklist.length > 0 && (
         <div className="bg-slate-900 p-6 sm:p-8 rounded-2xl space-y-4">
           <span className="text-xs font-mono text-slate-400 uppercase font-bold block">
-            Pan-African &amp; International Data Protection Directives
+            {tr('Pan-African & International Data Protection Directives', 'Directives panafricaines & internationales de protection des données', 'Diretivas Pan-Africanas e Internacionais de Proteção de Dados')}
           </span>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             {auditReport.statutoryChecklist.map((stat, idx) => (
               <div key={idx} className="p-4 bg-slate-950/70 rounded-xl space-y-1">
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-white text-xs">{stat.regulation}</span>
-                  <span className="text-teal-400 font-mono text-[10px] font-bold">VERIFIED</span>
+                  <span className="text-teal-400 font-mono text-[10px] font-bold">
+                    {tr('VERIFIED', 'VÉRIFIÉ', 'VERIFICADO')}
+                  </span>
                 </div>
                 <span className="text-[10px] text-slate-400 font-mono block">
-                  Jurisdiction: {stat.jurisdiction}
+                  {tr('Jurisdiction:', 'Juridiction :', 'Jurisdição:')} {stat.jurisdiction}
                 </span>
                 <p className="text-[11px] text-slate-300 leading-tight">{stat.statutoryBasis}</p>
               </div>

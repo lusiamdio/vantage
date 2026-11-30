@@ -7,6 +7,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { CareerMatch, PreferredCurrency } from '../../types';
+import { useI18n } from '../../services/i18nContext';
 
 interface CareerComparisonPageProps {
   availableCareers: CareerMatch[];
@@ -25,6 +26,7 @@ export const CareerComparisonPage: React.FC<CareerComparisonPageProps> = ({
   onBack,
   onSelectCareerForRoadmap,
 }) => {
+  const { tr } = useI18n();
   const [selectedIds, setSelectedIds] = useState<string[]>(() => {
     if (initialCareerIds.length >= 2) return initialCareerIds.slice(0, 3);
     return availableCareers.slice(0, 2).map((c) => c.id);
@@ -84,15 +86,31 @@ export const CareerComparisonPage: React.FC<CareerComparisonPageProps> = ({
               onClick={onBack}
               className="text-teal-400 hover:text-teal-300 font-semibold transition-colors"
             >
-              ← Back to Matches
+              {tr('← Back to Matches', '← Retour aux correspondances', '← Voltar às Correspondências')}
             </button>
             <span aria-hidden="true">/</span>
-            <span>Multi-Attribute Congruence Matrix</span>
+            <span>
+              {tr(
+                'Multi-Attribute Congruence Matrix',
+                'Matrice de congruence multi-attributs',
+                'Matriz de Congruência Multiatributo'
+              )}
+            </span>
             <span aria-hidden="true">·</span>
-            <span>Comparing {comparedCareers.length} Careers</span>
+            <span>
+              {tr(
+                `Comparing ${comparedCareers.length} Careers`,
+                `Comparaison de ${comparedCareers.length} métiers`,
+                `A comparar ${comparedCareers.length} carreiras`
+              )}
+            </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-            Side-by-Side Career Evaluation
+            {tr(
+              'Side-by-Side Career Evaluation',
+              'Évaluation comparative des carrières',
+              'Avaliação Comparativa de Carreiras'
+            )}
           </h1>
         </div>
 
@@ -119,7 +137,7 @@ export const CareerComparisonPage: React.FC<CareerComparisonPageProps> = ({
             onClick={onBack}
             className="px-4 py-2 text-xs font-semibold text-slate-300 hover:text-white bg-slate-800 rounded-xl transition-colors"
           >
-            Done Comparing
+            {tr('Done Comparing', 'Terminer la comparaison', 'Concluir Comparação')}
           </button>
         </div>
       </div>
@@ -128,7 +146,11 @@ export const CareerComparisonPage: React.FC<CareerComparisonPageProps> = ({
       {availableCareers.length > 0 && (
         <div className="p-5 bg-slate-900 rounded-2xl space-y-2.5">
           <span className="text-[10px] font-mono text-slate-400 uppercase font-bold tracking-wider block">
-            Select Up to 3 Occupations to Compare
+            {tr(
+              'Select Up to 3 Occupations to Compare',
+              'Sélectionnez jusqu’à 3 métiers à comparer',
+              'Selecione até 3 ocupações para comparar'
+            )}
           </span>
           <div className="flex flex-wrap gap-2">
             {availableCareers.slice(0, 12).map((c) => {
@@ -157,14 +179,18 @@ export const CareerComparisonPage: React.FC<CareerComparisonPageProps> = ({
       {comparedCareers.length === 0 ? (
         <div className="p-10 bg-slate-900 rounded-2xl text-center text-xs text-slate-400 space-y-3">
           <p>
-            No occupations available to compare yet. Complete your psychometric assessment and publish occupations in the platform registry to evaluate tracks side by side.
+            {tr(
+              'No occupations available to compare yet. Complete your psychometric assessment and publish occupations in the platform registry to evaluate tracks side by side.',
+              'Aucun métier disponible pour comparaison. Complétez votre évaluation psychométrique et publiez des métiers dans le registre pour comparer des parcours.',
+              'Ainda não existem ocupações disponíveis para comparar. Conclua a sua avaliação psicométrica e publique ocupações no registo da plataforma para comparar percursos.'
+            )}
           </p>
           <button
             type="button"
             onClick={onBack}
             className="px-4 py-2 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl"
           >
-            Return to Occupational Engine
+            {tr('Return to Occupational Engine', 'Retour au moteur professionnel', 'Voltar ao Motor Ocupacional')}
           </button>
         </div>
       ) : (
@@ -176,28 +202,32 @@ export const CareerComparisonPage: React.FC<CareerComparisonPageProps> = ({
             >
               {idx === 0 && (
                 <div className="absolute top-0 right-0 px-3 py-1 bg-teal-400 text-slate-950 text-[10px] font-bold uppercase rounded-bl-xl font-mono">
-                  Primary Fit
+                  {tr('Primary Fit', 'Adéquation principale', 'Ajuste Principal')}
                 </div>
               )}
 
               <div className="space-y-4">
                 <div>
                   <span className="text-[10px] font-mono text-teal-400 uppercase tracking-wider block">
-                    ISCO-{c.iscoCode} · {c.industry}
+                    {tr('ISCO', 'CITP', 'CIUO')}-{c.iscoCode} · {c.industry}
                   </span>
                   <h2 className="text-lg font-bold text-white mt-1 leading-snug">{c.title}</h2>
                   <div className="mt-2 flex items-center gap-2">
                     <span className="text-2xl font-extrabold text-teal-400 font-mono">
                       {c.overallMatchScore}%
                     </span>
-                    <span className="text-xs text-slate-400">Congruence Score</span>
+                    <span className="text-xs text-slate-400">
+                      {tr('Congruence Score', 'Score de congruence', 'Pontuação de Congruência')}
+                    </span>
                   </div>
                 </div>
 
                 {/* Sub-Vector Dimension Bars */}
                 <div className="space-y-2 p-3.5 bg-slate-950/70 rounded-xl text-xs">
                   <div className="flex justify-between text-[11px]">
-                    <span className="text-slate-400">RIASEC Fit ({c.riasecCode}):</span>
+                    <span className="text-slate-400">
+                      {tr('RIASEC Fit', 'Adéquation RIASEC', 'Ajuste RIASEC')} ({c.riasecCode}):
+                    </span>
                     <span className="text-white font-mono">{c.riasecCongruencePct}%</span>
                   </div>
                   <div className="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden">
@@ -205,7 +235,9 @@ export const CareerComparisonPage: React.FC<CareerComparisonPageProps> = ({
                   </div>
 
                   <div className="flex justify-between text-[11px] pt-1">
-                    <span className="text-slate-400">Cognitive Aptitude Floor:</span>
+                    <span className="text-slate-400">
+                      {tr('Cognitive Aptitude Floor:', 'Seuil d’aptitude cognitive :', 'Limiar de Aptidão Cognitiva:')}
+                    </span>
                     <span className="text-white font-mono">{c.cognitiveSuitabilityPct}%</span>
                   </div>
                   <div className="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden">
@@ -213,7 +245,9 @@ export const CareerComparisonPage: React.FC<CareerComparisonPageProps> = ({
                   </div>
 
                   <div className="flex justify-between text-[11px] pt-1">
-                    <span className="text-slate-400">Personality &amp; Stress Resilience:</span>
+                    <span className="text-slate-400">
+                      {tr('Personality & Stress Resilience:', 'Personnalité & résilience :', 'Personalidade e Resiliência:')}
+                    </span>
                     <span className="text-white font-mono">{c.personalityFitPct}%</span>
                   </div>
                   <div className="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden">
@@ -224,29 +258,33 @@ export const CareerComparisonPage: React.FC<CareerComparisonPageProps> = ({
                 {/* Salary Telemetry */}
                 <div className="p-3.5 bg-slate-950/70 rounded-xl space-y-1">
                   <span className="text-[10px] font-mono text-slate-400 uppercase block">
-                    Verified {currency} Compensation
+                    {tr(`Verified ${currency} Compensation`, `Rémunération vérifiée (${currency})`, `Remuneração Verificada (${currency})`)}
                   </span>
                   <div className="text-sm font-bold text-white font-mono">{formatSalary(c)}</div>
                   <span className="text-[10px] text-teal-400 font-medium block">
-                    Demand: {c.demandTier}
+                    {tr('Demand:', 'Demande :', 'Procura:')} {c.demandTier}
                   </span>
                 </div>
 
                 {/* Transition Difficulty & Degree Break-Even */}
                 <div className="p-3.5 bg-slate-950/70 rounded-xl space-y-1.5 text-xs">
                   <span className="text-[10px] font-mono text-slate-400 uppercase block">
-                    Education vs. Fast Micro-Credentials
+                    {tr(
+                      'Education vs. Fast Micro-Credentials',
+                      'Diplôme vs micro-certifications',
+                      'Formação vs. Microcredenciais Rápidas'
+                    )}
                   </span>
                   <span className="text-slate-200 font-semibold block text-[11px]">
-                    Bridge: {c.transitionDifficulty}
+                    {tr('Bridge:', 'Passerelle :', 'Transição:')} {c.transitionDifficulty}
                   </span>
                   <div className="text-[11px] text-slate-400 space-y-1">
                     <div>
-                      <strong>Key Cert:</strong> {c.globalCertifications?.[0] || '—'}
+                      <strong>{tr('Key Cert:', 'Certification clé :', 'Certificação-Chave:')}</strong> {c.globalCertifications?.[0] || '—'}
                     </div>
                     {c.africanAcademicHubs?.length > 0 && (
                       <div>
-                        <strong>Hubs:</strong> {c.africanAcademicHubs.slice(0, 2).join(' · ')}
+                        <strong>{tr('Hubs:', 'Pôles :', 'Polos:')}</strong> {c.africanAcademicHubs.slice(0, 2).join(' · ')}
                       </div>
                     )}
                   </div>
@@ -258,7 +296,11 @@ export const CareerComparisonPage: React.FC<CareerComparisonPageProps> = ({
                 onClick={() => onSelectCareerForRoadmap(c)}
                 className="w-full py-2.5 px-4 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors shadow-sm text-center"
               >
-                Set as Primary Target &amp; View Roadmap →
+                {tr(
+                  'Set as Primary Target & View Roadmap →',
+                  'Définir comme cible & voir la feuille de route →',
+                  'Definir como Alvo Principal e Ver Roteiro →'
+                )}
               </button>
             </div>
           ))}
@@ -267,13 +309,19 @@ export const CareerComparisonPage: React.FC<CareerComparisonPageProps> = ({
 
       {/* Methodology Footnote */}
       <div className="pt-2 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 font-mono">
-        <span>ISCO-08 Aligned · Holland Hexagonal Euclidean Metric · Continuous Regional Labor Updates</span>
+        <span>
+          {tr(
+            'ISCO-08 Aligned · Holland Hexagonal Euclidean Metric · Continuous Regional Labor Updates',
+            'Aligné CITP-08 · Métrique euclidienne hexagonale de Holland · Mises à jour continues du marché',
+            'Alinhado à CIUO-08 · Métrica Euclidiana Hexagonal de Holland · Atualizações Regionais Contínuas'
+          )}
+        </span>
         <button
           type="button"
           onClick={onBack}
           className="text-teal-400 hover:text-teal-300 transition-colors mt-2 sm:mt-0 font-medium"
         >
-          Return to Matches
+          {tr('Return to Matches', 'Retour aux correspondances', 'Voltar às Correspondências')}
         </button>
       </div>
     </div>

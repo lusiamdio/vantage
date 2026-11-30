@@ -9,6 +9,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { GovernmentWorkforceMetrics } from '../../types';
 import { fetchGovernmentLiveRollup } from '../../services/supabase';
 import { getTranslator, SupportedLanguage } from '../../services/i18n';
+import { useI18n } from '../../services/i18nContext';
 import {
   BarChart,
   Bar,
@@ -30,9 +31,12 @@ interface GovernmentWorkforceDashboardProps {
 export const GovernmentWorkforceDashboard: React.FC<GovernmentWorkforceDashboardProps> = ({
   govIndicators = {},
   compactTables = false,
-  language = 'en',
+  language: languageProp,
 }) => {
+  const { language: ctxLanguage, tr } = useI18n();
+  const language = languageProp || ctxLanguage;
   const t = getTranslator(language);
+  const dateLocale = language === 'fr' ? 'fr-FR' : language === 'pt' ? 'pt-PT' : 'en-US';
   const countryKeys = Object.keys(govIndicators);
   const [selectedCountryKey, setSelectedCountryKey] = useState<string>(countryKeys[0] || '');
   const [grantBudgetMillionUsd, setGrantBudgetMillionUsd] = useState<number>(25);
@@ -82,39 +86,51 @@ export const GovernmentWorkforceDashboard: React.FC<GovernmentWorkforceDashboard
           )
         : 24;
     return [
-      { quarter: 'Q1 2026', 'Assessed Talent': Math.round(base * 0.72), 'Projected Deficit %': avgGap },
-      { quarter: 'Q2 2026', 'Assessed Talent': Math.round(base * 0.85), 'Projected Deficit %': Math.max(4, Math.round(avgGap * 0.91)) },
-      { quarter: 'Q3 2026', 'Assessed Talent': base, 'Projected Deficit %': Math.max(4, Math.round(avgGap * 0.82)) },
+      { quarter: 'T1 2026', assessedTalent: Math.round(base * 0.72), projectedDeficitPct: avgGap },
+      { quarter: 'T2 2026', assessedTalent: Math.round(base * 0.85), projectedDeficitPct: Math.max(4, Math.round(avgGap * 0.91)) },
+      { quarter: 'T3 2026', assessedTalent: base, projectedDeficitPct: Math.max(4, Math.round(avgGap * 0.82)) },
       {
-        quarter: 'Q4 2026 (Proj.)',
-        'Assessed Talent': base + estimatedTraineesRetooled,
-        'Projected Deficit %': Math.max(2, Math.round(avgGap * (1 - estimatedDeficitReductionPct / 100))),
+        quarter: tr('Q4 2026 (Proj.)', 'T4 2026 (Prév.)', 'T4 2026 (Prev.)'),
+        assessedTalent: base + estimatedTraineesRetooled,
+        projectedDeficitPct: Math.max(2, Math.round(avgGap * (1 - estimatedDeficitReductionPct / 100))),
       },
     ];
-  }, [metrics, estimatedTraineesRetooled, estimatedDeficitReductionPct]);
+  }, [metrics, estimatedTraineesRetooled, estimatedDeficitReductionPct, tr]);
 
   const LiveRollupSection = liveRollup ? (
     <div className="bg-slate-900 rounded-2xl p-6 sm:p-8 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <span className="text-[11px] font-mono text-emerald-400 uppercase font-bold tracking-wider block mb-0.5">
-            Live Anonymized Research Telemetry
+            {tr('Live Anonymized Research Telemetry', 'Télémétrie de recherche anonymisée en direct', 'Telemetria de Investigação Anonimizada em Direto')}
           </span>
           <h2 className="text-base font-bold text-white">
-            Consented Candidate Workforce Rollup ({liveRollup.totalConsentedAssessments.toLocaleString()} Assessments)
+            {tr(
+              `Consented Candidate Workforce Rollup (${liveRollup.totalConsentedAssessments.toLocaleString()} Assessments)`,
+              `Synthèse des candidats consentants (${liveRollup.totalConsentedAssessments.toLocaleString()} évaluations)`,
+              `Agregado de Candidatos Consentidos (${liveRollup.totalConsentedAssessments.toLocaleString()} Avaliações)`
+            )}
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Aggregated strictly from candidates who enabled research anonymization in platform settings. Zero PII exposed.
+            {tr(
+              'Aggregated strictly from candidates who enabled research anonymization in platform settings. Zero PII exposed.',
+              'Agrégé uniquement à partir des candidats ayant activé l’anonymisation de recherche dans les paramètres. Aucune donnée personnelle exposée.',
+              'Agregado estritamente a partir de candidatos que ativaram a anonimização de investigação nas definições. Zero dados pessoais expostos.'
+            )}
           </p>
         </div>
         <span className="text-[11px] font-mono text-slate-500">
-          Updated: {new Date(liveRollup.generatedAt).toLocaleTimeString()}
+          {tr('Updated:', 'Mis à jour :', 'Atualizado:')} {new Date(liveRollup.generatedAt).toLocaleTimeString(dateLocale)}
         </span>
       </div>
 
       {liveRollup.countries.length === 0 ? (
         <div className="p-5 bg-slate-950/60 rounded-xl text-xs text-slate-400 text-center">
-          No consented candidate telemetry submitted yet. Live aggregations appear here automatically as candidates complete assessments.
+          {tr(
+            'No consented candidate telemetry submitted yet. Live aggregations appear here automatically as candidates complete assessments.',
+            'Aucune télémétrie de candidat consentant soumise pour l’instant. Les agrégations en direct apparaîtront ici dès que les candidats termineront leurs bilans.',
+            'Ainda não foi submetida telemetria consentida. As agregações em direto aparecem aqui automaticamente à medida que os candidatos concluem as avaliações.'
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -123,22 +139,22 @@ export const GovernmentWorkforceDashboard: React.FC<GovernmentWorkforceDashboard
               <div className="flex items-center justify-between">
                 <span className="text-sm font-bold text-white">{c.countryName}</span>
                 <span className="text-xs font-mono text-emerald-400 font-bold">
-                  {c.assessedCandidates} Assessed
+                  {c.assessedCandidates} {tr('Assessed', 'Évalués', 'Avaliados')}
                 </span>
               </div>
               <div className="grid grid-cols-3 gap-2 text-xs pt-1">
                 <div>
-                  <span className="text-[10px] text-slate-500 block">Mean Cog %</span>
-                  <span className="font-mono text-cyan-300 font-bold">{c.avgCognitivePercentile}th</span>
+                  <span className="text-[10px] text-slate-500 block">{tr('Mean Cog %', 'Moy. Cog %', 'Média Cog %')}</span>
+                  <span className="font-mono text-cyan-300 font-bold">{c.avgCognitivePercentile}%</span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-slate-500 block">Mean ESII</span>
+                  <span className="text-[10px] text-slate-500 block">{tr('Mean ESII', 'Moy. ESII', 'Média ESII')}</span>
                   <span className="font-mono text-teal-300 font-bold">
                     {c.avgEqScore !== null ? `${c.avgEqScore}/100` : '—'}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-slate-500 block">Top Code</span>
+                  <span className="text-[10px] text-slate-500 block">{tr('Top Code', 'Code dom.', 'Código Top')}</span>
                   <span className="font-mono text-white font-bold">{c.dominantHollandLetter}</span>
                 </div>
               </div>
@@ -159,13 +175,17 @@ export const GovernmentWorkforceDashboard: React.FC<GovernmentWorkforceDashboard
               B2G
             </div>
             <span className="text-[10px] font-mono text-emerald-400 uppercase tracking-widest font-bold block">
-              National Workforce Registry Empty
+              {tr('National Workforce Registry Empty', 'Registre national de main-d’œuvre vide', 'Registo Nacional de Força de Trabalho Vazio')}
             </span>
             <h1 className="text-2xl font-bold text-white tracking-tight">
-              No Sovereign Workforce Indicators Published Yet
+              {tr('No Sovereign Workforce Indicators Published Yet', 'Aucun indicateur souverain publié pour l’instant', 'Nenhum Indicador Soberano Publicado Ainda')}
             </h1>
             <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-              National labor-market indicators, regional TVET metrics, and occupation shortages published via the Platform Admin Console will appear here immediately.
+              {tr(
+                'National labor-market indicators, regional TVET metrics, and occupation shortages published via the Platform Admin Console will appear here immediately.',
+                'Les indicateurs nationaux du marché du travail, les métriques EFTP régionales et les déficits publiés via la console d’administration apparaîtront ici immédiatement.',
+                'Os indicadores nacionais do mercado de trabalho, métricas regionais de EFTP e carências ocupacionais publicados na Consola Admin aparecerão aqui de imediato.'
+              )}
             </p>
           </div>
         </div>
@@ -176,25 +196,25 @@ export const GovernmentWorkforceDashboard: React.FC<GovernmentWorkforceDashboard
   // Prepare chart data for Youth Aspiration vs Market Demand
   const mismatchChartData = (metrics.youthCareerAspirationVsMarketDemand || []).map((item) => ({
     sector: item.sector,
-    'Youth Aspiration %': item.youthInterestPct,
-    'Market Demand %': item.marketOpeningsPct,
+    youthInterestPct: item.youthInterestPct,
+    marketOpeningsPct: item.marketOpeningsPct,
   }));
 
   const maxRegionalYouth = Math.max(1, ...metrics.regions.map((r) => r.assessedYouth || 1));
 
   const handleExportBrief = () => {
-    const briefContent = `VANTAGE NATIONAL WORKFORCE & SKILLS-GAP INTELLIGENCE BRIEF
-Country: ${selectedCountryKey.toUpperCase()}
-Generated: ${new Date().toISOString()}
-Total Assessed Youth: ${metrics.totalYouthAssessed.toLocaleString()}
-Active Surveys: ${metrics.activeLaborSurveys}
-Regions Monitored: ${metrics.regions.length}
+    const briefContent = `${tr('VANTAGE NATIONAL WORKFORCE & SKILLS-GAP INTELLIGENCE BRIEF', 'NOTE D’INTELLIGENCE NATIONALE VANTAGE SUR L’EMPLOI & LES COMPÉTENCES', 'RESUMO NACIONAL VANTAGE DE INTELIGÊNCIA DE FORÇA DE TRABALHO')}
+${tr('Country:', 'Pays :', 'País:')} ${selectedCountryKey.toUpperCase()}
+${tr('Generated:', 'Généré le :', 'Gerado em:')} ${new Date().toISOString()}
+${tr('Total Assessed Youth:', 'Jeunes évalués :', 'Total de Jovens Avaliados:')} ${metrics.totalYouthAssessed.toLocaleString()}
+${tr('Active Surveys:', 'Enquêtes actives :', 'Inquéritos Ativos:')} ${metrics.activeLaborSurveys}
+${tr('Regions Monitored:', 'Régions suivies :', 'Regiões Monitorizadas:')} ${metrics.regions.length}
 
-CRITICAL SHORTAGE OCCUPATIONS:
-${metrics.criticalShortageOccupations.map((c) => `- ${c.title} (Sector: ${c.sector}): ${c.nationalDeficitPct}% National Deficit. Advisory: ${c.recommendedCurriculumReform}`).join('\n')}
+${tr('CRITICAL SHORTAGE OCCUPATIONS:', 'MÉTIERS EN PÉNURIE CRITIQUE :', 'OCUPAÇÕES COM CARÊNCIA CRÍTICA:')}
+${metrics.criticalShortageOccupations.map((c) => `- ${c.title} (${tr('Sector', 'Secteur', 'Setor')}: ${c.sector}): ${c.nationalDeficitPct}% ${tr('National Deficit', 'Déficit national', 'Défice Nacional')}. ${tr('Advisory', 'Recommandation', 'Recomendação')}: ${c.recommendedCurriculumReform}`).join('\n')}
 
-REGIONAL WORKFORCE DISTRIBUTION:
-${metrics.regions.map((r) => `- ${r.regionName}: ${r.assessedYouth.toLocaleString()} Youth Assessed, ${r.youthUnemploymentPct}% Unemployment, Top Need: ${r.topEmergingNeed}`).join('\n')}
+${tr('REGIONAL WORKFORCE DISTRIBUTION:', 'RÉPARTITION RÉGIONALE DE LA MAIN-D’ŒUVRE :', 'DISTRIBUIÇÃO REGIONAL DA FORÇA DE TRABALHO:')}
+${metrics.regions.map((r) => `- ${r.regionName}: ${r.assessedYouth.toLocaleString()} ${tr('Youth Assessed', 'jeunes évalués', 'jovens avaliados')}, ${r.youthUnemploymentPct}% ${tr('Unemployment', 'chômage', 'desemprego')}, ${tr('Top Need', 'Besoin prioritaire', 'Necessidade prioritária')}: ${r.topEmergingNeed}`).join('\n')}
 `;
 
     const blob = new Blob([briefContent], { type: 'text/plain;charset=utf-8' });
@@ -214,20 +234,26 @@ ${metrics.regions.map((r) => `- ${r.regionName}: ${r.assessedYouth.toLocaleStrin
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-6">
         <div>
           <div className="flex items-center gap-2 text-xs text-slate-400 mb-1">
-            <span>Public Sector Infrastructure</span>
+            <span>{tr('Public Sector Infrastructure', 'Infrastructure secteur public', 'Infraestrutura do Setor Público')}</span>
             <span aria-hidden="true">·</span>
-            <span>National Labor Intelligence (B2G)</span>
+            <span>{tr('National Labor Intelligence (B2G)', 'Intelligence nationale du travail (B2G)', 'Inteligência Laboral Nacional (B2G)')}</span>
             <span aria-hidden="true">·</span>
-            <span className="text-teal-400 font-medium">POPIA / NDPA Compliant Aggregations</span>
+            <span className="text-teal-400 font-medium">
+              {tr('POPIA / NDPA Compliant Aggregations', 'Agrégations conformes POPIA / NDPA', 'Agregações Conformes com POPIA / NDPA')}
+            </span>
           </div>
 
           <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
-            {t.govTitle || 'National Workforce & Skills-Gap Intelligence Console'}
+            {t.govTitle || tr('National Workforce & Skills-Gap Intelligence Console', 'Console Nationale d’Emploi & Déficits de Compétences', 'Consola Nacional de Emprego e Défice de Competências')}
           </h1>
 
           <p className="text-sm text-slate-400 mt-2 max-w-3xl leading-relaxed">
             {t.govSubtitle ||
-              'Real-time demographic psychometric mapping, regional talent supply/demand balancing, and evidence-based TVET/university curriculum intervention guidance.'}
+              tr(
+                'Real-time demographic psychometric mapping, regional talent supply/demand balancing, and evidence-based TVET/university curriculum intervention guidance.',
+                'Cartographie psychométrique démographique en temps réel, équilibre offre/demande régionale et réforme des programmes EFTP/universitaires.',
+                'Mapeamento psicométrico demográfico em tempo real, equilíbrio regional entre oferta e procura e reforma curricular universitária/TVET.'
+              )}
           </p>
         </div>
 
@@ -237,11 +263,13 @@ ${metrics.regions.map((r) => `- ${r.regionName}: ${r.assessedYouth.toLocaleStrin
             onClick={handleExportBrief}
             className="px-4 py-2.5 text-xs font-semibold text-slate-300 hover:text-white bg-slate-900 hover:bg-slate-850 rounded-lg transition-colors whitespace-nowrap"
           >
-            Export Policy Brief ↓
+            {tr('Export Policy Brief ↓', 'Exporter la note d’orientation ↓', 'Exportar Nota de Política ↓')}
           </button>
 
           <div className="flex items-center gap-2">
-            <label className="text-xs text-slate-400 font-medium whitespace-nowrap">Focus:</label>
+            <label className="text-xs text-slate-400 font-medium whitespace-nowrap">
+              {tr('Focus:', 'Pays :', 'Foco:')}
+            </label>
             <select
               value={selectedCountryKey}
               onChange={(e) => setSelectedCountryKey(e.target.value)}
@@ -264,37 +292,41 @@ ${metrics.regions.map((r) => `- ${r.regionName}: ${r.assessedYouth.toLocaleStrin
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
         <div className="bg-slate-900 p-6 rounded-2xl">
           <span className="text-xs font-medium text-slate-400 block mb-1">
-            Total Assessed Youth &amp; Learners
+            {tr('Total Assessed Youth & Learners', 'Total des jeunes & apprenants évalués', 'Total de Jovens e Formandos Avaliados')}
           </span>
           <div className="text-2xl sm:text-3xl font-bold text-white font-mono tabular-nums">
             {metrics.totalYouthAssessed.toLocaleString()}
           </div>
           <span className="text-xs text-teal-400 mt-2 block">
-            Representing {metrics.regions.length} administrative economic zones
+            {tr(
+              `Representing ${metrics.regions.length} administrative economic zones`,
+              `Représentant ${metrics.regions.length} zones économiques administratives`,
+              `Representando ${metrics.regions.length} zonas económicas administrativas`
+            )}
           </span>
         </div>
 
         <div className="bg-slate-900 p-6 rounded-2xl">
           <span className="text-xs font-medium text-slate-400 block mb-1">
-            Active Longitudinal Labor Surveys
+            {tr('Active Longitudinal Labor Surveys', 'Enquêtes longitudinales actives sur l’emploi', 'Inquéritos Longitudinais Ativos ao Trabalho')}
           </span>
           <div className="text-2xl sm:text-3xl font-bold text-cyan-400 font-mono tabular-nums">
-            {metrics.activeLaborSurveys} Surveys
+            {metrics.activeLaborSurveys} {tr('Surveys', 'Enquêtes', 'Inquéritos')}
           </div>
           <span className="text-xs text-slate-400 mt-2 block">
-            National Employment Service &amp; TVET Authority
+            {tr('National Employment Service & TVET Authority', 'Service national de l’emploi & autorité EFTP', 'Serviço Nacional de Emprego e Autoridade EFTP')}
           </span>
         </div>
 
         <div className="bg-slate-900 p-6 rounded-2xl">
           <span className="text-xs font-medium text-slate-400 block mb-1">
-            Priority Critical Shortage Roles
+            {tr('Priority Critical Shortage Roles', 'Métiers en pénurie critique prioritaire', 'Funções Prioritárias com Carência Crítica')}
           </span>
           <div className="text-2xl sm:text-3xl font-bold text-rose-400 font-mono tabular-nums">
-            {metrics.criticalShortageOccupations.length} National Deficits
+            {metrics.criticalShortageOccupations.length} {tr('National Deficits', 'Déficits nationaux', 'Défices Nacionais')}
           </div>
           <span className="text-xs text-slate-400 mt-2 block">
-            Urgent vocational retooling required
+            {tr('Urgent vocational retooling required', 'Reconversion professionnelle urgente requise', 'Requalificação vocacional urgente necessária')}
           </span>
         </div>
       </div>
@@ -304,27 +336,31 @@ ${metrics.regions.map((r) => `- ${r.regionName}: ${r.assessedYouth.toLocaleStrin
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <span className="text-xs font-mono text-teal-400 uppercase font-bold tracking-wider block mb-0.5">
-              Policy Planning Model
+              {tr('Policy Planning Model', 'Modèle de planification des politiques', 'Modelo de Planeamento de Políticas')}
             </span>
             <h2 className="text-base sm:text-lg font-bold text-white">
-              TVET Retooling Grant Allocation &amp; Impact Estimator
+              {tr('TVET Retooling Grant Allocation & Impact Estimator', 'Allocation de subventions EFTP & estimateur d’impact', 'Alocação de Subsídios EFTP e Estimador de Impacto')}
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Simulate multilateral development grant impact on national occupational deficit closure.
+              {tr(
+                'Simulate multilateral development grant impact on national occupational deficit closure.',
+                'Simulez l’impact des subventions multilatérales sur la résorption du déficit national de compétences.',
+                'Simule o impacto de subvenções multilaterais na redução do défice ocupacional nacional.'
+              )}
             </p>
           </div>
 
           <div className="flex items-center gap-6 bg-slate-950/70 p-4 rounded-xl shrink-0">
             <div>
-              <span className="text-[11px] text-slate-500 block">TRAINEES UPSKILLED</span>
+              <span className="text-[11px] text-slate-500 block">{tr('TRAINEES UPSKILLED', 'APPRENANTS FORMÉS', 'FORMANDOS QUALIFICADOS')}</span>
               <span className="text-base font-bold text-teal-400 font-mono tabular-nums">
-                ~{estimatedTraineesRetooled.toLocaleString()} Youth
+                ~{estimatedTraineesRetooled.toLocaleString()} {tr('Youth', 'Jeunes', 'Jovens')}
               </span>
             </div>
             <div>
-              <span className="text-[11px] text-slate-500 block">DEFICIT REDUCTION</span>
+              <span className="text-[11px] text-slate-500 block">{tr('DEFICIT REDUCTION', 'RÉDUCTION DU DÉFICIT', 'REDUÇÃO DO DÉFICE')}</span>
               <span className="text-base font-bold text-cyan-400 font-mono tabular-nums">
-                -{estimatedDeficitReductionPct}% Deficit
+                -{estimatedDeficitReductionPct}% {tr('Deficit', 'Déficit', 'Défice')}
               </span>
             </div>
           </div>
@@ -332,8 +368,20 @@ ${metrics.regions.map((r) => `- ${r.regionName}: ${r.assessedYouth.toLocaleStrin
 
         <div className="space-y-2 pt-2">
           <div className="flex justify-between text-xs text-slate-400 font-mono">
-            <span>Allocated Vocational Budget: ${grantBudgetMillionUsd} Million USD</span>
-            <span>Est. Cost per Retooled Citizen: ~$295 USD</span>
+            <span>
+              {tr(
+                `Allocated Vocational Budget: $${grantBudgetMillionUsd} Million USD`,
+                `Budget professionnel alloué : ${grantBudgetMillionUsd} M$ USD`,
+                `Orçamento Vocacional Alocado: ${grantBudgetMillionUsd} M$ USD`
+              )}
+            </span>
+            <span>
+              {tr(
+                'Est. Cost per Retooled Citizen: ~$295 USD',
+                'Coût est. par citoyen formé : ~295 $ USD',
+                'Custo est. por cidadão requalificado: ~295 $ USD'
+              )}
+            </span>
           </div>
           <input
             type="range"
@@ -345,9 +393,9 @@ ${metrics.regions.map((r) => `- ${r.regionName}: ${r.assessedYouth.toLocaleStrin
             className="w-full accent-teal-400 h-2 bg-slate-950 rounded-lg cursor-pointer"
           />
           <div className="flex justify-between text-[11px] text-slate-500 font-mono">
-            <span>$5M (Pilot Regional Scheme)</span>
-            <span>$25M (Standard National Program)</span>
-            <span>$60M (World Bank / AfDB Multi-Year Compact)</span>
+            <span>{tr('$5M (Pilot Regional Scheme)', '5 M$ (Programme pilote régional)', '$5M (Programa Piloto Regional)')}</span>
+            <span>{tr('$25M (Standard National Program)', '25 M$ (Programme national standard)', '$25M (Programa Nacional Padrão)')}</span>
+            <span>{tr('$60M (World Bank / AfDB Multi-Year Compact)', '60 M$ (Pacte pluriannuel BM / BAD)', '$60M (Pacto Plurianual BM / BAD)')}</span>
           </div>
         </div>
       </div>
@@ -358,10 +406,14 @@ ${metrics.regions.map((r) => `- ${r.regionName}: ${r.assessedYouth.toLocaleStrin
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
             <div>
               <h2 className="text-base font-bold text-white">
-                Youth Aspirations vs. Economic Openings
+                {tr('Youth Aspirations vs. Economic Openings', 'Aspirations des jeunes vs. débouchés économiques', 'Aspirações dos Jovens vs. Vagas Económicas')}
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                Detects systemic labor supply mismatches across priority sectors
+                {tr(
+                  'Detects systemic labor supply mismatches across priority sectors',
+                  'Détecte les déséquilibres systémiques entre offre et demande dans les secteurs prioritaires',
+                  'Deteta desajustamentos sistémicos na oferta de trabalho em setores prioritários'
+                )}
               </p>
             </div>
           </div>
@@ -375,8 +427,18 @@ ${metrics.regions.map((r) => `- ${r.regionName}: ${r.assessedYouth.toLocaleStrin
                   contentStyle={{ backgroundColor: '#0f172a', border: 'none', borderRadius: '12px', color: '#f8fafc', fontSize: '12px' }}
                 />
                 <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '10px' }} />
-                <Bar dataKey="Youth Aspiration %" fill="#38bdf8" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="Market Demand %" fill="#2dd4bf" radius={[4, 4, 0, 0]} />
+                <Bar
+                  dataKey="youthInterestPct"
+                  name={tr('Youth Aspiration %', 'Aspirations jeunes %', 'Aspiração dos Jovens %')}
+                  fill="#38bdf8"
+                  radius={[4, 4, 0, 0]}
+                />
+                <Bar
+                  dataKey="marketOpeningsPct"
+                  name={tr('Market Demand %', 'Demande du marché %', 'Procura de Mercado %')}
+                  fill="#2dd4bf"
+                  radius={[4, 4, 0, 0]}
+                />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -385,10 +447,14 @@ ${metrics.regions.map((r) => `- ${r.regionName}: ${r.assessedYouth.toLocaleStrin
         <div className="bg-slate-900 rounded-2xl p-6 sm:p-8">
           <div className="mb-6">
             <h2 className="text-base font-bold text-white">
-              Multi-Quarter Workforce &amp; TVET Intervention Trajectory
+              {tr('Multi-Quarter Workforce & TVET Intervention Trajectory', 'Trajectoire trimestrielle de la main-d’œuvre & EFTP', 'Trajetória Trimestral de Força de Trabalho e Intervenção EFTP')}
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Baseline assessment expansion and modeled Q4 deficit closure under ${grantBudgetMillionUsd}M TVET grant
+              {tr(
+                `Baseline assessment expansion and modeled Q4 deficit closure under $${grantBudgetMillionUsd}M TVET grant`,
+                `Expansion des évaluations et résorption modélisée du déficit au T4 avec ${grantBudgetMillionUsd} M$ EFTP`,
+                `Expansão da avaliação de base e redução modelada do défice no T4 com subsídio EFTP de $${grantBudgetMillionUsd}M`
+              )}
             </p>
           </div>
 
@@ -401,7 +467,14 @@ ${metrics.regions.map((r) => `- ${r.regionName}: ${r.assessedYouth.toLocaleStrin
                   contentStyle={{ backgroundColor: '#0f172a', border: 'none', borderRadius: '12px', color: '#f8fafc', fontSize: '12px' }}
                 />
                 <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '10px' }} />
-                <Area type="monotone" dataKey="Assessed Talent" stroke="#2dd4bf" fill="#2dd4bf" fillOpacity={0.18} />
+                <Area
+                  type="monotone"
+                  dataKey="assessedTalent"
+                  name={tr('Assessed Talent', 'Talents évalués', 'Talento Avaliado')}
+                  stroke="#2dd4bf"
+                  fill="#2dd4bf"
+                  fillOpacity={0.18}
+                />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -412,10 +485,14 @@ ${metrics.regions.map((r) => `- ${r.regionName}: ${r.assessedYouth.toLocaleStrin
       <div className="bg-slate-900 rounded-2xl p-6 sm:p-8 space-y-6">
         <div>
           <h2 className="text-base font-bold text-white mb-1">
-            Sub-National Regional Workforce Distribution
+            {tr('Sub-National Regional Workforce Distribution', 'Répartition régionale infranationale des talents', 'Distribuição Regional Subnacional da Força de Trabalho')}
           </h2>
           <p className="text-xs text-slate-400">
-            Spatial density map and granular provincial breakdowns identifying local talent density and targeted interventions.
+            {tr(
+              'Spatial density map and granular provincial breakdowns identifying local talent density and targeted interventions.',
+              'Carte de densité et ventilation provinciale identifiant le vivier local de talents et les interventions ciblées.',
+              'Mapa de densidade espacial e detalhe provincial identificando a concentração local de talentos e intervenções direcionadas.'
+            )}
           </p>
         </div>
 
@@ -436,8 +513,8 @@ ${metrics.regions.map((r) => `- ${r.regionName}: ${r.assessedYouth.toLocaleStrin
                     />
                   </div>
                   <div className="flex justify-between text-[11px] font-mono text-slate-400">
-                    <span>{reg.assessedYouth.toLocaleString()} assessed</span>
-                    <span className="text-rose-400">{reg.youthUnemploymentPct}% unemp.</span>
+                    <span>{reg.assessedYouth.toLocaleString()} {tr('assessed', 'évalués', 'avaliados')}</span>
+                    <span className="text-rose-400">{reg.youthUnemploymentPct}% {tr('unemp.', 'chôm.', 'desemp.')}</span>
                   </div>
                 </div>
               );
@@ -449,12 +526,12 @@ ${metrics.regions.map((r) => `- ${r.regionName}: ${r.assessedYouth.toLocaleStrin
           <table className="w-full text-xs text-left">
             <thead>
               <tr className="text-slate-400 bg-slate-950/40">
-                <th className="py-3 px-3 font-medium rounded-l-lg">Province / Region</th>
-                <th className="py-3 px-3 font-medium text-right">Youth Assessed</th>
-                <th className="py-3 px-3 font-medium text-right">Unemployment Rate</th>
-                <th className="py-3 px-3 font-medium text-right">STEM Aptitude %</th>
-                <th className="py-3 px-3 font-medium">Critical Emerging Need</th>
-                <th className="py-3 px-3 font-medium rounded-r-lg">Policy Recommendation</th>
+                <th className="py-3 px-3 font-medium rounded-l-lg">{tr('Province / Region', 'Province / Région', 'Província / Região')}</th>
+                <th className="py-3 px-3 font-medium text-right">{tr('Youth Assessed', 'Jeunes évalués', 'Jovens Avaliados')}</th>
+                <th className="py-3 px-3 font-medium text-right">{tr('Unemployment Rate', 'Taux de chômage', 'Taxa de Desemprego')}</th>
+                <th className="py-3 px-3 font-medium text-right">{tr('STEM Aptitude %', 'Aptitude STEM %', 'Aptidão STEM %')}</th>
+                <th className="py-3 px-3 font-medium">{tr('Critical Emerging Need', 'Besoin émergent critique', 'Necessidade Emergente Crítica')}</th>
+                <th className="py-3 px-3 font-medium rounded-r-lg">{tr('Policy Recommendation', 'Recommandation politique', 'Recomendação de Política')}</th>
               </tr>
             </thead>
             <tbody>
@@ -485,10 +562,14 @@ ${metrics.regions.map((r) => `- ${r.regionName}: ${r.assessedYouth.toLocaleStrin
       {/* Critical Shortage Occupations & Curricular Reform Advisory */}
       <div className="bg-slate-900 rounded-2xl p-6 sm:p-8">
         <h2 className="text-base font-bold text-white mb-1">
-          National Priority Skills Shortages &amp; Educational Curriculum Mandates
+          {tr('National Priority Skills Shortages & Educational Curriculum Mandates', 'Pénuries nationales prioritaires & réformes des programmes', 'Carências Prioritárias de Competências e Reformas Curriculares')}
         </h2>
         <p className="text-xs text-slate-400 mb-6">
-          High-urgency occupational gaps flagged for national scholarship funding and vocational modernization.
+          {tr(
+            'High-urgency occupational gaps flagged for national scholarship funding and vocational modernization.',
+            'Déficits professionnels urgents signalés pour le financement national des bourses et la modernisation des filières.',
+            'Lacunas ocupacionais urgentes sinalizadas para financiamento nacional de bolsas e modernização vocacional.'
+          )}
         </p>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -497,14 +578,14 @@ ${metrics.regions.map((r) => `- ${r.regionName}: ${r.assessedYouth.toLocaleStrin
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-bold text-white">{shortage.title}</span>
                 <span className="text-xs font-mono text-rose-400 font-semibold tabular-nums">
-                  {shortage.nationalDeficitPct}% Deficit
+                  {shortage.nationalDeficitPct}% {tr('Deficit', 'Déficit', 'Défice')}
                 </span>
               </div>
               <div className="text-xs text-slate-400 mb-2 font-medium">
-                Sector: {shortage.sector}
+                {tr('Sector:', 'Secteur :', 'Setor:')} {shortage.sector}
               </div>
               <p className="text-xs text-slate-300 leading-relaxed pt-2">
-                <strong className="text-teal-400">Curriculum Advisory:</strong> {shortage.recommendedCurriculumReform}
+                <strong className="text-teal-400">{tr('Curriculum Advisory:', 'Avis pédagogique :', 'Recomendação Curricular:')}</strong> {shortage.recommendedCurriculumReform}
               </p>
             </div>
           ))}

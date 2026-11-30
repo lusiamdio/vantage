@@ -14,6 +14,7 @@ import {
   RoadmapMilestone,
 } from '../../types';
 import { fetchAiCareerIntelligence } from '../../services/recommendationEngine';
+import { useI18n } from '../../services/i18nContext';
 
 interface CareerDetailPageProps {
   career: CareerMatch | null;
@@ -34,6 +35,7 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
   onAddToRoadmap,
   onSaveAiMilestones,
 }) => {
+  const { tr } = useI18n();
   const [currency, setCurrency] = useState<'usd' | 'zar' | 'kes' | 'ngn'>(
     preferredCurrency.toLowerCase() as 'usd' | 'zar' | 'kes' | 'ngn'
   );
@@ -56,16 +58,22 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
     return (
       <div className="w-full px-6 sm:px-10 lg:px-16 py-16 flex items-center justify-center">
         <div className="w-full max-w-lg bg-slate-900 rounded-2xl p-8 text-center space-y-4 shadow-2xl">
-          <h1 className="text-xl font-bold text-white">No Occupation Selected</h1>
+          <h1 className="text-xl font-bold text-white">
+            {tr('No Occupation Selected', 'Aucun métier sélectionné', 'Nenhuma Ocupação Selecionada')}
+          </h1>
           <p className="text-xs text-slate-400">
-            Select an occupation from the Occupational Matching Engine to inspect full psychometric fit and compensation details.
+            {tr(
+              'Select an occupation from the Occupational Matching Engine to inspect full psychometric fit and compensation details.',
+              'Sélectionnez un métier dans le moteur de correspondance pour inspecter l’adéquation psychométrique et la rémunération.',
+              'Selecione uma ocupação no Motor de Correspondência Ocupacional para consultar a adequação psicométrica e os detalhes salariais.'
+            )}
           </p>
           <button
             type="button"
             onClick={onBack}
             className="px-5 py-2.5 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors"
           >
-            ← Back to Occupational Matches
+            {tr('← Back to Occupational Matches', '← Retour aux correspondances', '← Voltar às Correspondências')}
           </button>
         </div>
       </div>
@@ -74,7 +82,13 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
 
   const handleGenerateAiIntelligence = async () => {
     if (!results) {
-      setAiError('Complete an assessment first so AI intelligence can evaluate your psychometric scores.');
+      setAiError(
+        tr(
+          'Complete an assessment first to generate a personalized psychometric career fit evaluation.',
+          'Complétez d’abord une évaluation pour générer une analyse personnalisée d’adéquation.',
+          'Conclua primeiro uma avaliação para gerar uma análise personalizada de adequação profissional.'
+        )
+      );
       return;
     }
     setLoadingAi(true);
@@ -85,7 +99,12 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
     } catch (err: any) {
       setAiAnalysis(null);
       setAiError(
-        err?.message || 'Live AI analysis is currently unavailable. Please configure the Gemini API key on the server.'
+        err?.message ||
+          tr(
+            'Live career fit evaluation is currently unavailable. Please try again later.',
+            'L’évaluation en direct de l’adéquation professionnelle est temporairement indisponible. Réessayez plus tard.',
+            'A avaliação em direto da adequação profissional está indisponível de momento. Tente novamente mais tarde.'
+          )
       );
     } finally {
       setLoadingAi(false);
@@ -103,10 +122,10 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
               onClick={onBack}
               className="text-teal-400 hover:text-teal-300 font-semibold transition-colors"
             >
-              ← Back to Matches
+              {tr('← Back to Matches', '← Retour aux correspondances', '← Voltar às Correspondências')}
             </button>
             <span aria-hidden="true">/</span>
-            <span>ISCO-08 Code: {career.iscoCode}</span>
+            <span>{tr('ISCO-08 Code:', 'Code CITP-08 :', 'Código CIUO-08:')} {career.iscoCode}</span>
             <span aria-hidden="true">·</span>
             <span>{career.industry}</span>
             <span aria-hidden="true">·</span>
@@ -122,7 +141,9 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
             <span className="text-2xl font-bold text-teal-400 font-mono tabular-nums">
               {career.overallMatchScore}%
             </span>
-            <span className="text-[11px] text-slate-400 block">Overall Congruence</span>
+            <span className="text-[11px] text-slate-400 block">
+              {tr('Overall Congruence', 'Congruence globale', 'Congruência Global')}
+            </span>
           </div>
           {onAddToRoadmap && (
             <button
@@ -130,7 +151,7 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
               onClick={() => onAddToRoadmap(career)}
               className="px-5 py-3 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors whitespace-nowrap"
             >
-              Set as Primary Direction →
+              {tr('Set as Primary Direction →', 'Définir comme direction principale →', 'Definir como Direção Principal →')}
             </button>
           )}
         </div>
@@ -140,13 +161,19 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div className="md:col-span-2 bg-slate-900 rounded-2xl p-6 sm:p-8 space-y-5">
           <div>
-            <h2 className="text-sm font-semibold text-white mb-2">Occupational Scope</h2>
+            <h2 className="text-sm font-semibold text-white mb-2">
+              {tr('Occupational Scope', 'Périmètre professionnel', 'Âmbito Ocupacional')}
+            </h2>
             <p className="text-sm text-slate-300 leading-relaxed">{career.jobDescription}</p>
           </div>
 
           <div className="p-4 bg-slate-950/70 rounded-xl text-xs space-y-1">
             <span className="font-semibold text-slate-200 block">
-              Psychometric Evidence Fit{userProfile?.fullName ? ` for ${userProfile.fullName}` : ''}:
+              {tr('Psychometric Evidence Fit', 'Preuves d’adéquation psychométrique', 'Evidência Psicométrica de Adequação')}
+              {userProfile?.fullName
+                ? tr(` for ${userProfile.fullName}`, ` pour ${userProfile.fullName}`, ` para ${userProfile.fullName}`)
+                : ''}
+              :
             </span>
             <p className="text-slate-400 leading-relaxed">{career.psychometricEvidenceExplanation}</p>
           </div>
@@ -156,7 +183,7 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
         <div className="bg-slate-900 p-6 sm:p-8 rounded-2xl flex flex-col justify-between">
           <div>
             <span className="text-xs font-medium text-slate-400 block mb-2">
-              Labor Market Compensation
+              {tr('Labor Market Compensation', 'Rémunération sur le marché', 'Remuneração de Mercado')}
             </span>
             <div className="flex items-center gap-1 mb-3">
               {(['usd', 'zar', 'kes', 'ngn'] as const).map((c) => (
@@ -178,12 +205,17 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
               {career.salaryEstimates[currency]}
             </div>
             <span className="text-xs text-slate-500 mt-1 block">
-              Calibrated to local enterprise &amp; multinational wage indices.
+              {tr(
+                'Calibrated to local enterprise & multinational wage indices.',
+                'Calibré sur les indices salariaux locaux et internationaux.',
+                'Calibrado pelos índices salariais empresariais locais e multinacionais.'
+              )}
             </span>
           </div>
 
           <div className="mt-6 pt-4 text-xs text-slate-400 bg-slate-950/50 p-3.5 rounded-xl">
-            Career Path: <strong className="text-slate-200 block mt-0.5">{career.growthPathway}</strong>
+            {tr('Career Path:', 'Trajectoire professionnelle :', 'Percurso de Carreira:')}{' '}
+            <strong className="text-slate-200 block mt-0.5">{career.growthPathway}</strong>
           </div>
         </div>
       </div>
@@ -192,7 +224,7 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
         <div className="bg-slate-900 rounded-2xl p-6 sm:p-8">
           <h3 className="text-xs font-semibold text-slate-300 uppercase tracking-wider mb-3">
-            Core Responsibilities
+            {tr('Core Responsibilities', 'Responsabilités clés', 'Responsabilidades Principais')}
           </h3>
           <ul className="space-y-2 text-xs text-slate-300">
             {career.keyResponsibilities.map((resp, idx) => (
@@ -206,7 +238,7 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
 
         <div className="bg-slate-900 rounded-2xl p-6 sm:p-8">
           <h3 className="text-xs font-semibold text-slate-300 uppercase tracking-wider mb-3">
-            Essential Technical Competencies
+            {tr('Essential Technical Competencies', 'Compétences techniques essentielles', 'Competências Técnicas Essenciais')}
           </h3>
           <ul className="space-y-2 text-xs text-slate-300">
             {career.essentialSkills.map((sk, idx) => (
@@ -225,7 +257,7 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
           {career.africanAcademicHubs?.length > 0 && (
             <div className="bg-slate-900 rounded-2xl p-6 sm:p-8">
               <h3 className="text-xs font-semibold text-slate-300 uppercase tracking-wider mb-3">
-                Accredited Academic Programs
+                {tr('Accredited Academic Programs', 'Programmes académiques accrédités', 'Programas Académicos Acreditados')}
               </h3>
               <ul className="space-y-1.5 text-xs text-slate-300">
                 {career.africanAcademicHubs.map((hub, idx) => (
@@ -241,7 +273,7 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
           {career.globalCertifications?.length > 0 && (
             <div className="bg-slate-900 rounded-2xl p-6 sm:p-8">
               <h3 className="text-xs font-semibold text-slate-300 uppercase tracking-wider mb-3">
-                Accredited Global Certifications
+                {tr('Accredited Global Certifications', 'Certifications internationales accréditées', 'Certificações Globais Acreditadas')}
               </h3>
               <ul className="space-y-1.5 text-xs text-slate-300">
                 {career.globalCertifications.map((cert, idx) => (
@@ -256,15 +288,19 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
         </div>
       )}
 
-      {/* AI Career Intelligence Deep-Dive Section */}
+      {/* Career Intelligence Deep-Dive Section */}
       <div className="bg-slate-900 rounded-2xl p-6 sm:p-8 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h3 className="text-sm font-semibold text-white">
-              Explainable AI Career Intelligence Evaluation
+              {tr('Career Fit & Pathway Evaluation', 'Évaluation d’adéquation et de parcours', 'Avaliação de Adequação e Percurso')}
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Synthesizes your Holland RIASEC code, cognitive scores, and live economic trends.
+              {tr(
+                'Synthesizes your Holland RIASEC code, cognitive scores, and live economic trends.',
+                'Synthétise votre code Holland RIASEC, vos scores cognitifs et les tendances économiques actuelles.',
+                'Sintetiza o seu código Holland RIASEC, pontuações cognitivas e tendências económicas atuais.'
+              )}
             </p>
           </div>
 
@@ -274,7 +310,9 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
             disabled={loadingAi}
             className="px-4 py-2 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 disabled:bg-slate-700 disabled:text-slate-500 rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
-            {loadingAi ? 'Synthesizing Psychometric Fit...' : 'Run Deep AI Analysis'}
+            {loadingAi
+              ? tr('Synthesizing Psychometric Fit...', 'Synthèse psychométrique en cours...', 'A sintetizar adequação psicométrica...')
+              : tr('Run Deep Fit Analysis', 'Lancer l’analyse approfondie', 'Executar Análise Profunda')}
           </button>
         </div>
 
@@ -285,7 +323,9 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
         {aiAnalysis && (
           <div className="bg-slate-950/80 p-5 rounded-xl space-y-4 text-xs">
             <div>
-              <span className="text-slate-400 font-medium block mb-1">Traceable Evidence Fit:</span>
+              <span className="text-slate-400 font-medium block mb-1">
+                {tr('Traceable Evidence Fit:', 'Adéquation fondée sur les preuves :', 'Adequação Baseada em Evidências:')}
+              </span>
               <p className="text-slate-200 leading-relaxed">{aiAnalysis.traceableFitExplanation}</p>
             </div>
 
@@ -293,11 +333,13 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
                 {aiAnalysis.africanMarketOutlook && (
                   <div>
-                    <span className="text-slate-400 font-medium block mb-1">Market Drivers:</span>
+                    <span className="text-slate-400 font-medium block mb-1">
+                      {tr('Market Drivers:', 'Moteurs du marché :', 'Fatores de Mercado:')}
+                    </span>
                     <p className="text-slate-300">{aiAnalysis.africanMarketOutlook.economicDrivers}</p>
                     {aiAnalysis.africanMarketOutlook.topHubs?.length > 0 && (
                       <span className="text-slate-500 mt-1 block">
-                        Key Hubs: {aiAnalysis.africanMarketOutlook.topHubs.join(', ')}
+                        {tr('Key Hubs:', 'Pôles clés :', 'Polos Principais:')} {aiAnalysis.africanMarketOutlook.topHubs.join(', ')}
                       </span>
                     )}
                   </div>
@@ -306,12 +348,12 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
                 {aiAnalysis.actionableRoadmap?.[0]?.milestone && (
                   <div className="space-y-2">
                     <span className="text-slate-400 font-medium block">
-                      Recommended Actionable Milestones:
+                      {tr('Recommended Actionable Milestones:', 'Jalons d’action recommandés :', 'Marcos de Ação Recomendados:')}
                     </span>
                     <ul className="space-y-1 text-slate-300">
                       {aiAnalysis.actionableRoadmap.slice(0, 3).map((item: any, idx: number) => (
                         <li key={idx}>
-                          <strong className="text-teal-300">{item.phase || 'Phase'}:</strong> {item.milestone}
+                          <strong className="text-teal-300">{item.phase || tr('Phase', 'Phase', 'Fase')}:</strong> {item.milestone}
                         </li>
                       ))}
                     </ul>
@@ -334,11 +376,11 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
                             : idx === 1
                             ? '3-12 Months (Accreditation)'
                             : '1-2 Years (Practical Mastery)',
-                        title: item.milestone || `AI Strategic Milestone ${idx + 1}`,
+                        title: item.milestone || tr(`Strategic Milestone ${idx + 1}`, `Jalon stratégique ${idx + 1}`, `Marco Estratégico ${idx + 1}`),
                         description:
                           item.focus ||
                           aiAnalysis.traceableFitExplanation ||
-                          'AI-generated occupational development milestone.',
+                          tr('Recommended occupational development milestone.', 'Jalon de développement professionnel recommandé.', 'Marco recomendado de desenvolvimento ocupacional.'),
                         category: 'Skill Acquisition',
                         completed: false,
                       })
@@ -349,8 +391,8 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
                   className="px-4 py-2 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-lg transition-colors"
                 >
                   {aiMilestonesSaved
-                    ? '✓ Milestones Added to Your Roadmap'
-                    : 'Save Recommended Milestones to My Roadmap →'}
+                    ? tr('✓ Milestones Added to Your Roadmap', '✓ Jalons ajoutés à votre feuille de route', '✓ Marcos Adicionados ao Seu Roteiro')
+                    : tr('Save Recommended Milestones to My Roadmap →', 'Enregistrer ces jalons dans ma feuille de route →', 'Guardar Marcos Recomendados no Meu Roteiro →')}
                 </button>
               </div>
             )}
@@ -369,7 +411,7 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
           onClick={onBack}
           className="px-4 py-2 text-xs font-medium text-slate-400 hover:text-white transition-colors"
         >
-          ← Return to Matches
+          {tr('← Return to Matches', '← Retour aux correspondances', '← Voltar às Correspondências')}
         </button>
         {onAddToRoadmap && (
           <button
@@ -377,7 +419,7 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
             onClick={() => onAddToRoadmap(career)}
             className="px-5 py-2.5 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors"
           >
-            Set as Primary Career Direction
+            {tr('Set as Primary Career Direction', 'Définir comme orientation principale', 'Definir como Direção Profissional Principal')}
           </button>
         )}
       </div>

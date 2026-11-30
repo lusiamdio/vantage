@@ -7,6 +7,7 @@
  */
 
 import React, { useState } from 'react';
+import { useI18n } from '../../../services/i18nContext';
 
 type PaymentMethodType = 'mpesa' | 'eft' | 'bank_transfer' | 'google_pay';
 type CurrencyType = 'USD' | 'ZAR' | 'KES' | 'NGN';
@@ -20,6 +21,7 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
   onNavigate,
   onPaymentSuccess,
 }) => {
+  const { tr } = useI18n();
   const [selectedMethod, setSelectedMethod] = useState<PaymentMethodType>('mpesa');
   const [currency, setCurrency] = useState<CurrencyType>('USD');
   const [candidateScale, setCandidateScale] = useState<'1000' | '2500' | '5000'>('1000');
@@ -69,7 +71,14 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setPaymentError(data?.error || 'Unable to process checkout verification. Please verify your billing details.');
+        setPaymentError(
+          data?.error ||
+            tr(
+              'Unable to process checkout verification. Please verify your billing details.',
+              'Impossible de vérifier le paiement. Veuillez vérifier vos coordonnées de facturation.',
+              'Não foi possível processar a verificação do pagamento. Verifique os seus dados de faturação.'
+            )
+        );
         return;
       }
       setTransactionId(data.transactionId || `VTG-TX-${Date.now().toString().slice(-8)}`);
@@ -80,7 +89,13 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
         onPaymentSuccess();
       }
     } catch {
-      setPaymentError('Network error while connecting to payment settlement server.');
+      setPaymentError(
+        tr(
+          'Network error while connecting to payment settlement server.',
+          'Erreur réseau lors de la connexion au serveur de règlement.',
+          'Erro de rede ao ligar ao servidor de liquidação de pagamentos.'
+        )
+      );
     } finally {
       setIsProcessing(false);
     }
@@ -102,10 +117,19 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
       if (res.ok && data?.verified) {
         setVerificationStatus('settled');
       } else {
-        setVerificationStatus(data?.error || 'Verification failed');
+        setVerificationStatus(
+          data?.error ||
+            tr('Verification failed', 'Échec de la vérification', 'Falha na verificação')
+        );
       }
     } catch {
-      setVerificationStatus('Network error during verification');
+      setVerificationStatus(
+        tr(
+          'Network error during verification',
+          'Erreur réseau lors de la vérification',
+          'Erro de rede durante a verificação'
+        )
+      );
     }
   };
 
@@ -117,20 +141,24 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
           onClick={() => onNavigate('commercial_b2b')}
           className="text-xs text-slate-400 hover:text-white flex items-center gap-1.5 transition-colors"
         >
-          <span>← Back to Institutional Licensing</span>
+          <span>{tr('← Back to Institutional Licensing', '← Retour aux licences institutionnelles', '← Voltar ao Licenciamento Institucional')}</span>
         </button>
         <span className="px-3 py-1 rounded-full bg-teal-500/10 text-teal-400 text-xs font-mono font-semibold">
-          SECURE ENTERPRISE CHECKOUT
+          {tr('SECURE ENTERPRISE CHECKOUT', 'PAIEMENT ENTREPRISE SÉCURISÉ', 'CHECKOUT EMPRESARIAL SEGURO')}
         </span>
       </div>
 
       {/* Page Title */}
       <div className="space-y-3 text-left print:hidden">
         <h1 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">
-          Deploy Institutional License
+          {tr('Deploy Institutional License', 'Déployer la licence institutionnelle', 'Implementar Licença Institucional')}
         </h1>
         <p className="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
-          Provision your university cohort or corporate talent console. Complete payment via MPESA, EFT, Bank Wire, or Google Pay with statutory tax invoicing.
+          {tr(
+            'Provision your university cohort or corporate talent console. Complete payment via MPESA, EFT, Bank Wire, or Google Pay with statutory tax invoicing.',
+            'Provisionnez votre cohorte universitaire ou console RH. Réglez par M-PESA, EFT, virement bancaire ou Google Pay avec facturation fiscale réglementaire.',
+            'Provisione a sua coorte universitária ou consola corporativa de talentos. Conclua o pagamento via M-PESA, EFT, Transferência Bancária ou Google Pay com faturação fiscal legal.'
+          )}
         </p>
       </div>
 
@@ -140,39 +168,54 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
             <div className="w-16 h-16 rounded-full bg-teal-400/20 text-teal-300 text-3xl font-bold flex items-center justify-center mx-auto">
               ✓
             </div>
-            <h2 className="text-2xl font-bold text-white">License &amp; Tax Invoice Issued</h2>
+            <h2 className="text-2xl font-bold text-white">
+              {tr('License & Tax Invoice Issued', 'Licence & Facture fiscale émises', 'Licença e Fatura Fiscal Emitidas')}
+            </h2>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Your institutional workspace for <strong className="text-white">{institutionName}</strong> and statutory tax invoice have been logged for <strong className="text-white">{billingEmail}</strong>.
+              {tr(
+                'Your institutional workspace for ',
+                'Votre espace institutionnel pour ',
+                'O seu espaço institucional para '
+              )}
+              <strong className="text-white">{institutionName}</strong>
+              {tr(
+                ' and statutory tax invoice have been logged for ',
+                ' et la facture fiscale réglementaire ont été enregistrés pour ',
+                ' e a fatura fiscal legal foram registados para '
+              )}
+              <strong className="text-white">{billingEmail}</strong>.
             </p>
           </div>
 
           <div className="p-5 bg-slate-950/90 rounded-2xl text-xs font-mono text-left text-slate-300 space-y-2">
             <div className="flex justify-between pb-2 mb-2 text-teal-400 font-bold">
-              <span>OFFICIAL TAX INVOICE SUMMARY</span>
+              <span>{tr('OFFICIAL TAX INVOICE SUMMARY', 'RÉCAPITULATIF DE FACTURE FISCALE OFFICIELLE', 'RESUMO DA FATURA FISCAL OFICIAL')}</span>
               <span>{invoiceRecord?.invoiceNumber || `INV-${transactionId}`}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-500">Institution:</span>
+              <span className="text-slate-500">{tr('Institution:', 'Institution :', 'Instituição:')}</span>
               <span className="text-white">{institutionName}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-500">Candidate Pool:</span>
-              <span className="text-teal-400">{candidateScale} Candidate Assessment Seats</span>
+              <span className="text-slate-500">{tr('Candidate Pool:', 'Vivier de candidats :', 'Grupo de Candidatos:')}</span>
+              <span className="text-teal-400">
+                {candidateScale} {tr('Candidate Assessment Seats', 'places d’évaluation de candidats', 'vagas de avaliação de candidatos')}
+              </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-500">Settlement Amount:</span>
+              <span className="text-slate-500">{tr('Settlement Amount:', 'Montant du règlement :', 'Valor de Liquidação:')}</span>
               <span className="text-white font-bold">{formattedPrice} ({currency})</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-500">Payment Channel:</span>
+              <span className="text-slate-500">{tr('Payment Channel:', 'Canal de paiement :', 'Canal de Pagamento:')}</span>
               <span className="uppercase text-teal-300">{selectedMethod.replace('_', ' ')}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-500">Transaction ID:</span>
+              <span className="text-slate-500">{tr('Transaction ID:', 'ID de transaction :', 'ID da Transação:')}</span>
               <span className="text-slate-400">{transactionId}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-500">Issued At:</span>
+              <span className="text-slate-500">{tr('Issued At:', 'Émise le :', 'Emitida em:')}</span>
               <span className="text-slate-400">
                 {invoiceRecord?.issuedAt ? new Date(invoiceRecord.issuedAt).toLocaleString() : new Date().toLocaleString()}
               </span>
@@ -182,14 +225,18 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
           {/* Settlement Reference Verification Box */}
           <div className="p-4 bg-slate-950/60 rounded-2xl space-y-3 text-left print:hidden">
             <span className="text-xs font-semibold text-white block">
-              Confirm / Attach Bank Wire or MPESA Receipt Reference
+              {tr(
+                'Confirm / Attach Bank Wire or MPESA Receipt Reference',
+                'Confirmer / Joindre la référence de virement ou reçu M-PESA',
+                'Confirmar / Anexar Referência de Transferência Bancária ou Recibo M-PESA'
+              )}
             </span>
             <div className="flex flex-col sm:flex-row gap-2">
               <input
                 type="text"
                 value={settlementRef}
                 onChange={(e) => setSettlementRef(e.target.value)}
-                placeholder="Enter MPESA / SWIFT / EFT receipt reference..."
+                placeholder={tr('Enter MPESA / SWIFT / EFT receipt reference...', 'Saisissez la référence M-PESA / SWIFT / EFT...', 'Introduza a referência M-PESA / SWIFT / EFT...')}
                 className="flex-1 bg-slate-900 rounded-xl px-3.5 py-2 text-xs text-white font-mono focus:outline-none focus:ring-1 focus:ring-teal-400"
               />
               <button
@@ -199,10 +246,10 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
                 className="px-4 py-2 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 disabled:opacity-60 rounded-xl transition-colors whitespace-nowrap"
               >
                 {verificationStatus === 'settled'
-                  ? '✓ Settlement Verified'
+                  ? tr('✓ Settlement Verified', '✓ Règlement vérifié', '✓ Liquidação Verificada')
                   : verificationStatus === 'verifying'
-                  ? 'Verifying...'
-                  : 'Verify Settlement Reference'}
+                  ? tr('Verifying...', 'Vérification...', 'A verificar...')
+                  : tr('Verify Settlement Reference', 'Vérifier la référence de règlement', 'Verificar Referência de Liquidação')}
               </button>
             </div>
             {verificationStatus && verificationStatus !== 'settled' && verificationStatus !== 'verifying' && (
@@ -216,19 +263,19 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
               onClick={() => window.print()}
               className="px-5 py-3 text-xs font-semibold text-slate-200 hover:text-white bg-slate-800 rounded-xl transition-colors"
             >
-              Print Tax Invoice (PDF)
+              {tr('Print Tax Invoice (PDF)', 'Imprimer la facture fiscale (PDF)', 'Imprimir Fatura Fiscal (PDF)')}
             </button>
             <button
               onClick={() => onNavigate('institutional')}
               className="px-7 py-3 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-all shadow-md"
             >
-              Enter Institutional Console Now →
+              {tr('Enter Institutional Console Now →', 'Accéder à la console institutionnelle →', 'Aceder à Consola Institucional Agora →')}
             </button>
             <button
               onClick={() => onNavigate('landing')}
               className="px-5 py-3 text-xs font-semibold text-slate-300 hover:text-white bg-slate-800 rounded-xl transition-colors"
             >
-              Back to Home
+              {tr('Back to Home', 'Retour à l’accueil', 'Voltar ao Início')}
             </button>
           </div>
         </div>
@@ -237,9 +284,13 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
           {/* Payment Methods and Form */}
           <div className="lg:col-span-7 bg-slate-900 rounded-3xl p-8 sm:p-10 shadow-2xl space-y-6">
             <div>
-              <span className="text-xs font-mono text-teal-400 font-bold block mb-1">STEP 01</span>
-              <h2 className="text-lg font-bold text-white">Select Enterprise Payment Method</h2>
-              <p className="text-xs text-slate-400 mt-0.5">Compliant with regional Central Bank settlement networks</p>
+              <span className="text-xs font-mono text-teal-400 font-bold block mb-1">{tr('STEP 01', 'ÉTAPE 01', 'PASSO 01')}</span>
+              <h2 className="text-lg font-bold text-white">
+                {tr('Select Enterprise Payment Method', 'Sélectionner le mode de paiement entreprise', 'Selecionar Método de Pagamento Empresarial')}
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                {tr('Compliant with regional Central Bank settlement networks', 'Conforme aux réseaux régionaux de règlement des banques centrales', 'Conforme às redes regionais de liquidação dos Bancos Centrais')}
+              </p>
             </div>
 
             {/* Payment Method Selector Grid */}
@@ -277,7 +328,7 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
               >
                 <span className="text-xl">⚡</span>
                 <span className="text-xs font-bold font-mono">EFT / Ozow</span>
-                <span className="text-[10px] text-slate-500">Instant Debit</span>
+                <span className="text-[10px] text-slate-500">{tr('Instant Debit', 'Débit instantané', 'Débito Instantâneo')}</span>
               </button>
 
               {/* Bank Transfer / Wire */}
@@ -291,7 +342,7 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
                 }`}
               >
                 <span className="text-xl">🏛️</span>
-                <span className="text-xs font-bold font-mono">Bank Wire</span>
+                <span className="text-xs font-bold font-mono">{tr('Bank Wire', 'Virement', 'Transferência')}</span>
                 <span className="text-[10px] text-slate-500">SWIFT / ACH</span>
               </button>
 
@@ -336,31 +387,37 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
                   </svg>
                 </div>
                 <span className="text-xs font-bold font-mono">Google Pay</span>
-                <span className="text-[10px] text-slate-500">1-Click Pay</span>
+                <span className="text-[10px] text-slate-500">{tr('1-Click Pay', 'Paiement 1 clic', 'Pagamento 1 Clique')}</span>
               </button>
             </div>
 
             {/* Method-Specific Input Fields */}
             <form onSubmit={handlePay} className="space-y-4 pt-2">
-              <div className="border-t border-slate-800 pt-4">
-                <span className="text-xs font-mono text-teal-400 font-bold block mb-1">STEP 02</span>
-                <h3 className="text-sm font-bold text-white mb-3">Institutional & Billing Details</h3>
+              <div className="pt-4">
+                <span className="text-xs font-mono text-teal-400 font-bold block mb-1">{tr('STEP 02', 'ÉTAPE 02', 'PASSO 02')}</span>
+                <h3 className="text-sm font-bold text-white mb-3">
+                  {tr('Institutional & Billing Details', 'Coordonnées institutionnelles & de facturation', 'Dados Institucionais e de Faturação')}
+                </h3>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">University / Enterprise Name</label>
+                  <label className="block text-xs font-medium text-slate-300 mb-1">
+                    {tr('University / Enterprise Name', 'Nom de l’université / entreprise', 'Nome da Universidade / Empresa')}
+                  </label>
                   <input
                     type="text"
                     required
                     value={institutionName}
                     onChange={(e) => setInstitutionName(e.target.value)}
-                    placeholder="Institution or Enterprise Name"
+                    placeholder={tr('Institution or Enterprise Name', 'Nom de l’institution ou entreprise', 'Nome da Instituição ou Empresa')}
                     className="w-full bg-slate-950 text-white rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-teal-400"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">Procurement Billing Email</label>
+                  <label className="block text-xs font-medium text-slate-300 mb-1">
+                    {tr('Procurement Billing Email', 'E-mail de facturation', 'E-mail de Faturação')}
+                  </label>
                   <input
                     type="email"
                     required
@@ -385,7 +442,7 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-300 mb-1">
-                      M-Pesa Registered Mobile Number (+254 / +255 / +256 / +27)
+                      {tr('M-Pesa Registered Mobile Number (+254 / +255 / +256 / +27)', 'Numéro mobile M-Pesa enregistré (+254 / +255 / +256 / +27)', 'Número de telemóvel M-Pesa registado (+254 / +255 / +256 / +27)')}
                     </label>
                     <input
                       type="tel"
@@ -396,7 +453,11 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
                       className="w-full bg-slate-950 text-white font-mono rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-400"
                     />
                     <p className="text-[11px] text-slate-400 mt-1">
-                      An STK PIN prompt for {formattedPrice} will be pushed to your mobile device immediately.
+                      {tr(
+                        `An STK PIN prompt for ${formattedPrice} will be pushed to your mobile device immediately.`,
+                        `Une invite PIN STK de ${formattedPrice} sera envoyée immédiatement sur votre mobile.`,
+                        `Um pedido PIN STK de ${formattedPrice} será enviado imediatamente para o seu telemóvel.`
+                      )}
                     </p>
                   </div>
                 </div>
@@ -405,8 +466,10 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
               {selectedMethod === 'eft' && (
                 <div className="p-4 bg-teal-950/20 rounded-2xl space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-teal-400 font-bold text-xs">Ozow / South African Instant EFT</span>
-                    <span className="text-[10px] text-slate-400">SARB Regulated</span>
+                    <span className="text-teal-400 font-bold text-xs">
+                      {tr('Ozow / South African Instant EFT', 'Ozow / EFT instantané Afrique du Sud', 'Ozow / EFT Instantâneo África do Sul')}
+                    </span>
+                    <span className="text-[10px] text-slate-400">{tr('SARB Regulated', 'Régulé SARB', 'Regulado pela SARB')}</span>
                   </div>
                   <div className="grid grid-cols-2 gap-3 text-xs">
                     <div className="p-2.5 bg-slate-950 rounded-xl">Standard Bank</div>
@@ -415,23 +478,29 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
                     <div className="p-2.5 bg-slate-950 rounded-xl">Nedbank / Capitec</div>
                   </div>
                   <p className="text-[11px] text-slate-400">
-                    You will authenticate directly with your institution&apos;s corporate banking portal with zero card fees.
+                    {tr(
+                      'You will authenticate directly with your institution’s corporate banking portal with zero card fees.',
+                      'Vous vous authentifierez directement via le portail bancaire de votre institution sans frais de carte.',
+                      'Irá autenticar-se diretamente no portal bancário da sua instituição sem taxas de cartão.'
+                    )}
                   </p>
                 </div>
               )}
 
               {selectedMethod === 'bank_transfer' && (
                 <div className="p-4 bg-cyan-950/20 rounded-2xl space-y-2.5 text-xs">
-                  <span className="text-cyan-400 font-bold block">Institutional Wire & Electronic Funds Transfer</span>
+                  <span className="text-cyan-400 font-bold block">
+                    {tr('Institutional Wire & Electronic Funds Transfer', 'Virement bancaire & transfert électronique institutionnel', 'Transferência Bancária Institucional e Eletrónica')}
+                  </span>
                   <div className="p-3 bg-slate-950 rounded-xl space-y-1 font-mono text-[11px] text-slate-300">
-                    <div><span className="text-slate-500">Bank:</span> Standard Chartered Commercial Bank</div>
-                    <div><span className="text-slate-500">Beneficiary:</span> Vantage Psychometric Systems Ltd</div>
+                    <div><span className="text-slate-500">{tr('Bank:', 'Banque :', 'Banco:')}</span> Standard Chartered Commercial Bank</div>
+                    <div><span className="text-slate-500">{tr('Beneficiary:', 'Bénéficiaire :', 'Beneficiário:')}</span> Vantage Psychometric Systems Ltd</div>
                     <div><span className="text-slate-500">SWIFT / BIC:</span> SCBLKENX001</div>
-                    <div><span className="text-slate-500">Account No (Multi-Currency):</span> 0108 5549 2001</div>
+                    <div><span className="text-slate-500">{tr('Account No (Multi-Currency):', 'N° de compte (Multidevise) :', 'N.º de Conta (Multimoeda):')}</span> 0108 5549 2001</div>
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-300 mb-1">
-                      Purchase Order / Bank Transaction Reference
+                      {tr('Purchase Order / Bank Transaction Reference', 'Bon de commande / Référence bancaire', 'Ordem de Compra / Referência Bancária')}
                     </label>
                     <input
                       type="text"
@@ -476,16 +545,22 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
                         d="M84.614 33.304c12.156 0 23.672 4.479 32.63 12.796l24.312-24.312C126.2 7.712 105.727-.605 85.253.034c-31.99 0-61.42 17.915-75.496 46.706l28.151 21.753c5.758-20.474 24.952-35.189 46.706-35.189"
                       />
                     </svg>
-                    <span className="text-white font-semibold text-xs">Instant Biometric Authorization</span>
+                    <span className="text-white font-semibold text-xs">
+                      {tr('Instant Biometric Authorization', 'Autorisation biométrique instantanée', 'Autorização Biométrica Instantânea')}
+                    </span>
                   </div>
                   <p className="text-xs text-slate-300">
-                    One-touch encrypted biometric payment using your Google Enterprise account or corporate card on file.
+                    {tr(
+                      'One-touch encrypted biometric payment using your Google Enterprise account or corporate card on file.',
+                      'Paiement biométrique chiffré en un geste avec votre compte Google Entreprise ou carte professionnelle enregistrée.',
+                      'Pagamento biométrico encriptado num toque usando a sua conta Google Enterprise ou cartão corporativo registado.'
+                    )}
                   </p>
                 </div>
               )}
 
               {paymentError && (
-                <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 text-xs">
+                <div className="p-3 rounded-xl bg-rose-950/60 text-rose-200 text-xs">
                   {paymentError}
                 </div>
               )}
@@ -495,7 +570,13 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
                 disabled={isProcessing}
                 className="w-full py-4 px-6 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-all shadow-lg active:scale-[0.99] text-center disabled:opacity-50"
               >
-                {isProcessing ? 'Authorizing Payment Channel...' : `Authorize & Deploy License (${formattedPrice})`}
+                {isProcessing
+                  ? tr('Authorizing Payment Channel...', 'Autorisation du canal de paiement...', 'A autorizar canal de pagamento...')
+                  : tr(
+                      `Authorize & Deploy License (${formattedPrice})`,
+                      `Autoriser & Déployer la licence (${formattedPrice})`,
+                      `Autorizar e Implementar Licença (${formattedPrice})`
+                    )}
               </button>
             </form>
           </div>
@@ -503,8 +584,10 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
           {/* Order Summary Side Panel */}
           <div className="lg:col-span-5 space-y-6">
             <div className="bg-slate-900 rounded-3xl p-8 space-y-5">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-                <span className="text-xs font-mono text-teal-400 font-bold uppercase">License Summary</span>
+              <div className="flex items-center justify-between pb-2">
+                <span className="text-xs font-mono text-teal-400 font-bold uppercase">
+                  {tr('License Summary', 'Récapitulatif licence', 'Resumo da Licença')}
+                </span>
                 {/* Currency Switcher */}
                 <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-lg">
                   {(['USD', 'ZAR', 'KES', 'NGN'] as CurrencyType[]).map((c) => (
@@ -525,18 +608,24 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
               <div className="space-y-3">
                 <div className="flex justify-between items-start">
                   <div>
-                    <h3 className="text-base font-bold text-white">Campus & HR License</h3>
-                    <p className="text-xs text-slate-400">Annual recurring enterprise subscription</p>
+                    <h3 className="text-base font-bold text-white">
+                      {tr('Campus & HR License', 'Licence Campus & RH', 'Licença Campus e RH')}
+                    </h3>
+                    <p className="text-xs text-slate-400">
+                      {tr('Annual recurring enterprise subscription', 'Abonnement entreprise annuel récurrent', 'Subscrição empresarial anual recorrente')}
+                    </p>
                   </div>
                   <div className="text-right">
                     <span className="text-lg font-bold text-white font-mono">{formattedPrice}</span>
-                    <span className="block text-[10px] text-slate-500">per annum</span>
+                    <span className="block text-[10px] text-slate-500">{tr('per annum', 'par an', 'por ano')}</span>
                   </div>
                 </div>
 
                 {/* Candidate Scale Option */}
                 <div className="pt-2">
-                  <label className="block text-xs text-slate-400 mb-1.5 font-medium">Candidate Pool Scale</label>
+                  <label className="block text-xs text-slate-400 mb-1.5 font-medium">
+                    {tr('Candidate Pool Scale', 'Taille du vivier de candidats', 'Escala do Grupo de Candidatos')}
+                  </label>
                   <div className="grid grid-cols-3 gap-2">
                     {(['1000', '2500', '5000'] as const).map((scale) => (
                       <button
@@ -549,37 +638,43 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
                             : 'bg-slate-950 text-slate-300 hover:text-white'
                         }`}
                       >
-                        {scale} Seats
+                        {scale} {tr('Seats', 'Places', 'Vagas')}
                       </button>
                     ))}
                   </div>
                 </div>
               </div>
 
-              <div className="space-y-2 pt-3 border-t border-slate-800 text-xs text-slate-300">
+              <div className="space-y-2 pt-3 text-xs text-slate-300">
                 <div className="flex items-center gap-2">
                   <span className="text-teal-400">✓</span>
-                  <span>Cohort Skills-Gap Analytics & Heatmaps</span>
+                  <span>{tr('Cohort Skills-Gap Analytics & Heatmaps', 'Analytique des écarts de compétences & cartes thermiques', 'Análise de Défices de Competências e Mapas de Calor')}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-teal-400">✓</span>
-                  <span>Automated Cut-Off Stens & Recruitment Dispatch</span>
+                  <span>{tr('Automated Cut-Off Stens & Recruitment Dispatch', 'Seuils Sten automatisés & envoi de recrutement', 'Cortes Sten Automatizados e Envio de Recrutamento')}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-teal-400">✓</span>
-                  <span>Sub-Saharan Norm Group Comparisons</span>
+                  <span>{tr('Sub-Saharan Norm Group Comparisons', 'Comparaisons aux groupes normatifs subsahariens', 'Comparações com Grupos Normativos Subsaarianos')}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-teal-400">✓</span>
-                  <span>Canvas / Moodle / Blackboard LMS Connectors</span>
+                  <span>{tr('Canvas / Moodle / Blackboard LMS Connectors', 'Connecteurs LMS Canvas / Moodle / Blackboard', 'Conectores LMS Canvas / Moodle / Blackboard')}</span>
                 </div>
               </div>
             </div>
 
             <div className="bg-slate-900/60 rounded-3xl p-6 text-xs text-slate-400 space-y-2">
-              <strong className="text-white block">Payment Security & Statutory Protection</strong>
+              <strong className="text-white block">
+                {tr('Payment Security & Statutory Protection', 'Sécurité des paiements & protection réglementaire', 'Segurança de Pagamentos e Proteção Legal')}
+              </strong>
               <p className="leading-relaxed">
-                All transactions are encrypted with 256-bit TLS and processed via PCI-DSS Level 1 compliant settlement gateways with automatic VAT / tax invoicing.
+                {tr(
+                  'All transactions are encrypted with 256-bit TLS and processed via PCI-DSS Level 1 compliant settlement gateways with automatic VAT / tax invoicing.',
+                  'Toutes les transactions sont chiffrées en TLS 256 bits et traitées par des passerelles conformes PCI-DSS Niveau 1 avec facturation TVA / fiscale automatique.',
+                  'Todas as transações são encriptadas com TLS de 256 bits e processadas por gateways conformes PCI-DSS Nível 1 com faturação fiscal automática.'
+                )}
               </p>
             </div>
           </div>

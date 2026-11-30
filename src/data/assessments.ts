@@ -458,7 +458,7 @@ export const FULL_ASSESSMENT_SECTIONS: AssessmentSection[] = [
         sectionId: 'sec_skills',
         category: 'workplace_skills',
         dimension: 'digital_literacy',
-        prompt: 'Leveraging modern cloud tools, data analytics dashboards, and AI copilot systems to optimize operational workflow.',
+        prompt: 'Leveraging modern cloud tools, data analytics dashboards, and automated workflow systems to optimize operational efficiency.',
         format: 'likert_5',
         options: [
           { id: '1', text: 'Novice (Require Guidance)', scoreValue: 1 },
@@ -650,3 +650,436 @@ export const FULL_ASSESSMENT_SECTIONS: AssessmentSection[] = [
     ],
   },
 ];
+
+// --- FRENCH & PORTUGUESE LOCALIZATION FOR PSYCHOMETRIC BATTERIES ---
+
+type LangCode = 'en' | 'fr' | 'sw' | 'pt' | 'ar';
+
+interface LocalizedMetadataPatch {
+  title: string;
+  tagline: string;
+  scientificModel: string;
+  normReference: string;
+  validityEvidence: string;
+}
+
+const METADATA_TRANSLATIONS: Record<'fr' | 'pt', Record<string, LocalizedMetadataPatch>> = {
+  fr: {
+    personality_big_five: {
+      title: 'Inventaire de Personnalité en Cinq Facteurs (FFPI-AF)',
+      tagline: 'Profilage approfondi des dispositions comportementales et des interactions professionnelles',
+      scientificModel: 'Modèle en cinq facteurs de Costa & McCrae (FFM) avec étalonnage contextuel africain',
+      normReference: 'Banque normative tertiaire et professionnelle subsaharienne',
+      validityEvidence: 'Validité de construit confirmée par AFC (RMSEA=0,042, CFI=0,96) sur des cohortes régionales.',
+    },
+    career_interests_riasec: {
+      title: 'Matrice d’Intérêts Professionnels de Holland (RIASEC)',
+      tagline: 'Alignement professionnel par congruence de la personnalité vocationnelle',
+      scientificModel: 'Théorie hexagonale des personnalités et environnements professionnels de John L. Holland',
+      normReference: 'Normes panafricaines des intérêts du marché du travail (révision 2025)',
+      validityEvidence: 'Validité concourante vérifiée par rapport aux indices de satisfaction professionnelle CITP-08.',
+    },
+    cognitive_aptitude: {
+      title: 'Batterie d’Aptitude Cognitive Générale (GCAT)',
+      tagline: 'Résolution multidimensionnelle chronométrée, déduction abstraite et raisonnement analytique',
+      scientificModel: 'Théorie CHC (Carroll-Horn-Cattell) des aptitudes cognitives (fluides et cristallisées)',
+      normReference: 'Normes standardisées en scores Sten ajustées pour les candidats multilingues',
+      validityEvidence: 'Items calibrés par théorie de réponse aux items (2PL-TRI) avec DIF vérifié selon le genre et la langue.',
+    },
+    workplace_skills: {
+      title: 'Profil de Compétences Professionnelles du XXIe Siècle',
+      tagline: 'Évaluation de la maîtrise numérique, de la résolution critique de problèmes et du leadership transversal',
+      scientificModel: 'Cadre de compétences du Forum économique mondial et de l’Union africaine',
+      normReference: 'Référentiels professionnels des économies africaines émergentes',
+      validityEvidence: 'Analyse de corrélation de compétence employeur (r=0,64 avec les évaluations de performance à 6 mois).',
+    },
+    career_values: {
+      title: 'Inventaire des Valeurs Professionnelles & Ancres de Motivation',
+      tagline: 'Identifie les moteurs essentiels de satisfaction professionnelle et d’adéquation culturelle',
+      scientificModel: 'Inventaire des valeurs de Super (SWVI) & Ancres de carrière de Schein',
+      normReference: 'Normes panafricaines de rétention et d’engagement professionnels',
+      validityEvidence: 'Validité prédictive pour la longévité professionnelle et la rétention organisationnelle.',
+    },
+    emotional_competencies: {
+      title: 'Inventaire d’Intelligence Émotionnelle et Sociale (ESII)',
+      tagline: 'Évalue la conscience de soi, la régulation émotionnelle sous pression, l’empathie cognitive et la diplomatie',
+      scientificModel: 'Modèle de compétences émotionnelles de Goleman & Boyatzis avec étalonnage interculturel',
+      normReference: 'Normes subsahariennes de leadership et d’équipes pluridisciplinaires',
+      validityEvidence: 'Validité incrémentale (ΔR²=0,14) dans la prédiction de médiation des conflits et rétention du leadership.',
+    },
+  },
+  pt: {
+    personality_big_five: {
+      title: 'Inventário de Personalidade dos Cinco Fatores (FFPI-AF)',
+      tagline: 'Perfilagem profunda de disposições comportamentais e interação em ambiente de trabalho',
+      scientificModel: 'Modelo dos Cinco Fatores de Costa & McCrae (FFM) com normatização contextual africana',
+      normReference: 'Banco Normativo Terciário e Profissional da África Subsaariana',
+      validityEvidence: 'Validade de construto confirmada via AFC (RMSEA=0,042, CFI=0,96) em coortes regionais.',
+    },
+    career_interests_riasec: {
+      title: 'Matriz de Interesses Vocacionais de Holland (RIASEC)',
+      tagline: 'Alinhamento ocupacional através da congruência da personalidade vocacional',
+      scientificModel: 'Teoria Hexagonal das Personalidades Vocacionais e Ambientes de Trabalho de John L. Holland',
+      normReference: 'Normas Vocacionais Pan-Regionais do Mercado de Trabalho Africano (Revisão 2025)',
+      validityEvidence: 'Validade concorrente validada contra índices de satisfação ocupacional ISCO-08.',
+    },
+    cognitive_aptitude: {
+      title: 'Bateria Geral de Aptidão Cognitiva (GCAT)',
+      tagline: 'Resolução multidimensional cronometrada, dedução abstrata e raciocínio analítico',
+      scientificModel: 'Teoria CHC (Carroll-Horn-Cattell) das Capacidades Cognitivas (Fluidas e Cristalizadas)',
+      normReference: 'Normas padronizadas de pontuação Sten ajustadas para candidatos multilíngues',
+      validityEvidence: 'Itens calibrados pela Teoria de Resposta ao Item (2PL-TRI) com DIF verificado entre género e idioma.',
+    },
+    workplace_skills: {
+      title: 'Perfil de Competências Profissionais do Século XXI',
+      tagline: 'Avaliação de fluência digital, resolução crítica de problemas e liderança transversal',
+      scientificModel: 'Quadro de Competências do Fórum Económico Mundial e da União Africana',
+      normReference: 'Referenciais profissionais das economias africanas emergentes',
+      validityEvidence: 'Análise de correlação de competência com empregadores (r=0,64 com desempenho aos 6 meses).',
+    },
+    career_values: {
+      title: 'Inventário de Valores de Trabalho e Âncoras Motivacionais',
+      tagline: 'Identifica impulsionadores inegociáveis de satisfação profissional e compatibilidade cultural',
+      scientificModel: 'Inventário de Valores de Trabalho de Super (SWVI) e Âncoras de Carreira de Schein',
+      normReference: 'Normas Pan-Africanas de Retenção e Envolvimento Profissional',
+      validityEvidence: 'Validade preditiva para longevidade de carreira e retenção organizacional.',
+    },
+    emotional_competencies: {
+      title: 'Inventário de Inteligência Emocional e Social (ESII)',
+      tagline: 'Avalia autoconsciência, regulação emocional sob pressão, empatia cognitiva e habilidade relacional',
+      scientificModel: 'Modelo de Competência Emocional de Goleman & Boyatzis com calibração intercultural',
+      normReference: 'Normas da África Subsaariana para Liderança e Equipas Multidisciplinares',
+      validityEvidence: 'Validade incremental (ΔR²=0,14) na previsão de mediação de conflitos e retenção de liderança.',
+    },
+  },
+};
+
+interface LocalizedSectionPatch {
+  title: string;
+  description: string;
+  scientificFoundation: string;
+  instructions: string;
+}
+
+const SECTION_TRANSLATIONS: Record<'fr' | 'pt', Record<string, LocalizedSectionPatch>> = {
+  fr: {
+    sec_big_five: {
+      title: 'Profil de Personnalité en Cinq Facteurs',
+      description: 'Mesure vos traits fondamentaux de personnalité : Ouverture, Conscience professionnelle, Extraversion, Agréabilité et Stabilité émotionnelle.',
+      scientificFoundation: 'Modèle en cinq facteurs de Costa & McCrae (FFM) avec invariance de mesure interculturelle vérifiée.',
+      instructions: 'Évaluez dans quelle mesure chaque affirmation vous décrit dans un cadre académique ou professionnel habituel. Il n’y a ni bonne ni mauvaise réponse.',
+    },
+    sec_riasec: {
+      title: 'Matrice d’Intérêts Professionnels de Holland (RIASEC)',
+      description: 'Évalue votre affinité pour différents types d’activités, de problèmes et d’environnements professionnels.',
+      scientificFoundation: 'Modèle hexagonal RIASEC de John L. Holland : Réaliste, Investigateur, Artistique, Social, Entreprenant, Conventionnel.',
+      instructions: 'Indiquez à quel point vous apprécieriez chaque activité, indépendamment de votre niveau actuel ou du salaire.',
+    },
+    sec_cognitive: {
+      title: 'Batterie d’Aptitude Cognitive Générale (GCAT)',
+      description: 'Évalue la fluidité numérique, les syllogismes déductifs, la reconnaissance abstraite de motifs et la vitesse de raisonnement complexe.',
+      scientificFoundation: 'Théorie CHC de l’intelligence ; items calibrés par théorie de réponse aux items (2PL).',
+      instructions: 'Chaque question possède une seule réponse exacte. Lisez attentivement et résolvez le plus rapidement et précisément possible.',
+    },
+    sec_skills: {
+      title: 'Compétences du Travail de Demain',
+      description: 'Évalue votre maîtrise appliquée en exécution numérique, résolution analytique et leadership transversal.',
+      scientificFoundation: 'Agenda 2063 de l’Union africaine & taxonomie des compétences du FEM pour les économies du savoir.',
+      instructions: 'Évaluez votre compétence démontrable et votre assurance pour exécuter ces tâches de façon autonome.',
+    },
+    sec_values: {
+      title: 'Valeurs Professionnelles & Ancres de Motivation',
+      description: 'Révèle les moteurs essentiels et non négociables qui déterminent votre épanouissement et votre résilience à long terme.',
+      scientificFoundation: 'Inventaire des valeurs professionnelles de Super & Cadre des ancres de carrière de Schein.',
+      instructions: 'Évaluez l’importance absolue de chaque valeur dans votre parcours professionnel idéal.',
+    },
+    sec_emotional: {
+      title: 'Inventaire d’Intelligence Émotionnelle et Sociale',
+      description: 'Évalue la conscience émotionnelle de soi, le sang-froid en situation de tension relationnelle, l’empathie cognitive et la diplomatie.',
+      scientificFoundation: 'Inventaire Boyatzis-Goleman adapté aux équipes collaboratives africaines.',
+      instructions: 'Réfléchissez avec sincérité à la manière dont vous gérez les désaccords, les retours critiques et la pression émotionnelle en équipe.',
+    },
+  },
+  pt: {
+    sec_big_five: {
+      title: 'Perfil de Personalidade dos Cinco Fatores',
+      description: 'Mede os seus traços fundamentais de personalidade: Abertura, Conscienciosidade, Extroversão, Amabilidade e Estabilidade Emocional.',
+      scientificFoundation: 'Modelo dos Cinco Fatores de Costa & McCrae (FFM) com invariância de medição intercultural verificada.',
+      instructions: 'Avalie com que precisão cada afirmação o descreve em contextos académicos ou profissionais típicos. Não há respostas certas ou erradas.',
+    },
+    sec_riasec: {
+      title: 'Matriz de Interesses Vocacionais de Holland (RIASEC)',
+      description: 'Avalia a sua afinidade por diferentes tipos de atividades profissionais, problemas e culturas organizacionais.',
+      scientificFoundation: 'Modelo Hexagonal RIASEC de John L. Holland: Realista, Investigativo, Artístico, Social, Empreendedor, Convencional.',
+      instructions: 'Indique o quanto gostaria de realizar cada atividade específica, independentemente da sua competência atual ou salário.',
+    },
+    sec_cognitive: {
+      title: 'Bateria Geral de Aptidão Cognitiva (GCAT)',
+      description: 'Avalia fluência numérica, silogismos dedutivos, identificação abstrata de padrões e rapidez de raciocínio complexo.',
+      scientificFoundation: 'Teoria CHC da Inteligência; itens calibrados pela Teoria de Resposta ao Item (2PL).',
+      instructions: 'Cada questão tem uma resposta estritamente correta. Leia com atenção e resolva com a maior rapidez e precisão possível.',
+    },
+    sec_skills: {
+      title: 'Competências para o Futuro do Trabalho',
+      description: 'Avalia o seu domínio aplicado na execução digital, resolução analítica de problemas e liderança transversal.',
+      scientificFoundation: 'Agenda 2063 da União Africana e taxonomia de competências do Fórum Económico Mundial.',
+      instructions: 'Avalie a sua competência demonstrável e confiança na execução autónoma destas tarefas.',
+    },
+    sec_values: {
+      title: 'Valores de Carreira e Âncoras Motivacionais',
+      description: 'Descobre os fatores centrais e inegociáveis que determinam a sua realização ocupacional e resiliência a longo prazo.',
+      scientificFoundation: 'Inventário de Valores de Trabalho de Super e Quadro das Âncoras de Carreira de Schein.',
+      instructions: 'Avalie a importância absoluta de cada valor profissional na sua trajetória de carreira ideal.',
+    },
+    sec_emotional: {
+      title: 'Inventário de Inteligência Emocional e Social',
+      description: 'Avalia a autoconsciência emocional, serenidade perante tensão interpessoal, empatia cognitiva e diplomacia organizacional.',
+      scientificFoundation: 'Inventário de Competência Emocional e Social de Boyatzis-Goleman adaptado a equipas colaborativas africanas.',
+      instructions: 'Reflita honestamente sobre como lida com conflitos interpessoais, críticas e pressão emocional em equipas académicas ou profissionais.',
+    },
+  },
+};
+
+const STANDARD_LIKERT_OPTIONS: Record<'fr' | 'pt', Record<string, string>> = {
+  fr: {
+    'Strongly Disagree': 'Pas du tout d’accord',
+    Disagree: 'Plutôt pas d’accord',
+    'Neutral / Undecided': 'Neutre / Indécis',
+    Agree: 'Plutôt d’accord',
+    'Strongly Agree': 'Tout à fait d’accord',
+    'Strong Dislike': 'N’aime pas du tout',
+    Dislike: 'N’aime pas',
+    Neutral: 'Neutre',
+    Enjoy: 'Aime',
+    'Strongly Enjoy': 'Aime beaucoup',
+    'Novice (Require Guidance)': 'Novice (Besoin d’encadrement)',
+    'Basic Application': 'Application de base',
+    'Competent & Independent': 'Compétent et autonome',
+    'Advanced / Skilled': 'Avancé / Confirmé',
+    'Expert (Can Mentor Others)': 'Expert (Peut encadrer)',
+    'Not Important': 'Pas important',
+    'Low Importance': 'Faible importance',
+    'Moderate Importance': 'Importance modérée',
+    'Very Important': 'Très important',
+    'Essential / Critical Driver': 'Essentiel / Moteur critique',
+  },
+  pt: {
+    'Strongly Disagree': 'Discordo totalmente',
+    Disagree: 'Discordo',
+    'Neutral / Undecided': 'Neutro / Indeciso',
+    Agree: 'Concordo',
+    'Strongly Agree': 'Concordo totalmente',
+    'Strong Dislike': 'Não gosto nada',
+    Dislike: 'Não gosto',
+    Neutral: 'Neutro',
+    Enjoy: 'Gosto',
+    'Strongly Enjoy': 'Gosto muito',
+    'Novice (Require Guidance)': 'Iniciante (Precisa de orientação)',
+    'Basic Application': 'Aplicação básica',
+    'Competent & Independent': 'Competente e independente',
+    'Advanced / Skilled': 'Avançado / Qualificado',
+    'Expert (Can Mentor Others)': 'Especialista (Pode orientar)',
+    'Not Important': 'Sem importância',
+    'Low Importance': 'Pouca importância',
+    'Moderate Importance': 'Importância moderada',
+    'Very Important': 'Muito importante',
+    'Essential / Critical Driver': 'Essencial / Fator crítico',
+  },
+};
+
+interface LocalizedQuestionPatch {
+  prompt: string;
+  options?: Record<string, { text: string; explanation?: string }>;
+}
+
+const QUESTION_TRANSLATIONS: Record<'fr' | 'pt', Record<string, LocalizedQuestionPatch>> = {
+  fr: {
+    bf_o_1: { prompt: 'Je recherche constamment des concepts complexes et inhabituels et j’apprécie explorer des théories non conventionnelles.' },
+    bf_o_2: { prompt: 'Face à des problèmes difficiles, je préfère inventer de nouvelles méthodologies plutôt que suivre des routines établies.' },
+    bf_c_1: { prompt: 'Je maintiens une organisation méticuleuse, découpe les grands objectifs en jalons planifiés et manque rarement mes échéances.' },
+    bf_c_2: { prompt: 'Je relis mes livrables plusieurs fois pour éliminer toute erreur, même sous forte contrainte de temps.' },
+    bf_e_1: { prompt: 'Je me sens stimulé(e) lorsque je présente des idées, anime des discussions d’équipe et réseaute dans de grands forums professionnels.' },
+    bf_e_2: { prompt: 'Dans des situations de groupe ambiguës, je prends naturellement les devants pour donner une direction et faciliter les décisions.' },
+    bf_a_1: { prompt: 'Je privilégie la cohésion d’équipe et le bien-être collectif, en m’adaptant souvent aux préférences de mes collègues pour atteindre un consensus.' },
+    bf_es_1: { prompt: 'Je reste calme et lucide même lorsque des urgences opérationnelles imprévues ou de fortes pressions surviennent.' },
+    bf_es_2_rev: { prompt: 'Je me surprends fréquemment à m’inquiéter de manière excessive pour d’éventuels échecs futurs ou des erreurs passées.' },
+    ria_r_1: { prompt: 'Assembler des équipements mécaniques de précision, diagnostiquer du matériel physique ou piloter des machines techniques.' },
+    ria_i_1: { prompt: 'Mener des recherches empiriques, déboguer des bases de code complexes ou analyser de grands jeux de données quantitatives.' },
+    ria_a_1: { prompt: 'Concevoir des architectures visuelles de marque, rédiger des récits créatifs captivants ou composer des médias numériques originaux.' },
+    ria_s_1: { prompt: 'Encadrer de jeunes talents émergents, animer des interventions de santé communautaire ou accompagner des personnes dans leurs transitions.' },
+    ria_e_1: { prompt: 'Fonder une entreprise commerciale à forte croissance, négocier des contrats stratégiques ou diriger des campagnes d’expansion.' },
+    ria_c_1: { prompt: 'Auditer des cadres de conformité financière, gérer des bases de données structurées ou normaliser des procédures opérationnelles.' },
+    cog_num_1: {
+      prompt: 'Une installation agricole solaire de stockage frigorifique réduit les pertes après récolte de 35 % à 14 %. Si une coopérative produit 500 tonnes métriques par an à 400 $/tonne, quelle économie financière annuelle est réalisée ?',
+      options: {
+        opt2: {
+          text: '$42,000',
+          explanation: 'La réduction des pertes est de 35 % - 14 % = 21 %. 21 % de 500 tonnes = 105 tonnes économisées. 105 tonnes × 400 $/tonne = 42 000 $.',
+        },
+      },
+    },
+    cog_verb_1: {
+      prompt: 'Considérez ces prémisses : « Toutes les API fintech à haut débit exigent une tolérance aux pannes asynchrone. Certaines passerelles de paiement déployées régionalement n’utilisent pas la tolérance aux pannes asynchrone. » Quelle déduction s’impose ?',
+      options: {
+        opt1: { text: 'Aucune passerelle de paiement régionale n’est une API fintech à haut débit.' },
+        opt2: {
+          text: 'Certaines passerelles de paiement régionales ne sont pas des API fintech à haut débit.',
+          explanation: 'Puisqu’elles ne disposent pas de tolérance aux pannes asynchrone, elles ne peuvent pas appartenir aux API fintech à haut débit qui l’exigent toutes.',
+        },
+        opt3: { text: 'Toutes les API fintech régionales manquent de tolérance aux pannes.' },
+        opt4: { text: 'Les API asynchrones ne sont construites que dans une seule région.' },
+      },
+    },
+    cog_abs_1: {
+      prompt: 'Observez la progression symbolique : [ Δ 2 ], [ □ 4 ], [ ⬡ 6 ], [ ⯃ 8 ]. Quel est le terme logique suivant dans la série ?',
+      options: {
+        opt1: {
+          text: 'Décagone (polygone à 10 côtés) avec 10',
+          explanation: 'Triangle (3 côtés, 2), Carré (4 côtés, 4), Hexagone (6 côtés, 6), Octogone (8 côtés, 8), Décagone (10 côtés, 10).',
+        },
+        opt2: { text: 'Cercle avec 12' },
+        opt3: { text: 'Ennéagone (9 côtés) avec 10' },
+        opt4: { text: 'Pentagone avec 9' },
+      },
+    },
+    cog_logic_1: {
+      prompt: 'Cinq plateformes logistiques (Hub A, B, C, D, E) doivent être interconnectées. C doit être relié directement à B et D. A ne peut pas être relié directement à D. Si chaque hub doit avoir au moins 2 liaisons directes et que le total est minimisé, combien de liaisons directes faut-il au minimum ?',
+      options: {
+        opt1: { text: '4 liaisons' },
+        opt2: {
+          text: '5 liaisons',
+          explanation: 'Avec 5 sommets de degré ≥ 2, la somme minimale des degrés est 10, donc au minimum 10/2 = 5 arêtes (un cycle à 5 sommets respectant la contrainte).',
+        },
+        opt3: { text: '6 liaisons' },
+        opt4: { text: '7 liaisons' },
+      },
+    },
+    sk_crit_1: { prompt: 'Synthétiser des rapports contradictoires de parties prenantes, détecter les biais statistiques et formuler un plan stratégique objectif.' },
+    sk_dig_1: { prompt: 'Exploiter des outils cloud modernes, des tableaux de bord analytiques et des systèmes intelligents pour optimiser les flux opérationnels.' },
+    sk_lead_1: { prompt: 'Inspirer des équipes pluridisciplinaires diverses, gérer les nuances culturelles et maintenir la responsabilité en période de crise.' },
+    val_impact_1: { prompt: 'Améliorer directement le bien-être socio-économique des communautés africaines par mon travail quotidien.' },
+    val_autonomy_1: { prompt: 'Disposer d’une entière liberté pour choisir mes projets, mon rythme de travail et mes approches stratégiques sans microgestion.' },
+    val_intellect_1: { prompt: 'Résoudre des goulots d’étranglement techniques, scientifiques ou systémiques inédits exigeant une réflexion soutenue.' },
+    eq_sa_1: { prompt: 'Je reconnais immédiatement comment ma frustration ou mon stress influence le ton et la clarté de mes décisions avec mes collègues.' },
+    eq_reg_1: { prompt: 'Face à une critique vive ou injuste en réunion de groupe, je marque une pause et réponds de manière constructive plutôt que défensive.' },
+    eq_reg_2_rev: { prompt: 'Après un désaccord tendu au travail ou à l’université, je reste visiblement agité(e) tout le reste de la journée.' },
+    eq_emp_1: { prompt: 'Avant de proposer une solution, je cherche activement à comprendre les préoccupations tacites et perspectives culturelles des collègues plus discrets.' },
+    eq_soc_1: { prompt: 'Je parviens à désamorcer les tensions entre deux collègues en désaccord et à les recentrer sur les objectifs communs du projet.' },
+  },
+  pt: {
+    bf_o_1: { prompt: 'Procuro constantemente conceitos complexos e pouco familiares e gosto de explorar teorias não convencionais.' },
+    bf_o_2: { prompt: 'Ao enfrentar problemas desafiantes, prefiro inventar novas metodologias em vez de seguir rotinas históricas estabelecidas.' },
+    bf_c_1: { prompt: 'Mantenho uma organização meticulosa, divido grandes objetivos em marcos programados e raramente falho prazos autoimpostos.' },
+    bf_c_2: { prompt: 'Reviso os meus entregáveis várias vezes para eliminar erros, mesmo sob forte pressão de tempo.' },
+    bf_e_1: { prompt: 'Sinto-me energizado(a) ao apresentar ideias, liderar discussões em equipa e fazer networking em grandes fóruns profissionais.' },
+    bf_e_2: { prompt: 'Em contextos de grupo ambíguos, assumo naturalmente a iniciativa para dar direção e facilitar a tomada de decisões.' },
+    bf_a_1: { prompt: 'Priorizo a coesão da equipa e o bem-estar coletivo, ajustando frequentemente as minhas preferências às dos colegas para alcançar consenso.' },
+    bf_es_1: { prompt: 'Mantenho a calma e a clareza mental mesmo quando surgem emergências operacionais imprevistas ou pressões elevadas.' },
+    bf_es_2_rev: { prompt: 'Dou por mim frequentemente preocupado(a) em excesso com possíveis fracassos futuros ou erros passados.' },
+    ria_r_1: { prompt: 'Montar equipamentos mecânicos de precisão, diagnosticar hardware físico ou operar maquinaria técnica.' },
+    ria_i_1: { prompt: 'Realizar investigação empírica, depurar bases de código complexas ou analisar grandes conjuntos de dados quantitativos.' },
+    ria_a_1: { prompt: 'Conceber arquiteturas visuais de marca, escrever narrativas criativas envolventes ou compor meios digitais originais.' },
+    ria_s_1: { prompt: 'Orientar novos talentos emergentes, facilitar ações de saúde comunitária ou aconselhar pessoas em transições de vida.' },
+    ria_e_1: { prompt: 'Fundar um empreendimento comercial de elevado crescimento, negociar contratos estratégicos ou liderar campanhas de expansão.' },
+    ria_c_1: { prompt: 'Auditar estruturas de conformidade financeira, gerir bases de dados relacionais ou padronizar procedimentos operacionais.' },
+    cog_num_1: {
+      prompt: 'Uma unidade solar agrícola de armazenamento a frio reduz as perdas pós-colheita de 35% para 14%. Se uma cooperativa produz 500 toneladas métricas por ano a 400 $/tonelada, qual é a poupança financeira anual obtida?',
+      options: {
+        opt2: {
+          text: '$42,000',
+          explanation: 'A redução de perdas é 35% - 14% = 21%. 21% de 500 toneladas = 105 toneladas poupadas. 105 toneladas × 400 $/tonelada = 42.000 $.',
+        },
+      },
+    },
+    cog_verb_1: {
+      prompt: 'Considere as premissas: "Todas as APIs fintech de alto débito exigem tolerância a falhas assíncrona. Alguns gateways de pagamento regionais não utilizam tolerância a falhas assíncrona." Que dedução se segue necessariamente?',
+      options: {
+        opt1: { text: 'Nenhum gateway de pagamento regional é uma API fintech de alto débito.' },
+        opt2: {
+          text: 'Alguns gateways de pagamento regionais não são APIs fintech de alto débito.',
+          explanation: 'Como não possuem tolerância a falhas assíncrona, não podem pertencer à categoria das APIs fintech de alto débito que a exigem.',
+        },
+        opt3: { text: 'Todas as APIs fintech regionais carecem de tolerância a falhas.' },
+        opt4: { text: 'As APIs assíncronas são construídas apenas numa região.' },
+      },
+    },
+    cog_abs_1: {
+      prompt: 'Observe a progressão simbólica: [ Δ 2 ], [ □ 4 ], [ ⬡ 6 ], [ ⯃ 8 ]. Qual é o próximo termo lógico da série?',
+      options: {
+        opt1: {
+          text: 'Decágono (polígono de 10 lados) com 10',
+          explanation: 'Triângulo (3 lados, 2), Quadrado (4 lados, 4), Hexágono (6 lados, 6), Octógono (8 lados, 8), Decágono (10 lados, 10).',
+        },
+        opt2: { text: 'Círculo com 12' },
+        opt3: { text: 'Eneágono (9 lados) com 10' },
+        opt4: { text: 'Pentágono com 9' },
+      },
+    },
+    cog_logic_1: {
+      prompt: 'Cinco polos logísticos regionais (Polo A, B, C, D, E) devem ser interligados. C deve ligar-se diretamente a B e D. A não pode ligar-se diretamente a D. Se cada polo tiver pelo menos 2 ligações diretas e o total for minimizado, qual é o número mínimo de ligações diretas?',
+      options: {
+        opt1: { text: '4 ligações' },
+        opt2: {
+          text: '5 ligações',
+          explanation: 'Com 5 vértices de grau ≥ 2, a soma mínima dos graus é 10, significando um mínimo de 10/2 = 5 arestas (um ciclo simples de 5 vértices).',
+        },
+        opt3: { text: '6 ligações' },
+        opt4: { text: '7 ligações' },
+      },
+    },
+    sk_crit_1: { prompt: 'Sintetizar relatórios contraditórios de partes interessadas, detetar enviesamentos estatísticos e formular um plano estratégico objetivo.' },
+    sk_dig_1: { prompt: 'Utilizar ferramentas cloud modernas, painéis de análise de dados e fluxos digitais avançados para otimizar operações.' },
+    sk_lead_1: { prompt: 'Inspirar equipas multidisciplinares diversas, gerir diferenças culturais e manter a responsabilidade em momentos de crise.' },
+    val_impact_1: { prompt: 'Melhorar diretamente o bem-estar socioeconómico das comunidades africanas através do meu trabalho diário.' },
+    val_autonomy_1: { prompt: 'Ter liberdade total para escolher projetos, horário de trabalho e abordagens estratégicas sem microgestão.' },
+    val_intellect_1: { prompt: 'Enfrentar bloqueios técnicos, científicos ou sistémicos por resolver que exigem raciocínio persistente.' },
+    eq_sa_1: { prompt: 'Reconheço imediatamente como a minha frustração ou stress afeta o tom e a clareza das minhas decisões com os colegas.' },
+    eq_reg_1: { prompt: 'Ao receber críticas severas ou injustas numa reunião de grupo, faço uma pausa e respondo de forma construtiva em vez de reativa.' },
+    eq_reg_2_rev: { prompt: 'Após uma discussão acesa no trabalho ou na universidade, permaneço visivelmente agitado(a) durante o resto do dia.' },
+    eq_emp_1: { prompt: 'Antes de propor uma solução, procuro compreender as preocupações implícitas e perspetivas culturais de colegas mais reservados.' },
+    eq_soc_1: { prompt: 'Consigo desarmar tensões entre dois colegas em desacordo e orientá-los de volta aos objetivos comuns do projeto.' },
+  },
+};
+
+export function getLocalizedAssessmentMetadata(lang: LangCode): AssessmentMetadata[] {
+  if (lang !== 'fr' && lang !== 'pt') return ASSESSMENT_METADATA_LIST;
+  const patches = METADATA_TRANSLATIONS[lang];
+  return ASSESSMENT_METADATA_LIST.map((item) => {
+    const p = patches[item.id];
+    return p ? { ...item, ...p } : item;
+  });
+}
+
+export function localizeAssessmentSections(
+  sections: AssessmentSection[],
+  lang: LangCode
+): AssessmentSection[] {
+  if (lang !== 'fr' && lang !== 'pt') return sections;
+  const secMap = SECTION_TRANSLATIONS[lang];
+  const qMap = QUESTION_TRANSLATIONS[lang];
+  const likertMap = STANDARD_LIKERT_OPTIONS[lang];
+
+  return sections.map((sec) => {
+    const sp = secMap[sec.id];
+    return {
+      ...sec,
+      ...(sp || {}),
+      questions: sec.questions.map((q) => {
+        const qp = qMap[q.id];
+        return {
+          ...q,
+          prompt: qp?.prompt || q.prompt,
+          options: q.options.map((opt) => {
+            const op = qp?.options?.[opt.id];
+            return {
+              ...opt,
+              text: op?.text || likertMap[opt.text] || opt.text,
+              explanation: op?.explanation || opt.explanation,
+            };
+          }),
+        };
+      }),
+    };
+  });
+}
+

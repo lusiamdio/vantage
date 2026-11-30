@@ -14,6 +14,7 @@ import {
   AssessmentResultRecord,
 } from '../../types';
 import { SUPPORTED_LANGUAGES, SupportedLanguage } from '../../services/i18n';
+import { useI18n } from '../../services/i18nContext';
 
 interface SettingsPageProps {
   userProfile: UserProfile | null;
@@ -27,15 +28,6 @@ interface SettingsPageProps {
   onRequestErasure: () => Promise<void> | void;
 }
 
-const NORM_GROUP_OPTIONS = [
-  { id: 'norm_tertiary_all', label: 'Tertiary Graduate Reference Norm' },
-  { id: 'norm_tvet_applied', label: 'Technical & TVET Applied Vocational Norm' },
-  { id: 'norm_stem_honors', label: 'STEM Honors & Advanced Computing Norm' },
-  { id: 'norm_executive_leadership', label: 'Executive & Institutional Leadership Norm' },
-  { id: 'norm_secondary', label: 'Senior Secondary & Pre-University Youth (16–19)' },
-  { id: 'norm_public_sector', label: 'Public Administration & Policy Professionals' },
-];
-
 export const SettingsPage: React.FC<SettingsPageProps> = ({
   userProfile,
   activeRole,
@@ -47,13 +39,23 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onOpenSecurityAudit,
   onRequestErasure,
 }) => {
+  const { tr } = useI18n();
   const [exportSuccess, setExportSuccess] = useState(false);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [confirmingErasure, setConfirmingErasure] = useState(false);
 
+  const NORM_GROUP_OPTIONS = [
+    { id: 'norm_tertiary_all', label: tr('Tertiary Graduate Reference Norm', 'Norme de référence des diplômés du supérieur', 'Norma de Referência de Licenciados do Superior') },
+    { id: 'norm_tvet_applied', label: tr('Technical & TVET Applied Vocational Norm', 'Norme professionnelle technique & EFTP', 'Norma Vocacional Técnica e EFTP Aplicada') },
+    { id: 'norm_stem_honors', label: tr('STEM Honors & Advanced Computing Norm', 'Norme STEM avancée & informatique', 'Norma STEM Avançada e Computação') },
+    { id: 'norm_executive_leadership', label: tr('Executive & Institutional Leadership Norm', 'Norme de leadership exécutif & institutionnel', 'Norma de Liderança Executiva e Institucional') },
+    { id: 'norm_secondary', label: tr('Senior Secondary & Pre-University Youth (16–19)', 'Jeunes du secondaire & pré-universitaires (16–19)', 'Ensino Secundário e Pré-Universitário (16–19)') },
+    { id: 'norm_public_sector', label: tr('Public Administration & Policy Professionals', 'Professionnels de l’administration & politiques publiques', 'Profissionais da Administração e Políticas Públicas') },
+  ];
+
   const applySetting = async (patch: Partial<UserPlatformSettings>, feedback: string) => {
     await onUpdateSettings(patch);
-    setSavedBanner(`${feedback} · Applied across platform`);
+    setSavedBanner(`${feedback} · ${tr('Applied across platform', 'Appliqué sur toute la plateforme', 'Aplicado em toda a plataforma')}`);
     setTimeout(() => {
       setSavedBanner((prev) => (prev?.startsWith(feedback) ? null : prev));
     }, 3500);
@@ -106,16 +108,20 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               onClick={onBack}
               className="text-teal-400 hover:text-teal-300 font-semibold transition-colors"
             >
-              ← Back
+              {tr('← Back', '← Retour', '← Voltar')}
             </button>
             <span aria-hidden="true">/</span>
-            <span>Account Governance &amp; Preferences</span>
+            <span>{tr('Account Governance & Preferences', 'Gouvernance du compte & préférences', 'Governação da Conta e Preferências')}</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-            Platform Settings &amp; Data Controls
+            {tr('Platform Settings & Data Controls', 'Paramètres de la plateforme & contrôle des données', 'Definições da Plataforma e Controlo de Dados')}
           </h1>
           <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-2xl">
-            Every preference configured here takes effect immediately across navigation, pricing currency, norm calibration curves, predictive forecasts, and data tables.
+            {tr(
+              'Every preference configured here takes effect immediately across navigation, pricing currency, norm calibration curves, predictive forecasts, and data tables.',
+              'Chaque préférence configurée ici s’applique immédiatement à la navigation, aux devises, aux courbes normatives, aux prévisions et aux tableaux.',
+              'Cada preferência configurada aqui entra em vigor de imediato na navegação, moedas, curvas normativas, previsões e tabelas de dados.'
+            )}
           </p>
         </div>
 
@@ -125,14 +131,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             onClick={onEditProfile}
             className="px-4 py-2.5 text-xs font-semibold text-slate-200 hover:text-white bg-slate-800 hover:bg-slate-750 rounded-xl transition-colors whitespace-nowrap"
           >
-            Edit Profile
+            {tr('Edit Profile', 'Modifier le profil', 'Editar Perfil')}
           </button>
           <button
             type="button"
             onClick={onOpenSecurityAudit}
             className="px-4 py-2.5 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors whitespace-nowrap"
           >
-            Security Audit Console →
+            {tr('Security Audit Console →', 'Console d’audit sécurité →', 'Consola de Auditoria de Segurança →')}
           </button>
         </div>
       </div>
@@ -144,7 +150,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           className="p-4 rounded-2xl bg-teal-950/60 text-teal-200 text-xs font-medium flex items-center justify-between"
         >
           <span>{savedBanner}</span>
-          <span className="font-mono text-teal-400">SYNCED</span>
+          <span className="font-mono text-teal-400">{tr('SYNCED', 'SYNCHRONISÉ', 'SINCRONIZADO')}</span>
         </div>
       )}
 
@@ -155,37 +161,37 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           <div className="bg-slate-900 rounded-2xl p-6 space-y-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-mono text-slate-400 uppercase font-bold">
-                Authenticated Profile
+                {tr('Authenticated Profile', 'Profil authentifié', 'Perfil Autenticado')}
               </span>
               <button
                 type="button"
                 onClick={onEditProfile}
                 className="text-xs font-semibold text-teal-400 hover:text-teal-300 transition-colors"
               >
-                Edit Profile →
+                {tr('Edit Profile →', 'Modifier le profil →', 'Editar Perfil →')}
               </button>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs bg-slate-950/70 p-4 rounded-xl">
               <div>
-                <span className="text-slate-500 block">Name</span>
+                <span className="text-slate-500 block">{tr('Name', 'Nom', 'Nome')}</span>
                 <strong className="text-white text-sm">
-                  {userProfile?.fullName || 'Guest Session'}
+                  {userProfile?.fullName || tr('Guest Session', 'Session invité', 'Sessão de Convidado')}
                 </strong>
               </div>
               <div>
-                <span className="text-slate-500 block">Email Address</span>
+                <span className="text-slate-500 block">{tr('Email Address', 'Adresse e-mail', 'Endereço de E-mail')}</span>
                 <span className="text-slate-300 font-mono break-all">
-                  {userProfile?.email || 'No email on file'}
+                  {userProfile?.email || tr('No email on file', 'Aucun e-mail enregistré', 'Sem e-mail registado')}
                 </span>
               </div>
               <div>
-                <span className="text-slate-500 block">Current Jurisdiction</span>
+                <span className="text-slate-500 block">{tr('Current Jurisdiction', 'Juridiction actuelle', 'Jurisdição Atual')}</span>
                 <span className="text-slate-300">
-                  {[userProfile?.country, userProfile?.city].filter(Boolean).join(', ') || 'Unspecified'}
+                  {[userProfile?.country, userProfile?.city].filter(Boolean).join(', ') || tr('Unspecified', 'Non précisée', 'Não especificada')}
                 </span>
               </div>
               <div>
-                <span className="text-slate-500 block">Authorization Level</span>
+                <span className="text-slate-500 block">{tr('Authorization Level', 'Niveau d’autorisation', 'Nível de Autorização')}</span>
                 <span className="text-teal-400 font-semibold uppercase font-mono">{activeRole}</span>
               </div>
             </div>
@@ -194,19 +200,23 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           {/* Language, Currency & Norm Calibration */}
           <div className="bg-slate-900 rounded-2xl p-6 space-y-5">
             <span className="text-xs font-mono text-teal-400 uppercase font-bold block">
-              Regional Localization &amp; Calibration
+              {tr('Regional Localization & Calibration', 'Localisation régionale & calibrage', 'Localização Regional e Calibração')}
             </span>
 
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Platform Display Language
+                {tr('Platform Display Language', 'Langue d’affichage de la plateforme', 'Idioma de Exibição da Plataforma')}
               </label>
               <select
                 value={settings.language}
                 onChange={(e) =>
                   applySetting(
                     { language: e.target.value as SupportedLanguage },
-                    `Language switched to ${e.target.value.toUpperCase()}`
+                    tr(
+                      `Language switched to ${e.target.value.toUpperCase()}`,
+                      `Langue changée en ${e.target.value.toUpperCase()}`,
+                      `Idioma alterado para ${e.target.value.toUpperCase()}`
+                    )
                   )
                 }
                 className="w-full bg-slate-950 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-400"
@@ -221,7 +231,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Default Compensation &amp; Pricing Currency
+                {tr('Default Compensation & Pricing Currency', 'Devise par défaut des salaires & tarifs', 'Moeda Predefinida de Salários e Planos')}
               </label>
               <div className="grid grid-cols-4 gap-2 p-1 bg-slate-950 rounded-xl">
                 {(['USD', 'ZAR', 'KES', 'NGN'] as PreferredCurrency[]).map((cur) => (
@@ -229,7 +239,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                     key={cur}
                     type="button"
                     onClick={() =>
-                      applySetting({ preferredCurrency: cur }, `Currency set to ${cur}`)
+                      applySetting(
+                        { preferredCurrency: cur },
+                        tr(`Currency set to ${cur}`, `Devise définie sur ${cur}`, `Moeda definida para ${cur}`)
+                      )
                     }
                     className={`py-2 text-xs font-mono font-bold rounded-lg transition-colors ${
                       settings.preferredCurrency === cur
@@ -245,14 +258,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Default Psychometric Norm Reference Cohort
+                {tr('Default Psychometric Norm Reference Cohort', 'Cohorte normative psychométrique par défaut', 'Coorte Normativa Psicométrica Predefinida')}
               </label>
               <select
                 value={settings.defaultNormGroupId}
                 onChange={(e) =>
                   applySetting(
                     { defaultNormGroupId: e.target.value },
-                    'Default normative cohort updated'
+                    tr('Default normative cohort updated', 'Cohorte normative par défaut mise à jour', 'Coorte normativa predefinida atualizada')
                   )
                 }
                 className="w-full bg-slate-950 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-400"
@@ -271,17 +284,21 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         <div className="lg:col-span-7 space-y-6">
           <div className="bg-slate-900 rounded-2xl p-6 sm:p-8 space-y-4">
             <span className="text-xs font-mono text-slate-400 uppercase font-bold block">
-              Platform Workspace &amp; Telemetry Controls
+              {tr('Platform Workspace & Telemetry Controls', 'Contrôles de l’espace de travail & télémétrie', 'Controlos do Espaço de Trabalho e Telemetria')}
             </span>
 
             <div className="space-y-3 text-xs">
               <label className="flex items-start justify-between gap-4 p-4 bg-slate-950/60 rounded-xl cursor-pointer hover:bg-slate-950 transition-colors">
                 <div>
                   <strong className="text-white block">
-                    Longitudinal Career &amp; Educational Success Forecasts
+                    {tr('Longitudinal Career & Educational Success Forecasts', 'Prévisions longitudinales de réussite académique & professionnelle', 'Previsões Longitudinais de Sucesso Académico e Profissional')}
                   </strong>
                   <span className="text-slate-400 text-[11px] leading-relaxed">
-                    Display Inherent Potential Quotient (IPQ), mastery horizon estimates, and 5-year ascent trajectories across dashboards and reports.
+                    {tr(
+                      'Display Inherent Potential Quotient (IPQ), mastery horizon estimates, and 5-year ascent trajectories across dashboards and reports.',
+                      'Afficher le Quotient de Potentiel Inhérent (IPQ), les délais de maîtrise et les trajectoires à 5 ans dans les tableaux et rapports.',
+                      'Apresentar o Quociente de Potencial Inerente (IPQ), horizontes de domínio e trajetórias de 5 anos nos painéis e relatórios.'
+                    )}
                   </span>
                 </div>
                 <input
@@ -291,68 +308,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                     applySetting(
                       { showPredictiveForecasts: e.target.checked },
                       e.target.checked
-                        ? 'Predictive trajectory panels enabled'
-                        : 'Predictive trajectory panels hidden'
-                    )
-                  }
-                  className="mt-1 h-4 w-4 rounded bg-slate-900 border-none text-teal-500 focus:ring-teal-400"
-                />
-              </label>
-
-              <label className="flex items-start justify-between gap-4 p-4 bg-slate-950/60 rounded-xl cursor-pointer hover:bg-slate-950 transition-colors">
-                <div>
-                  <strong className="text-white block">Compact High-Density Data Tables</strong>
-                  <span className="text-slate-400 text-[11px] leading-relaxed">
-                    Use tighter vertical row density in psychometric personality breakdowns and enterprise analytics tables.
-                  </span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={settings.compactTables}
-                  onChange={(e) =>
-                    applySetting(
-                      { compactTables: e.target.checked },
-                      e.target.checked ? 'Compact table density active' : 'Standard table density active'
-                    )
-                  }
-                  className="mt-1 h-4 w-4 rounded bg-slate-900 border-none text-teal-500 focus:ring-teal-400"
-                />
-              </label>
-
-              <label className="flex items-start justify-between gap-4 p-4 bg-slate-950/60 rounded-xl cursor-pointer hover:bg-slate-950 transition-colors">
-                <div>
-                  <strong className="text-white block">Career Milestones &amp; Labor Alerts</strong>
-                  <span className="text-slate-400 text-[11px] leading-relaxed">
-                    Receive alerts when emerging high-demand occupations matching your Holland RIASEC code are published.
-                  </span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={settings.emailAlerts}
-                  onChange={(e) =>
-                    applySetting(
-                      { emailAlerts: e.target.checked },
-                      e.target.checked ? 'Occupational alerts enabled' : 'Occupational alerts paused'
-                    )
-                  }
-                  className="mt-1 h-4 w-4 rounded bg-slate-900 border-none text-teal-500 focus:ring-teal-400"
-                />
-              </label>
-
-              <label className="flex items-start justify-between gap-4 p-4 bg-slate-950/60 rounded-xl cursor-pointer hover:bg-slate-950 transition-colors">
-                <div>
-                  <strong className="text-white block">Macro Economic Telemetry Sync</strong>
-                  <span className="text-slate-400 text-[11px] leading-relaxed">
-                    Allow anonymous vocational trends to inform regional TVET and university curriculum planning.
-                  </span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={settings.careerTelemetrics}
-                  onChange={(e) =>
-                    applySetting(
-                      { careerTelemetrics: e.target.checked },
-                      e.target.checked ? 'Macro telemetry sync enabled' : 'Macro telemetry sync disabled'
+                        ? tr('Predictive trajectory panels enabled', 'Panneaux de trajectoire activés', 'Painéis de trajetória ativados')
+                        : tr('Predictive trajectory panels hidden', 'Panneaux de trajectoire masqués', 'Painéis de trajetória ocultados')
                     )
                   }
                   className="mt-1 h-4 w-4 rounded bg-slate-900 border-none text-teal-500 focus:ring-teal-400"
@@ -362,10 +319,98 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <label className="flex items-start justify-between gap-4 p-4 bg-slate-950/60 rounded-xl cursor-pointer hover:bg-slate-950 transition-colors">
                 <div>
                   <strong className="text-white block">
-                    Differential Item Functioning (DIF) Anonymized Research
+                    {tr('Compact High-Density Data Tables', 'Tableaux de données haute densité', 'Tabelas de Dados de Alta Densidade')}
                   </strong>
                   <span className="text-slate-400 text-[11px] leading-relaxed">
-                    Allow cryptographically hashed response latencies to calibrate cross-cultural measurement invariance.
+                    {tr(
+                      'Use tighter vertical row density in psychometric personality breakdowns and enterprise analytics tables.',
+                      'Utiliser un espacement vertical réduit dans les tableaux de personnalité et d’analytique entreprise.',
+                      'Utilizar menor densidade vertical nas tabelas de personalidade e analítica institucional.'
+                    )}
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={settings.compactTables}
+                  onChange={(e) =>
+                    applySetting(
+                      { compactTables: e.target.checked },
+                      e.target.checked
+                        ? tr('Compact table density active', 'Densité compacte activée', 'Densidade compacta ativa')
+                        : tr('Standard table density active', 'Densité standard activée', 'Densidade padrão ativa')
+                    )
+                  }
+                  className="mt-1 h-4 w-4 rounded bg-slate-900 border-none text-teal-500 focus:ring-teal-400"
+                />
+              </label>
+
+              <label className="flex items-start justify-between gap-4 p-4 bg-slate-950/60 rounded-xl cursor-pointer hover:bg-slate-950 transition-colors">
+                <div>
+                  <strong className="text-white block">
+                    {tr('Career Milestones & Labor Alerts', 'Jalons de carrière & alertes marché', 'Marcos de Carreira e Alertas de Mercado')}
+                  </strong>
+                  <span className="text-slate-400 text-[11px] leading-relaxed">
+                    {tr(
+                      'Receive alerts when emerging high-demand occupations matching your Holland RIASEC code are published.',
+                      'Recevez des alertes lorsque de nouveaux métiers très demandés correspondant à votre code RIASEC sont publiés.',
+                      'Receba alertas quando forem publicadas novas ocupações de elevada procura compatíveis com o seu código RIASEC.'
+                    )}
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={settings.emailAlerts}
+                  onChange={(e) =>
+                    applySetting(
+                      { emailAlerts: e.target.checked },
+                      e.target.checked
+                        ? tr('Occupational alerts enabled', 'Alertes métiers activées', 'Alertas ocupacionais ativados')
+                        : tr('Occupational alerts paused', 'Alertes métiers en pause', 'Alertas ocupacionais pausados')
+                    )
+                  }
+                  className="mt-1 h-4 w-4 rounded bg-slate-900 border-none text-teal-500 focus:ring-teal-400"
+                />
+              </label>
+
+              <label className="flex items-start justify-between gap-4 p-4 bg-slate-950/60 rounded-xl cursor-pointer hover:bg-slate-950 transition-colors">
+                <div>
+                  <strong className="text-white block">
+                    {tr('Macro Economic Telemetry Sync', 'Synchronisation télémétrique macroéconomique', 'Sincronização de Telemetria Macroeconómica')}
+                  </strong>
+                  <span className="text-slate-400 text-[11px] leading-relaxed">
+                    {tr(
+                      'Allow anonymous vocational trends to inform regional TVET and university curriculum planning.',
+                      'Autoriser l’utilisation anonyme des tendances professionnelles pour orienter les programmes EFTP et universitaires.',
+                      'Permitir que tendências vocacionais anónimas orientem o planeamento curricular regional de EFTP e ensino superior.'
+                    )}
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={settings.careerTelemetrics}
+                  onChange={(e) =>
+                    applySetting(
+                      { careerTelemetrics: e.target.checked },
+                      e.target.checked
+                        ? tr('Macro telemetry sync enabled', 'Télémétrie macro activée', 'Telemetria macro ativada')
+                        : tr('Macro telemetry sync disabled', 'Télémétrie macro désactivée', 'Telemetria macro desativada')
+                    )
+                  }
+                  className="mt-1 h-4 w-4 rounded bg-slate-900 border-none text-teal-500 focus:ring-teal-400"
+                />
+              </label>
+
+              <label className="flex items-start justify-between gap-4 p-4 bg-slate-950/60 rounded-xl cursor-pointer hover:bg-slate-950 transition-colors">
+                <div>
+                  <strong className="text-white block">
+                    {tr('Differential Item Functioning (DIF) Anonymized Research', 'Recherche anonymisée sur le fonctionnement différentiel (DIF)', 'Investigação Anonimizada de Funcionamento Diferencial (DIF)')}
+                  </strong>
+                  <span className="text-slate-400 text-[11px] leading-relaxed">
+                    {tr(
+                      'Allow cryptographically hashed response latencies to calibrate cross-cultural measurement invariance.',
+                      'Autoriser l’usage de latences de réponse hachées pour calibrer l’invariance de mesure interculturelle.',
+                      'Permitir que latências de resposta com hash criptográfico calibrem a invariância de medição intercultural.'
+                    )}
                   </span>
                 </div>
                 <input
@@ -374,7 +419,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   onChange={(e) =>
                     applySetting(
                       { researchAnonymization: e.target.checked },
-                      e.target.checked ? 'DIF research contribution enabled' : 'DIF research opt-out saved'
+                      e.target.checked
+                        ? tr('DIF research contribution enabled', 'Contribution recherche DIF activée', 'Contribuição para investigação DIF ativada')
+                        : tr('DIF research opt-out saved', 'Retrait recherche DIF enregistré', 'Exclusão da investigação DIF guardada')
                     )
                   }
                   className="mt-1 h-4 w-4 rounded bg-slate-900 border-none text-teal-500 focus:ring-teal-400"
@@ -387,10 +434,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           <div className="bg-slate-900 rounded-2xl p-6 sm:p-8 space-y-4">
             <div>
               <span className="text-xs font-mono text-teal-400 uppercase font-bold block mb-1">
-                Data Sovereignty (POPIA / NDPA / GDPR)
+                {tr('Data Sovereignty (POPIA / NDPA / GDPR)', 'Souveraineté des données (POPIA / NDPA / RGPD)', 'Soberania de Dados (POPIA / NDPA / RGPD)')}
               </span>
               <p className="text-xs text-slate-300">
-                Download your complete profile, settings, and assessment dossier or trigger statutory right-to-erasure workflows.
+                {tr(
+                  'Download your complete profile, settings, and assessment dossier or trigger statutory right-to-erasure workflows.',
+                  'Téléchargez l’intégralité de votre profil, paramètres et dossier d’évaluation ou déclenchez le droit à l’effacement.',
+                  'Transfira o seu perfil completo, definições e dossiê de avaliação ou acione o direito legal ao apagamento.'
+                )}
               </p>
             </div>
 
@@ -400,8 +451,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 onClick={handleExportJson}
                 className="px-4 py-2.5 text-xs font-semibold text-slate-200 hover:text-white bg-slate-800 hover:bg-slate-750 rounded-xl transition-colors flex items-center gap-2"
               >
-                <span>Download JSON Dossier</span>
-                {exportSuccess && <span className="text-teal-400">✓ Downloaded</span>}
+                <span>{tr('Download JSON Dossier', 'Télécharger le dossier JSON', 'Transferir Dossiê JSON')}</span>
+                {exportSuccess && <span className="text-teal-400">{tr('✓ Downloaded', '✓ Téléchargé', '✓ Transferido')}</span>}
               </button>
 
               <button
@@ -409,12 +460,16 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 onClick={onOpenSecurityAudit}
                 className="px-4 py-2.5 text-xs font-semibold text-teal-300 hover:text-white bg-teal-950/50 hover:bg-teal-950/80 rounded-xl transition-colors"
               >
-                Cryptographic &amp; Security Audit
+                {tr('Cryptographic & Security Audit', 'Audit cryptographique & sécurité', 'Auditoria Criptográfica e de Segurança')}
               </button>
 
               {settings.erasureRequestedAt ? (
                 <span className="text-xs text-rose-400 font-mono">
-                  Right-to-erasure active (Logged {new Date(settings.erasureRequestedAt).toLocaleDateString()})
+                  {tr(
+                    `Right-to-erasure active (Logged ${new Date(settings.erasureRequestedAt).toLocaleDateString()})`,
+                    `Droit à l’effacement actif (Enregistré le ${new Date(settings.erasureRequestedAt).toLocaleDateString()})`,
+                    `Direito ao apagamento ativo (Registado em ${new Date(settings.erasureRequestedAt).toLocaleDateString()})`
+                  )}
                 </span>
               ) : confirmingErasure ? (
                 <div className="flex items-center gap-2">
@@ -426,14 +481,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                     }}
                     className="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-500 rounded-xl transition-colors"
                   >
-                    Confirm Statutory Purge
+                    {tr('Confirm Statutory Purge', 'Confirmer la suppression légale', 'Confirmar Eliminação Legal')}
                   </button>
                   <button
                     type="button"
                     onClick={() => setConfirmingErasure(false)}
                     className="px-3 py-2 text-xs text-slate-400 hover:text-white"
                   >
-                    Cancel
+                    {tr('Cancel', 'Annuler', 'Cancelar')}
                   </button>
                 </div>
               ) : (
@@ -442,7 +497,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   onClick={() => setConfirmingErasure(true)}
                   className="px-4 py-2.5 text-xs font-semibold text-rose-400 hover:text-rose-300 bg-rose-950/30 hover:bg-rose-950/50 rounded-xl transition-colors"
                 >
-                  Request Right-to-Erasure
+                  {tr('Request Right-to-Erasure', 'Demander l’effacement des données', 'Solicitar Direito ao Apagamento')}
                 </button>
               )}
             </div>
@@ -454,7 +509,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               onClick={onBack}
               className="px-6 py-2.5 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors"
             >
-              Done &amp; Return
+              {tr('Done & Return', 'Terminer & retourner', 'Concluir e Voltar')}
             </button>
           </div>
         </div>

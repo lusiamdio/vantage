@@ -5,6 +5,7 @@
  */
 
 import React, { useState, useMemo } from 'react';
+import { useI18n } from '../../services/i18nContext';
 import { CommercialIntakeRecord, AdminUserRecord } from '../../types';
 import { Inbox, CheckCircle2, Clock, Trash2, Building2, ShieldAlert } from 'lucide-react';
 
@@ -20,13 +21,6 @@ interface AdminIntakePanelProps {
   onEraseUser: (userId: string) => Promise<void>;
 }
 
-const TYPE_LABELS: Record<CommercialIntakeRecord['type'], string> = {
-  b2b_rfp: 'B2B Enterprise RFP',
-  b2g_consultation: 'B2G Ministry Consultation',
-  b2b_invoice: 'B2B Invoice Settlement',
-  erasure_request: 'POPIA / GDPR Erasure',
-};
-
 const STATUS_BADGE: Record<CommercialIntakeRecord['status'], string> = {
   new: 'bg-amber-400/15 text-amber-300',
   in_review: 'bg-cyan-400/15 text-cyan-300',
@@ -39,9 +33,43 @@ export const AdminIntakePanel: React.FC<AdminIntakePanelProps> = ({
   onUpdateIntakeStatus,
   onEraseUser,
 }) => {
+  const { tr, language } = useI18n();
   const [filterType, setFilterType] = useState<'all' | CommercialIntakeRecord['type']>('all');
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [notesMap, setNotesMap] = useState<Record<string, string>>({});
+
+  const typeLabels: Record<CommercialIntakeRecord['type'], string> = {
+    b2b_rfp: tr('B2B Enterprise RFP', 'Appel d’offres B2B', 'RFP corporativo B2B'),
+    b2g_consultation: tr('B2G Ministry Consultation', 'Consultation ministérielle B2G', 'Consulta ministerial B2G'),
+    b2b_invoice: tr('B2B Invoice Settlement', 'Règlement facture B2B', 'Fatura institucional B2B'),
+    erasure_request: tr('POPIA / GDPR Erasure', 'Effacement POPIA / RGPD', 'Exclusão POPIA / GDPR'),
+  };
+
+  const statusLabel = (s: CommercialIntakeRecord['status']) => {
+    switch (s) {
+      case 'new':
+        return tr('new', 'nouveau', 'novo');
+      case 'in_review':
+        return tr('in review', 'en cours', 'em análise');
+      case 'resolved':
+        return tr('resolved', 'résolu', 'resolvido');
+      default:
+        return s;
+    }
+  };
+
+  const paymentStatusLabel = (ps: NonNullable<CommercialIntakeRecord['paymentStatus']>) => {
+    switch (ps) {
+      case 'settled':
+        return tr('settled', 'réglé', 'liquidado');
+      case 'verified':
+        return tr('verified', 'vérifié', 'verificado');
+      case 'pending':
+        return tr('pending settlement', 'en attente', 'aguardando liquidação');
+      default:
+        return String(ps).replace('_', ' ');
+    }
+  };
 
   const filtered = useMemo(() => {
     if (filterType === 'all') return intakeRequests;
@@ -72,11 +100,21 @@ export const AdminIntakePanel: React.FC<AdminIntakePanelProps> = ({
     setProcessingId(req.id);
     try {
       await onEraseUser(targetId);
-      await onUpdateIntakeStatus(req.id, 'resolved', 'Cascade erasure completed by Superadmin.');
+      await onUpdateIntakeStatus(
+        req.id,
+        'resolved',
+        tr(
+          'Cascade erasure completed by Superadmin.',
+          'Effacement en cascade exécuté par le Superadmin.',
+          'Exclusão em cascata concluída pelo Superadmin.'
+        )
+      );
     } finally {
       setProcessingId(null);
     }
   };
+
+  const dateLocale = language === 'fr' ? 'fr-FR' : language === 'pt' ? 'pt-PT' : 'en-US';
 
   return (
     <div className="space-y-6">
@@ -84,10 +122,20 @@ export const AdminIntakePanel: React.FC<AdminIntakePanelProps> = ({
         <div>
           <h2 className="text-lg font-bold text-white flex items-center gap-2">
             <Inbox className="w-5 h-5 text-teal-400" />
-            <span>Commercial Intake, Invoices &amp; Statutory Erasure Queue</span>
+            <span>
+              {tr(
+                'Commercial Intake, Invoices & Statutory Erasure Queue',
+                'File des demandes commerciales, factures et effacements légaux',
+                'Fila de solicitações comerciais, faturas e exclusões legais'
+              )}
+            </span>
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Review B2B institutional invoices, B2G ministry consultation requests, enterprise RFPs, and POPIA/GDPR erasure mandates.
+            {tr(
+              'Review B2B institutional invoices, B2G ministry consultation requests, enterprise RFPs, and POPIA/GDPR erasure mandates.',
+              'Examinez les factures institutionnelles B2B, demandes ministérielles B2G, appels d’offres et mandats d’effacement POPIA/RGPD.',
+              'Analise faturas institucionais B2B, consultas ministeriais B2G, RFPs corporativas e solicitações de exclusão POPIA/GDPR.'
+            )}
           </p>
         </div>
 
@@ -104,7 +152,7 @@ export const AdminIntakePanel: React.FC<AdminIntakePanelProps> = ({
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
-                {t === 'all' ? `All (${intakeRequests.length})` : TYPE_LABELS[t]}
+                {t === 'all' ? `${tr('All', 'Tout', 'Tudo')} (${intakeRequests.length})` : typeLabels[t]}
               </button>
             )
           )}
@@ -113,9 +161,15 @@ export const AdminIntakePanel: React.FC<AdminIntakePanelProps> = ({
 
       {filtered.length === 0 ? (
         <div className="bg-slate-900 rounded-2xl p-10 text-center space-y-2">
-          <p className="text-sm font-semibold text-white">No Intake Submissions in Queue</p>
+          <p className="text-sm font-semibold text-white">
+            {tr('No Intake Submissions in Queue', 'Aucune demande en file d’attente', 'Nenhuma solicitação na fila')}
+          </p>
           <p className="text-xs text-slate-400 max-w-md mx-auto">
-            Commercial checkout invoices, enterprise licensing inquiries, ministry consultations, and candidate POPIA erasure requests will appear here in real time.
+            {tr(
+              'Commercial checkout invoices, enterprise licensing inquiries, ministry consultations, and candidate POPIA erasure requests will appear here in real time.',
+              'Les factures institutionnelles, demandes de licence entreprise, consultations ministérielles et requêtes d’effacement POPIA apparaîtront ici en temps réel.',
+              'Faturas comerciais, solicitações corporativas, consultas ministeriais e pedidos de exclusão POPIA aparecerão aqui em tempo real.'
+            )}
           </p>
         </div>
       ) : (
@@ -135,12 +189,12 @@ export const AdminIntakePanel: React.FC<AdminIntakePanelProps> = ({
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-md bg-slate-950 text-cyan-400 font-semibold">
-                        {TYPE_LABELS[req.type]}
+                        {typeLabels[req.type]}
                       </span>
                       <span
                         className={`text-[11px] font-mono px-2.5 py-0.5 rounded-md uppercase font-semibold ${STATUS_BADGE[req.status]}`}
                       >
-                        {req.status.replace('_', ' ')}
+                        {statusLabel(req.status)}
                       </span>
                       {req.paymentStatus && (
                         <span
@@ -150,12 +204,12 @@ export const AdminIntakePanel: React.FC<AdminIntakePanelProps> = ({
                               : 'bg-slate-950 text-slate-300'
                           }`}
                         >
-                          Payment: {req.paymentStatus}
+                          {tr('Payment:', 'Paiement :', 'Pagamento:')} {paymentStatusLabel(req.paymentStatus)}
                         </span>
                       )}
                       {req.referenceId && (
                         <span className="text-[11px] font-mono text-teal-400">
-                          Ref: {req.referenceId}
+                          {tr('Ref:', 'Réf. :', 'Ref.:')} {req.referenceId}
                         </span>
                       )}
                     </div>
@@ -166,33 +220,35 @@ export const AdminIntakePanel: React.FC<AdminIntakePanelProps> = ({
                       ) : (
                         <Building2 className="w-4 h-4 text-teal-400 shrink-0" />
                       )}
-                      <span>{req.organizationName || req.title || req.contactName || 'Unnamed Entity'}</span>
+                      <span>{req.organizationName || req.title || req.contactName || tr('Unnamed Entity', 'Entité sans nom', 'Entidade sem nome')}</span>
                     </h3>
 
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
-                      {req.contactName && <span>Contact: {req.contactName}</span>}
+                      {req.contactName && <span>{tr('Contact:', 'Contact :', 'Contato:')} {req.contactName}</span>}
                       {req.contactEmail && <span className="font-mono">{req.contactEmail}</span>}
-                      {req.country && <span>Country: {req.country}</span>}
+                      {req.country && <span>{tr('Country:', 'Pays :', 'País:')} {req.country}</span>}
                       {req.volumeOrTier && (
                         <span className="font-mono text-slate-300">
-                          Tier/Volume: {req.volumeOrTier}
+                          {tr('Tier/Volume:', 'Niveau/Volume :', 'Nível/Volume:')} {req.volumeOrTier}
                         </span>
                       )}
                       {typeof req.amount === 'number' && (
                         <span className="font-mono text-teal-300 font-semibold">
-                          Total: {req.currency || 'USD'} {req.amount.toLocaleString()}
+                          {tr('Total:', 'Total :', 'Total:')} {req.currency || 'USD'} {req.amount.toLocaleString()}
                         </span>
                       )}
                       {req.paymentMethod && (
                         <span className="font-mono uppercase text-slate-400">
-                          Method: {req.paymentMethod}
+                          {tr('Method:', 'Méthode :', 'Método:')} {req.paymentMethod}
                         </span>
                       )}
                     </div>
                   </div>
 
                   <div className="text-[11px] font-mono text-slate-500 shrink-0">
-                    <div>Submitted: {new Date(req.createdAt).toLocaleString()}</div>
+                    <div>
+                      {tr('Submitted:', 'Soumis le :', 'Enviado em:')} {new Date(req.createdAt).toLocaleString(dateLocale)}
+                    </div>
                   </div>
                 </div>
 
@@ -207,7 +263,11 @@ export const AdminIntakePanel: React.FC<AdminIntakePanelProps> = ({
                     type="text"
                     value={notesMap[req.id] ?? ''}
                     onChange={(e) => setNotesMap({ ...notesMap, [req.id]: e.target.value })}
-                    placeholder="Add administrative review or settlement note..."
+                    placeholder={tr(
+                      'Add administrative review or settlement note...',
+                      'Ajouter une note d’examen ou de règlement...',
+                      'Adicionar nota administrativa ou de liquidação...'
+                    )}
                     className="flex-1 bg-slate-950 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-400"
                   />
 
@@ -220,7 +280,7 @@ export const AdminIntakePanel: React.FC<AdminIntakePanelProps> = ({
                         className="px-3.5 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition-colors disabled:opacity-50"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                        <span>Execute Cascade Erasure</span>
+                        <span>{tr('Execute Cascade Erasure', 'Exécuter l’effacement', 'Executar exclusão em cascata')}</span>
                       </button>
                     )}
 
@@ -234,7 +294,7 @@ export const AdminIntakePanel: React.FC<AdminIntakePanelProps> = ({
                           className="px-3.5 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition-colors disabled:opacity-50"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Mark Settled</span>
+                          <span>{tr('Mark Settled', 'Marquer réglée', 'Marcar como liquidada')}</span>
                         </button>
                       )}
 
@@ -246,7 +306,7 @@ export const AdminIntakePanel: React.FC<AdminIntakePanelProps> = ({
                         className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 font-semibold text-xs flex items-center gap-1.5 transition-colors disabled:opacity-50"
                       >
                         <Clock className="w-3.5 h-3.5" />
-                        <span>In Review</span>
+                        <span>{tr('In Review', 'En cours', 'Em análise')}</span>
                       </button>
                     )}
 
@@ -258,7 +318,7 @@ export const AdminIntakePanel: React.FC<AdminIntakePanelProps> = ({
                         className="px-3 py-2 rounded-xl bg-teal-400 hover:bg-teal-300 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition-colors disabled:opacity-50"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Resolve</span>
+                        <span>{tr('Resolve', 'Résoudre', 'Resolver')}</span>
                       </button>
                     )}
                   </div>

@@ -6,7 +6,8 @@
  */
 
 import React from 'react';
-import { BlogArticle } from '../../data/blogArticles';
+import { BlogArticle, getLocalizedBlogArticles } from '../../data/blogArticles';
+import { useI18n } from '../../services/i18nContext';
 
 interface ArticleReaderPageProps {
   article: BlogArticle | null;
@@ -19,20 +20,31 @@ export const ArticleReaderPage: React.FC<ArticleReaderPageProps> = ({
   onBack,
   onNavigate,
 }) => {
-  if (!article) {
+  const { language, tr } = useI18n();
+  const localizedArticle = article
+    ? getLocalizedBlogArticles(language).find((a) => a.id === article.id) || article
+    : null;
+
+  if (!localizedArticle) {
     return (
       <div className="w-full px-6 sm:px-10 lg:px-16 py-16 flex items-center justify-center">
         <div className="w-full max-w-lg bg-slate-900 rounded-2xl p-8 text-center space-y-4 shadow-2xl">
-          <h1 className="text-xl font-bold text-white">No Publication Selected</h1>
+          <h1 className="text-xl font-bold text-white">
+            {tr('No Publication Selected', 'Aucune publication sélectionnée', 'Nenhuma publicação selecionada')}
+          </h1>
           <p className="text-xs text-slate-400">
-            Choose one of the scientific essays on the platform overview to read the complete paper.
+            {tr(
+              'Choose one of the scientific essays on the platform overview to read the complete paper.',
+              'Choisissez l’un des essais scientifiques depuis l’accueil de la plateforme pour lire l’article complet.',
+              'Escolha um dos ensaios científicos na visão geral da plataforma para ler o artigo completo.'
+            )}
           </p>
           <button
             type="button"
             onClick={onBack}
             className="px-5 py-2.5 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors"
           >
-            ← Back to Overview
+            {tr('← Back to Overview', '← Retour à l’accueil', '← Voltar à Visão Geral')}
           </button>
         </div>
       </div>
@@ -51,27 +63,27 @@ export const ArticleReaderPage: React.FC<ArticleReaderPageProps> = ({
                 onClick={onBack}
                 className="text-teal-400 hover:text-teal-300 font-semibold transition-colors normal-case tracking-normal font-sans"
               >
-                ← Back
+                {tr('← Back', '← Retour', '← Voltar')}
               </button>
               <span aria-hidden="true">/</span>
-              <span>{article.category}</span>
+              <span>{localizedArticle.category}</span>
               <span aria-hidden="true">·</span>
-              <span>{article.readTime}</span>
+              <span>{localizedArticle.readTime}</span>
               <span aria-hidden="true">·</span>
-              <span>{article.publishedDate}</span>
+              <span>{localizedArticle.publishedDate}</span>
             </div>
             <h1 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight leading-snug">
-              {article.title}
+              {localizedArticle.title}
             </h1>
-            <p className="text-sm text-slate-300 leading-relaxed">{article.subtitle}</p>
+            <p className="text-sm text-slate-300 leading-relaxed">{localizedArticle.subtitle}</p>
           </div>
         </div>
 
         {/* Cover Image Banner */}
         <div className="w-full h-64 sm:h-96 rounded-2xl overflow-hidden bg-slate-900">
           <img
-            src={article.coverImage}
-            alt={article.title}
+            src={localizedArticle.coverImage}
+            alt={localizedArticle.title}
             className="w-full h-full object-cover"
           />
         </div>
@@ -79,21 +91,21 @@ export const ArticleReaderPage: React.FC<ArticleReaderPageProps> = ({
         {/* Author Credit Card */}
         <div className="flex items-center gap-4 p-5 bg-slate-900 rounded-2xl">
           <div className="w-11 h-11 rounded-full bg-slate-800 text-teal-400 font-mono text-sm font-bold flex items-center justify-center shrink-0">
-            {article.author.avatarInitials}
+            {localizedArticle.author.avatarInitials}
           </div>
           <div>
-            <strong className="text-sm font-semibold text-white block">{article.author.name}</strong>
-            <span className="text-xs text-slate-400 block">{article.author.role}</span>
+            <strong className="text-sm font-semibold text-white block">{localizedArticle.author.name}</strong>
+            <span className="text-xs text-slate-400 block">{localizedArticle.author.role}</span>
           </div>
         </div>
 
         {/* Key Takeaways Box */}
         <div className="p-6 sm:p-8 bg-slate-900 rounded-2xl space-y-3">
           <span className="text-xs font-mono text-teal-400 uppercase font-bold tracking-wider block">
-            Executive Synthesis &amp; Key Takeaways
+            {tr('Executive Synthesis & Key Takeaways', 'Synthèse exécutive & points clés', 'Síntese Executiva e Pontos-Chave')}
           </span>
           <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-300">
-            {article.keyTakeaways.map((item, idx) => (
+            {localizedArticle.keyTakeaways.map((item, idx) => (
               <li key={idx} className="flex items-start gap-2">
                 <span className="text-teal-400 font-bold shrink-0">✓</span>
                 <span className="leading-relaxed">{item}</span>
@@ -104,7 +116,7 @@ export const ArticleReaderPage: React.FC<ArticleReaderPageProps> = ({
 
         {/* Main Content Sections */}
         <div className="bg-slate-900 rounded-2xl p-6 sm:p-10 space-y-8 text-xs sm:text-sm text-slate-300 leading-relaxed">
-          {article.contentSections.map((sec, idx) => (
+          {localizedArticle.contentSections.map((sec, idx) => (
             <div key={idx} className="space-y-3">
               <h2 className="text-base sm:text-lg font-bold text-white pt-1">{sec.heading}</h2>
               {sec.body.map((para, pIdx) => (
@@ -128,18 +140,19 @@ export const ArticleReaderPage: React.FC<ArticleReaderPageProps> = ({
             onClick={onBack}
             className="text-xs text-slate-400 hover:text-white transition-colors order-2 sm:order-1"
           >
-            ← Return to Scientific Publications
+            {tr('← Return to Scientific Publications', '← Retour aux publications scientifiques', '← Voltar às Publicações Científicas')}
           </button>
 
           <button
             type="button"
-            onClick={() => onNavigate(article.relatedAction.targetView)}
+            onClick={() => onNavigate(localizedArticle.relatedAction.targetView)}
             className="px-6 py-3 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors shadow-sm order-1 sm:order-2"
           >
-            {article.relatedAction.label} →
+            {localizedArticle.relatedAction.label} →
           </button>
         </div>
       </div>
     </article>
   );
 };
+

@@ -6,7 +6,9 @@
  */
 
 import React from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import { SupportedLanguage, SUPPORTED_LANGUAGES, TRANSLATIONS } from '../../services/i18n';
+import { useI18n } from '../../services/i18nContext';
 
 interface FooterProps {
   setActiveView: (view: string) => void;
@@ -20,6 +22,8 @@ export const Footer: React.FC<FooterProps> = ({
   currentLanguage = 'en',
   onSelectLanguage,
 }) => {
+  const { tr } = useI18n();
+  const prefersReduced = useReducedMotion();
   const t = TRANSLATIONS[currentLanguage] || TRANSLATIONS.en;
   return (
     <footer className="bg-[#0B1026] py-16 text-slate-400 text-xs">
@@ -28,31 +32,41 @@ export const Footer: React.FC<FooterProps> = ({
           {/* Brand Info & Social Media Links */}
           <div className="space-y-4">
             <div>
-              <button
+              <motion.button
                 onClick={() => {
                   setActiveView('landing');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className="text-white font-semibold text-sm block mb-2 text-left hover:text-teal-400 transition-colors"
+                whileHover={
+                  prefersReduced
+                    ? {}
+                    : { y: -3, scale: 1.06, transition: { type: 'spring', stiffness: 460, damping: 12 } }
+                }
+                whileTap={prefersReduced ? {} : { scale: 0.94 }}
+                className="text-white font-extrabold tracking-wider text-sm inline-block mb-2 text-left hover:text-teal-400 transition-colors"
               >
-                Vantage Platform
-              </button>
+                VANTAGE
+              </motion.button>
               <p className="text-slate-400 leading-relaxed mb-3">
-                Enterprise-grade psychometric assessment, career intelligence, and workforce analytics infrastructure with an Africa-first strategy.
+                {tr(
+                  'Enterprise-grade psychometric assessment, career intelligence, and workforce analytics infrastructure with an Africa-first strategy.',
+                  'Infrastructure d’évaluation psychométrique, d’intelligence professionnelle et d’analyse des compétences à l’échelle des institutions.',
+                  'Infraestrutura institucional de avaliação psicométrica, inteligência de carreira e análise da força de trabalho.'
+                )}
               </p>
               <div className="flex items-center gap-2 text-slate-500 text-[11px]">
-                <span>Psychometric Science</span>
+                <span>{tr('Psychometric Science', 'Science psychométrique', 'Ciência psicométrica')}</span>
                 <span aria-hidden="true">·</span>
-                <span>Career Intelligence</span>
+                <span>{tr('Career Intelligence', 'Intelligence carrière', 'Inteligência de carreira')}</span>
                 <span aria-hidden="true">·</span>
-                <span>Sovereign Infrastructure</span>
+                <span>{tr('Sovereign Infrastructure', 'Infrastructure souveraine', 'Infraestrutura soberana')}</span>
               </div>
             </div>
 
             {/* Social Media Icons */}
             <div className="pt-2">
               <span className="text-[11px] font-mono text-slate-500 uppercase tracking-wider block mb-2.5">
-                Connect & Research
+                {tr('Connect & Research', 'Réseaux & Recherche', 'Redes e Investigação')}
               </span>
               <div className="flex items-center gap-3">
                 {/* LinkedIn */}
@@ -133,7 +147,9 @@ export const Footer: React.FC<FooterProps> = ({
 
           {/* Group 1: Core Modules */}
           <div>
-            <span className="text-white font-semibold text-sm block mb-3">Core Modules</span>
+            <span className="text-white font-semibold text-sm block mb-3">
+              {tr('Core Modules', 'Modules principaux', 'Módulos principais')}
+            </span>
             <ul className="space-y-2">
               <li>
                 <button
@@ -143,7 +159,7 @@ export const Footer: React.FC<FooterProps> = ({
                   }}
                   className="hover:text-teal-400 transition-colors text-left"
                 >
-                  Psychometric Battery Catalogue
+                  {tr('Psychometric Battery Catalogue', 'Catalogue des évaluations psychométriques', 'Catálogo da bateria psicométrica')}
                 </button>
               </li>
               <li>
@@ -154,7 +170,7 @@ export const Footer: React.FC<FooterProps> = ({
                   }}
                   className="hover:text-teal-400 transition-colors text-left"
                 >
-                  Occupational Matching Engine
+                  {tr('Occupational Matching Engine', 'Moteur de correspondance professionnelle', 'Motor de correspondência profissional')}
                 </button>
               </li>
               <li>
@@ -165,7 +181,7 @@ export const Footer: React.FC<FooterProps> = ({
                   }}
                   className="hover:text-teal-400 transition-colors text-left"
                 >
-                  Institutional Talent Analytics
+                  {tr('Institutional Talent Analytics', 'Analytique institutionnelle des talents', 'Analítica institucional de talentos')}
                 </button>
               </li>
               <li>
@@ -176,7 +192,7 @@ export const Footer: React.FC<FooterProps> = ({
                   }}
                   className="hover:text-teal-400 transition-colors text-left"
                 >
-                  National Labor Market Intelligence
+                  {tr('National Labor Market Intelligence', 'Intelligence nationale du marché du travail', 'Inteligência nacional do mercado de trabalho')}
                 </button>
               </li>
             </ul>
@@ -184,7 +200,9 @@ export const Footer: React.FC<FooterProps> = ({
 
           {/* Group 2: Governance & Standards */}
           <div>
-            <span className="text-white font-semibold text-sm block mb-3">Governance & Standards</span>
+            <span className="text-white font-semibold text-sm block mb-3">
+              {tr('Governance & Standards', 'Gouvernance & Normes', 'Governança e Normas')}
+            </span>
             <ul className="space-y-2">
               <li>
                 <button
@@ -194,7 +212,7 @@ export const Footer: React.FC<FooterProps> = ({
                   }}
                   className="hover:text-teal-400 transition-colors text-left"
                 >
-                  Ethical AI & Psychometric Governance
+                  {tr('Psychometric Governance & Ethics', 'Gouvernance & Éthique psychométrique', 'Governança e Ética Psicométrica')}
                 </button>
               </li>
               <li>
@@ -205,7 +223,7 @@ export const Footer: React.FC<FooterProps> = ({
                   }}
                   className="hover:text-teal-400 transition-colors text-left"
                 >
-                  Differential Item Functioning (DIF) Standards
+                  {tr('Differential Item Functioning (DIF) Standards', 'Normes de fonctionnement différentiel (DIF)', 'Normas de Funcionamento Diferencial (DIF)')}
                 </button>
               </li>
               <li>
@@ -216,7 +234,7 @@ export const Footer: React.FC<FooterProps> = ({
                   }}
                   className="hover:text-teal-400 transition-colors text-left"
                 >
-                  POPIA, NDPA & GDPR Privacy Framework
+                  {tr('POPIA, NDPA & GDPR Privacy Framework', 'Cadre de confidentialité POPIA, NDPA & RGPD', 'Quadro de Privacidade POPIA, NDPA e RGPD')}
                 </button>
               </li>
               <li>
@@ -227,7 +245,7 @@ export const Footer: React.FC<FooterProps> = ({
                   }}
                   className="hover:text-teal-400 transition-colors text-left"
                 >
-                  Youth & Minor Safeguarding Policy
+                  {tr('Youth & Minor Safeguarding Policy', 'Protection des jeunes et des mineurs', 'Política de Proteção de Jovens e Menores')}
                 </button>
               </li>
             </ul>
@@ -235,7 +253,9 @@ export const Footer: React.FC<FooterProps> = ({
 
           {/* Group 3: Commercial Models */}
           <div>
-            <span className="text-white font-semibold text-sm block mb-3">Commercial Models</span>
+            <span className="text-white font-semibold text-sm block mb-3">
+              {tr('Commercial Models', 'Modèles commerciaux', 'Modelos Comerciais')}
+            </span>
             <ul className="space-y-2">
               <li>
                 <button
@@ -245,7 +265,7 @@ export const Footer: React.FC<FooterProps> = ({
                   }}
                   className="hover:text-teal-400 transition-colors text-left"
                 >
-                  B2C Individual Career Pass
+                  {tr('B2C Individual Career Pass', 'Pass Carrière Individuel B2C', 'Passe Individual de Carreira B2C')}
                 </button>
               </li>
               <li>
@@ -256,7 +276,7 @@ export const Footer: React.FC<FooterProps> = ({
                   }}
                   className="hover:text-teal-400 transition-colors text-left"
                 >
-                  B2B University & Corporate Licensing
+                  {tr('B2B University & Corporate Licensing', 'Licences Universitaires & Entreprises B2B', 'Licenciamento Universitário e Empresarial B2B')}
                 </button>
               </li>
               <li>
@@ -267,7 +287,7 @@ export const Footer: React.FC<FooterProps> = ({
                   }}
                   className="hover:text-teal-400 transition-colors text-left"
                 >
-                  B2G National Deployment Agreements
+                  {tr('B2G National Deployment Agreements', 'Accords de déploiement national B2G', 'Acordos de Implementação Nacional B2G')}
                 </button>
               </li>
             </ul>
@@ -282,9 +302,11 @@ export const Footer: React.FC<FooterProps> = ({
 
           {/* Quick Footer Language Switcher */}
           {onSelectLanguage && (
-            <div className="flex items-center gap-2 text-[11px] font-mono">
-              <span className="text-slate-600">Language:</span>
-              {SUPPORTED_LANGUAGES.map((l) => (
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+              <span className="text-slate-600">{tr('Language:', 'Langue :', 'Idioma:')}</span>
+              {SUPPORTED_LANGUAGES.filter(
+                (l) => l.code !== 'en' && l.code !== 'sw' && l.code !== 'ar'
+              ).map((l) => (
                 <button
                   key={l.code}
                   onClick={() => onSelectLanguage(l.code)}
@@ -294,18 +316,18 @@ export const Footer: React.FC<FooterProps> = ({
                       : 'text-slate-500 hover:text-slate-300'
                   }`}
                 >
-                  {l.flag} {l.name}
+                  {l.flag} {l.nativeName}
                 </button>
               ))}
             </div>
           )}
 
           <div className="flex items-center gap-4">
-            <span>ISCO-08 Standardized</span>
+            <span>{tr('ISCO-08 Standardized', 'Normalisé ISCO-08', 'Padronizado ISCO-08')}</span>
             <span aria-hidden="true">·</span>
-            <span>2PL-IRT Calibrated</span>
+            <span>{tr('2PL-IRT Calibrated', 'Étalonné 2PL-IRT', 'Calibrado 2PL-IRT')}</span>
             <span aria-hidden="true">·</span>
-            <span>Enterprise Data Sovereignty</span>
+            <span>{tr('Enterprise Data Sovereignty', 'Souveraineté des données', 'Soberania de dados')}</span>
           </div>
         </div>
       </div>

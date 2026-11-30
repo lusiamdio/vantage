@@ -6,10 +6,10 @@
  */
 
 import React from 'react';
-import { ASSESSMENT_METADATA_LIST } from '../../data/assessments';
+import { getLocalizedAssessmentMetadata } from '../../data/assessments';
 import { AssessmentCategory } from '../../types';
-
 import { getTranslator, SupportedLanguage } from '../../services/i18n';
+import { useI18n } from '../../services/i18nContext';
 
 interface AssessmentCatalogueProps {
   onStartFullAssessment: () => void;
@@ -20,9 +20,12 @@ interface AssessmentCatalogueProps {
 export const AssessmentCatalogue: React.FC<AssessmentCatalogueProps> = ({
   onStartFullAssessment,
   onStartSpecificBattery,
-  language = 'en',
+  language: languageProp,
 }) => {
+  const { language: ctxLanguage, tr } = useI18n();
+  const language = languageProp || ctxLanguage;
   const t = getTranslator(language);
+  const batteries = getLocalizedAssessmentMetadata(language);
 
   return (
     <div className="w-full px-6 sm:px-10 lg:px-16 py-10">
@@ -32,10 +35,18 @@ export const AssessmentCatalogue: React.FC<AssessmentCatalogueProps> = ({
             {t.assessments}
           </span>
           <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
-            Scientifically Validated Assessment Suite
+            {tr(
+              'Scientifically Validated Assessment Suite',
+              'Batterie d’Évaluation Scientifiquement Validée',
+              'Bateria de Avaliação Cientificamente Validada'
+            )}
           </h1>
           <p className="text-sm text-slate-400 mt-2 max-w-2xl leading-relaxed">
-            Standardized 6-module psychometric suite (Big Five, Holland RIASEC, GCAT Cognitive, Values, Workplace Skills, and Emotional &amp; Social Intelligence) calibrated via 2PL-IRT and CTT.
+            {tr(
+              'Standardized 6-module psychometric suite (Big Five, Holland RIASEC, GCAT Cognitive, Values, Workplace Skills, and Emotional & Social Intelligence) calibrated via 2PL-IRT and CTT.',
+              'Suite psychométrique standardisée en 6 modules (Big Five, Holland RIASEC, Aptitude cognitive GCAT, Valeurs, Compétences et Intelligence émotionnelle) calibrée via TRI-2PL et TCT.',
+              'Suite psicométrica padronizada de 6 módulos (Big Five, Holland RIASEC, Aptidão Cognitiva GCAT, Valores, Competências Profissionais e Inteligência Emocional) calibrada via TRI-2PL e TCT.'
+            )}
           </p>
         </div>
 
@@ -48,7 +59,7 @@ export const AssessmentCatalogue: React.FC<AssessmentCatalogueProps> = ({
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 w-full">
-        {ASSESSMENT_METADATA_LIST.map((meta) => {
+        {batteries.map((meta) => {
           return (
             <div
               key={meta.id}
@@ -56,7 +67,7 @@ export const AssessmentCatalogue: React.FC<AssessmentCatalogueProps> = ({
             >
               <div>
                 <div className="flex items-center justify-between text-xs text-slate-500 mb-3">
-                  <span>Version {meta.version}</span>
+                  <span>{tr('Version', 'Version', 'Versão')} {meta.version}</span>
                   <span aria-hidden="true">·</span>
                   <span className="font-mono tabular-nums">{meta.targetMinutes} min</span>
                   <span aria-hidden="true">·</span>
@@ -73,15 +84,23 @@ export const AssessmentCatalogue: React.FC<AssessmentCatalogueProps> = ({
 
                 <div className="p-4 bg-slate-950/60 rounded-xl mb-6 space-y-2 text-xs">
                   <div>
-                    <span className="text-slate-500 block">Scientific Model:</span>
+                    <span className="text-slate-500 block">
+                      {tr('Scientific Model:', 'Modèle scientifique :', 'Modelo Científico:')}
+                    </span>
                     <span className="text-slate-300 font-medium">{meta.scientificModel}</span>
                   </div>
                   <div>
-                    <span className="text-slate-500 block">Reliability Index:</span>
-                    <span className="text-teal-400 font-mono">Cronbach’s α = {meta.reliabilityAlpha.toFixed(2)}</span>
+                    <span className="text-slate-500 block">
+                      {tr('Reliability Index:', 'Indice de fiabilité :', 'Índice de Fiabilidade:')}
+                    </span>
+                    <span className="text-teal-400 font-mono">
+                      {tr("Cronbach's α", 'α de Cronbach', 'α de Cronbach')} = {meta.reliabilityAlpha.toFixed(2)}
+                    </span>
                   </div>
                   <div>
-                    <span className="text-slate-500 block">Norm Reference:</span>
+                    <span className="text-slate-500 block">
+                      {tr('Norm Reference:', 'Référentiel normatif :', 'Referência Normativa:')}
+                    </span>
                     <span className="text-slate-400">{meta.normReference}</span>
                   </div>
                 </div>
@@ -91,7 +110,7 @@ export const AssessmentCatalogue: React.FC<AssessmentCatalogueProps> = ({
                 onClick={() => onStartSpecificBattery(meta.category)}
                 className="w-full py-2.5 px-4 text-xs font-semibold text-slate-200 hover:text-white bg-slate-800 hover:bg-slate-750 rounded-xl transition-colors text-center"
               >
-                Launch Specific Module
+                {tr('Launch Specific Module', 'Lancer ce module spécifique', 'Iniciar Módulo Específico')}
               </button>
             </div>
           );
@@ -100,3 +119,4 @@ export const AssessmentCatalogue: React.FC<AssessmentCatalogueProps> = ({
     </div>
   );
 };
+

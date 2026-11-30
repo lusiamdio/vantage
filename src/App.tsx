@@ -24,6 +24,7 @@ import {
 } from './types';
 import { FULL_ASSESSMENT_SECTIONS } from './data/assessments';
 import { BlogArticle } from './data/blogArticles';
+import { I18nProvider } from './services/i18nContext';
 import { generateCareerRecommendations } from './services/recommendationEngine';
 import { generateHarmonicPredictiveProfile } from './services/predictiveEngine';
 import { applyNormGroupCalibration } from './services/scoringEngine';
@@ -611,31 +612,49 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const tr = useCallback(
+    (en: string, fr: string, pt: string) => {
+      if (userSettings.language === 'fr') return fr;
+      if (userSettings.language === 'pt') return pt;
+      return en;
+    },
+    [userSettings.language]
+  );
+
   // Dedicated Full-Page Unified Sign-In & Admin Command Portal
   if (activeView === 'auth') {
     return (
-      <MotionConfig reducedMotion="user">
-        <AuthPage
-          initialMode={authInitialMode}
-          activeRole={preferredAuthRole}
-          onAuthenticate={handleAuthenticate}
-          platformStats={platformStats}
-          inviteContext={inviteContext}
-          onNavigateHome={() => {
-            setActiveView('landing');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
-          onNavigateToPolicy={(pol) => {
-            navigateTo(pol);
-          }}
-        />
-      </MotionConfig>
+      <I18nProvider
+        language={userSettings.language}
+        onChangeLanguage={(lang) => handleUpdateSettings({ language: lang })}
+      >
+        <MotionConfig reducedMotion="user">
+          <AuthPage
+            initialMode={authInitialMode}
+            activeRole={preferredAuthRole}
+            onAuthenticate={handleAuthenticate}
+            platformStats={platformStats}
+            inviteContext={inviteContext}
+            onNavigateHome={() => {
+              setActiveView('landing');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onNavigateToPolicy={(pol) => {
+              navigateTo(pol);
+            }}
+          />
+        </MotionConfig>
+      </I18nProvider>
     );
   }
 
   return (
-    <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-[#0B1026] text-slate-100 flex flex-col font-sans">
+    <I18nProvider
+      language={userSettings.language}
+      onChangeLanguage={(lang) => handleUpdateSettings({ language: lang })}
+    >
+      <MotionConfig reducedMotion="user">
+        <div className="min-h-screen bg-[#0B1026] text-slate-100 flex flex-col font-sans">
       {/* Strict Minimal Top Bar */}
       <Navbar
         activeView={activeView}
@@ -674,10 +693,14 @@ export default function App() {
       {userProfile && activeRole === 'platform_superadmin' && activeView !== 'admin' && (
         <div className="bg-slate-900 px-6 sm:px-8 lg:px-12 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2 text-slate-300">
-            <span className="font-mono text-cyan-400 font-semibold">SUPERADMIN OVERSIGHT</span>
+            <span className="font-mono text-cyan-400 font-semibold">
+              {tr('SUPERADMIN OVERSIGHT', 'SUPERVISION SUPERADMIN', 'SUPERVISÃO SUPERADMIN')}
+            </span>
             <span>·</span>
             <span>
-              Viewing <strong className="text-white">{activeView}</strong> workspace
+              {tr('Viewing', 'Consultation de l’espace', 'Visualizando o espaço')}{' '}
+              <strong className="text-white">{activeView}</strong>{' '}
+              {tr('workspace', '', '')}
               {inspectedUserLabel ? ` (${inspectedUserLabel})` : ''}
             </span>
           </div>
@@ -689,7 +712,7 @@ export default function App() {
             }}
             className="px-3 py-1 rounded-lg bg-cyan-400 text-slate-950 font-semibold hover:bg-cyan-300 transition-colors"
           >
-            Return to Admin Platform
+            {tr('Return to Admin Platform', 'Retour à la console Admin', 'Voltar à plataforma Admin')}
           </button>
         </div>
       )}
@@ -947,25 +970,37 @@ export default function App() {
                 </div>
                 <div>
                   <span className="text-[10px] font-mono text-teal-400 uppercase tracking-widest font-bold block mb-1">
-                    Role Partitioned Workspace
+                    {tr('Role Partitioned Workspace', 'Espace cloisonné par rôle', 'Espaço segmentado por função')}
                   </span>
                   <h2 className="text-2xl font-extrabold text-white tracking-tight">
-                    University & Corporate HR Access Required
+                    {tr(
+                      'University & Corporate HR Access Required',
+                      'Accès Université & RH Entreprise requis',
+                      'Acesso de Universidade e RH Corporativo necessário'
+                    )}
                   </h2>
                   <p className="text-xs text-slate-300 mt-2 leading-relaxed">
-                    The Institutional Talent Analytics Console is strictly partitioned for authorized university deans, department heads, and corporate talent directors.
+                    {tr(
+                      'The Institutional Talent Analytics Console is strictly partitioned for authorized university deans, department heads, and corporate talent directors.',
+                      'La console d’analyse des talents institutionnels est strictement réservée aux doyens d’université, chefs de département et directeurs des talents autorisés.',
+                      'A consola institucional de análise de talentos é estritamente reservada a diretores universitários, chefes de departamento e diretores de talento autorizados.'
+                    )}
                   </p>
                 </div>
 
                 <div className="p-4 bg-slate-950/70 rounded-xl space-y-2 text-xs">
                   <div className="flex justify-between text-slate-400">
-                    <span>Required Role:</span>
-                    <span className="text-teal-400 font-bold font-mono uppercase">University & Enterprise HR (B2B)</span>
+                    <span>{tr('Required Role:', 'Rôle requis :', 'Função necessária:')}</span>
+                    <span className="text-teal-400 font-bold font-mono uppercase">
+                      {tr('University & Enterprise HR (B2B)', 'Université & RH Entreprise (B2B)', 'Universidade e RH Corporativo (B2B)')}
+                    </span>
                   </div>
                   <div className="flex justify-between text-slate-400">
-                    <span>Current Access:</span>
+                    <span>{tr('Current Access:', 'Accès actuel :', 'Acesso atual:')}</span>
                     <span className="text-slate-200 font-mono">
-                      {userProfile ? `Authenticated as ${activeRole}` : 'Unauthenticated Guest'}
+                      {userProfile
+                        ? tr(`Authenticated as ${activeRole}`, `Authentifié en tant que ${activeRole}`, `Autenticado como ${activeRole}`)
+                        : tr('Unauthenticated Guest', 'Visiteur non authentifié', 'Visitante não autenticado')}
                     </span>
                   </div>
                 </div>
@@ -979,13 +1014,13 @@ export default function App() {
                     }}
                     className="flex-1 py-3 px-4 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors text-center"
                   >
-                    Sign In as University / HR →
+                    {tr('Sign In as University / HR →', 'Connexion Université / RH →', 'Entrar como Universidade / RH →')}
                   </button>
                   <button
                     onClick={() => navigateTo('landing')}
                     className="py-3 px-4 text-xs font-semibold text-slate-300 hover:text-white bg-slate-950 rounded-xl transition-colors text-center"
                   >
-                    Return Home
+                    {tr('Return Home', 'Retour à l’accueil', 'Voltar ao início')}
                   </button>
                 </div>
               </div>
@@ -1009,25 +1044,37 @@ export default function App() {
                 </div>
                 <div>
                   <span className="text-[10px] font-mono text-emerald-400 uppercase tracking-widest font-bold block mb-1">
-                    Role Partitioned Workspace
+                    {tr('Role Partitioned Workspace', 'Espace cloisonné par rôle', 'Espaço segmentado por função')}
                   </span>
                   <h2 className="text-2xl font-extrabold text-white tracking-tight">
-                    Government Analyst Access Required
+                    {tr(
+                      'Government Analyst Access Required',
+                      'Accès Analyste gouvernemental requis',
+                      'Acesso de Analista Governamental necessário'
+                    )}
                   </h2>
                   <p className="text-xs text-slate-300 mt-2 leading-relaxed">
-                    The National Workforce Intelligence Platform is strictly partitioned for authorized Ministry of Labour, TVET, and national planning authorities.
+                    {tr(
+                      'The National Workforce Intelligence Platform is strictly partitioned for authorized Ministry of Labour, TVET, and national planning authorities.',
+                      'La plateforme nationale de renseignement sur la main-d’œuvre est strictement réservée aux ministères du Travail, à l’EFTP et aux autorités nationales de planification.',
+                      'A plataforma nacional de inteligência laboral é estritamente reservada aos Ministérios do Trabalho, ensino técnico e autoridades nacionais de planeamento.'
+                    )}
                   </p>
                 </div>
 
                 <div className="p-4 bg-slate-950/70 rounded-xl space-y-2 text-xs">
                   <div className="flex justify-between text-slate-400">
-                    <span>Required Role:</span>
-                    <span className="text-emerald-400 font-bold font-mono uppercase">Ministry of Labour / TVET (B2G)</span>
+                    <span>{tr('Required Role:', 'Rôle requis :', 'Função necessária:')}</span>
+                    <span className="text-emerald-400 font-bold font-mono uppercase">
+                      {tr('Ministry of Labour / TVET (B2G)', 'Ministère du Travail / EFTP (B2G)', 'Ministério do Trabalho / EFTP (B2G)')}
+                    </span>
                   </div>
                   <div className="flex justify-between text-slate-400">
-                    <span>Current Access:</span>
+                    <span>{tr('Current Access:', 'Accès actuel :', 'Acesso atual:')}</span>
                     <span className="text-slate-200 font-mono">
-                      {userProfile ? `Authenticated as ${activeRole}` : 'Unauthenticated Guest'}
+                      {userProfile
+                        ? tr(`Authenticated as ${activeRole}`, `Authentifié en tant que ${activeRole}`, `Autenticado como ${activeRole}`)
+                        : tr('Unauthenticated Guest', 'Visiteur non authentifié', 'Visitante não autenticado')}
                     </span>
                   </div>
                 </div>
@@ -1041,13 +1088,13 @@ export default function App() {
                     }}
                     className="flex-1 py-3 px-4 text-xs font-bold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-xl transition-colors text-center"
                   >
-                    Sign In as Ministry Analyst →
+                    {tr('Sign In as Ministry Analyst →', 'Connexion Analyste ministériel →', 'Entrar como Analista Ministerial →')}
                   </button>
                   <button
                     onClick={() => navigateTo('landing')}
                     className="py-3 px-4 text-xs font-semibold text-slate-300 hover:text-white bg-slate-950 rounded-xl transition-colors text-center"
                   >
-                    Return Home
+                    {tr('Return Home', 'Retour à l’accueil', 'Voltar ao início')}
                   </button>
                 </div>
               </div>
@@ -1104,25 +1151,37 @@ export default function App() {
                 </div>
                 <div>
                   <span className="text-[10px] font-mono text-cyan-400 uppercase tracking-widest font-bold block mb-1">
-                    Role Partitioned Workspace
+                    {tr('Role Partitioned Workspace', 'Espace cloisonné par rôle', 'Espaço segmentado por função')}
                   </span>
                   <h2 className="text-2xl font-extrabold text-white tracking-tight">
-                    Psychometrics & Governance Admin Required
+                    {tr(
+                      'Psychometrics & Governance Admin Required',
+                      'Accès Admin Psychométrie & Gouvernance requis',
+                      'Acesso Admin de Psicometria e Governança necessário'
+                    )}
                   </h2>
                   <p className="text-xs text-slate-300 mt-2 leading-relaxed">
-                    This administrative console controls Item Response Theory (IRT) parameter calibration, Differential Item Functioning (DIF) monitors, and test validity auditing.
+                    {tr(
+                      'This administrative console controls Item Response Theory (IRT) parameter calibration, Differential Item Functioning (DIF) monitors, and test validity auditing.',
+                      'Cette console administrative gère l’étalonnage des paramètres de la théorie de réponse aux items (TRI), le suivi du fonctionnement différentiel des items (DIF) et l’audit de validité.',
+                      'Esta consola administrativa controla a calibração de parâmetros da Teoria de Resposta ao Item (TRI), monitores de Funcionamento Diferencial do Item (DIF) e auditoria de validade.'
+                    )}
                   </p>
                 </div>
 
                 <div className="p-4 bg-slate-950/70 rounded-xl space-y-2 text-xs">
                   <div className="flex justify-between text-slate-400">
-                    <span>Required Role:</span>
-                    <span className="text-cyan-400 font-bold font-mono uppercase">Platform Superadmin & Governance</span>
+                    <span>{tr('Required Role:', 'Rôle requis :', 'Função necessária:')}</span>
+                    <span className="text-cyan-400 font-bold font-mono uppercase">
+                      {tr('Platform Superadmin & Governance', 'Superadmin Plateforme & Gouvernance', 'Superadmin da Plataforma e Governança')}
+                    </span>
                   </div>
                   <div className="flex justify-between text-slate-400">
-                    <span>Current Access:</span>
+                    <span>{tr('Current Access:', 'Accès actuel :', 'Acesso atual:')}</span>
                     <span className="text-slate-200 font-mono">
-                      {userProfile ? `Authenticated as ${activeRole}` : 'Unauthenticated Guest'}
+                      {userProfile
+                        ? tr(`Authenticated as ${activeRole}`, `Authentifié en tant que ${activeRole}`, `Autenticado como ${activeRole}`)
+                        : tr('Unauthenticated Guest', 'Visiteur non authentifié', 'Visitante não autenticado')}
                     </span>
                   </div>
                 </div>
@@ -1135,13 +1194,13 @@ export default function App() {
                     }}
                     className="flex-1 py-3 px-4 text-xs font-bold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors text-center"
                   >
-                    Sign In via Unified Portal →
+                    {tr('Sign In via Unified Portal →', 'Connexion via le portail unifié →', 'Entrar pelo portal unificado →')}
                   </button>
                   <button
                     onClick={() => navigateTo('landing')}
                     className="py-3 px-4 text-xs font-semibold text-slate-300 hover:text-white bg-slate-950 rounded-xl transition-colors text-center"
                   >
-                    Return Home
+                    {tr('Return Home', 'Retour à l’accueil', 'Voltar ao início')}
                   </button>
                 </div>
               </div>
@@ -1260,6 +1319,7 @@ export default function App() {
         onSelectLanguage={(lang) => handleUpdateSettings({ language: lang })}
       />
       </div>
-    </MotionConfig>
+      </MotionConfig>
+    </I18nProvider>
   );
 }

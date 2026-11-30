@@ -33,7 +33,7 @@ export const HighlightedPhrase: React.FC<{
 
   return (
     <span
-      className="relative inline-block px-1.5 py-0.5 mx-0.5 rounded-md align-baseline cursor-default tracking-[0.02em] text-white font-bold focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF]"
+      className="relative inline-block px-1.5 py-0.5 rounded-md align-baseline cursor-default tracking-[0.015em] text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF]"
       tabIndex={tooltip ? 0 : undefined}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -55,7 +55,7 @@ export const HighlightedPhrase: React.FC<{
           transformOrigin: 'left center',
           boxShadow: '0 0 18px rgba(45, 212, 191, 0.24)',
         }}
-        className="pointer-events-none absolute inset-0 rounded-md bg-[#F5B544]/28 border-b-2 border-[#F5B544]"
+        className="pointer-events-none absolute inset-0 rounded-md bg-[#F5B544]/24"
       />
 
       <span className="relative z-10">{children}</span>
@@ -69,7 +69,7 @@ export const HighlightedPhrase: React.FC<{
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={prefersReduced ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 2 }}
             transition={{ duration: 0.16, ease: EASE_CALIBRATED }}
-            className="pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-full mb-2.5 z-40 w-max max-w-[240px] px-3 py-2 rounded-xl bg-[#0F1738]/95 backdrop-blur-md text-[11px] leading-snug text-slate-100 font-sans font-normal tracking-normal shadow-2xl border border-[#2DD4BF]/25 text-center"
+            className="pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-full mb-2.5 z-40 w-max max-w-[240px] px-3 py-2 rounded-xl bg-[#0F1738]/95 backdrop-blur-md text-[11px] leading-snug text-slate-100 font-sans font-normal tracking-normal shadow-2xl text-center"
           >
             {tooltip}
           </motion.span>
@@ -98,7 +98,7 @@ export const KineticHeadline: React.FC<KineticHeadlineProps> = ({
           runningIndex += 2;
           return (
             <React.Fragment key={`seg-${sIdx}`}>
-              {' '}
+              {sIdx > 0 ? ' ' : ''}
               <HighlightedPhrase tooltip={seg.tooltip} delay={Math.min(0.6, delay)}>
                 {seg.text}
               </HighlightedPhrase>
@@ -123,7 +123,7 @@ export const KineticHeadline: React.FC<KineticHeadlineProps> = ({
 
               return (
                 <React.Fragment key={`w-${sIdx}-${wIdx}`}>
-                  <span className="inline-block overflow-hidden align-bottom">
+                  <span className="inline-block overflow-clip align-baseline py-0.5 -my-0.5 px-1 -mx-1">
                     <motion.span
                       className={`inline-block ${variantClass}`}
                       initial={prefersReduced ? { y: 0, opacity: 1 } : { y: '105%', opacity: 0 }}

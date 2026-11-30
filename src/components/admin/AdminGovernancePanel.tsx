@@ -5,6 +5,7 @@
  */
 
 import React, { useState } from 'react';
+import { useI18n } from '../../services/i18nContext';
 import {
   DifCalibrationAuditRecord,
   SecurityAuditLogRecord,
@@ -30,8 +31,15 @@ export const AdminGovernancePanel: React.FC<AdminGovernancePanelProps> = ({
   onCreateDifAudit,
   compactTables = false,
 }) => {
+  const { tr } = useI18n();
   const [logSearch, setLogSearch] = useState('');
   const [showDifForm, setShowDifForm] = useState(false);
+
+  const validityLabel = (status: string) => {
+    if (status === 'valid') return tr('valid', 'valide', 'válido');
+    if (status === 'flagged') return tr('flagged', 'signalé', 'sinalizado');
+    return status;
+  };
 
   // New DIF Audit Form
   const allItemIds = sections.flatMap((s) => s.questions.map((q) => q.id));
@@ -102,20 +110,28 @@ export const AdminGovernancePanel: React.FC<AdminGovernancePanelProps> = ({
           className="inline-flex items-center gap-2 text-xs font-semibold text-teal-400 hover:text-teal-300 transition-colors"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to Governance Ledger</span>
+          <span>{tr('Back to Governance Ledger', 'Retour au registre de gouvernance', 'Voltar ao registro de governança')}</span>
         </button>
 
         <div className="bg-slate-900 rounded-2xl p-6 sm:p-8 space-y-6">
           <div>
-            <h2 className="text-lg font-bold text-white">Record DIF Calibration Audit</h2>
+            <h2 className="text-lg font-bold text-white">
+              {tr('Record DIF Calibration Audit', 'Enregistrer un audit DIF', 'Registrar auditoria de calibração DIF')}
+            </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Log Mantel-Haenszel χ² and Delta DIF invariance metrics for psychometric fairness compliance.
+              {tr(
+                'Log Mantel-Haenszel χ² and Delta DIF invariance metrics for psychometric fairness compliance.',
+                'Consignez les métriques χ² de Mantel-Haenszel et Delta DIF pour la conformité d’équité psychométrique.',
+                'Registre métricas χ² de Mantel-Haenszel e Delta DIF para conformidade de equidade psicométrica.'
+              )}
             </p>
           </div>
 
           <form onSubmit={handleSubmitDif} className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">Psychometric Item</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                {tr('Psychometric Item', 'Item psychométrique', 'Item psicométrico')}
+              </label>
               <select
                 value={itemId}
                 onChange={(e) => setItemId(e.target.value)}
@@ -130,7 +146,9 @@ export const AdminGovernancePanel: React.FC<AdminGovernancePanelProps> = ({
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Focal Group</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Focal Group', 'Groupe focal', 'Grupo focal')}
+                </label>
                 <input
                   type="text"
                   required
@@ -140,7 +158,9 @@ export const AdminGovernancePanel: React.FC<AdminGovernancePanelProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Reference Group</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Reference Group', 'Groupe de référence', 'Grupo de referência')}
+                </label>
                 <input
                   type="text"
                   required
@@ -173,7 +193,9 @@ export const AdminGovernancePanel: React.FC<AdminGovernancePanelProps> = ({
               </div>
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">Auditor Notes</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                {tr('Auditor Notes', 'Notes de l’auditeur', 'Notas do auditor')}
+              </label>
               <textarea
                 rows={3}
                 value={notes}
@@ -187,13 +209,13 @@ export const AdminGovernancePanel: React.FC<AdminGovernancePanelProps> = ({
                 onClick={() => setShowDifForm(false)}
                 className="px-4 py-2 text-xs text-slate-400 hover:text-white"
               >
-                Cancel
+                {tr('Cancel', 'Annuler', 'Cancelar')}
               </button>
               <button
                 type="submit"
                 className="px-5 py-2.5 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl"
               >
-                Record Audit
+                {tr('Record Audit', 'Enregistrer l’audit', 'Registrar auditoria')}
               </button>
             </div>
           </form>
@@ -206,9 +228,15 @@ export const AdminGovernancePanel: React.FC<AdminGovernancePanelProps> = ({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold text-white tracking-tight">DIF Bias Governance & Security Ledger</h2>
+          <h2 className="text-lg font-bold text-white tracking-tight">
+            {tr('DIF Bias Governance & Security Ledger', 'Gouvernance des biais DIF et registre de sécurité', 'Governança de viés DIF e registro de segurança')}
+          </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Run Mantel-Haenszel DIF invariance checks, inspect SHA-256 dossier checksums, and export statutory compliance logs.
+            {tr(
+              'Run Mantel-Haenszel DIF invariance checks, inspect SHA-256 dossier checksums, and export statutory compliance logs.',
+              'Exécutez les contrôles d’invariance DIF Mantel-Haenszel, vérifiez les empreintes SHA-256 et exportez les journaux légaux.',
+              'Execute verificações DIF Mantel-Haenszel, inspecione somas SHA-256 e exporte registros de conformidade.'
+            )}
           </p>
         </div>
 
@@ -218,14 +246,14 @@ export const AdminGovernancePanel: React.FC<AdminGovernancePanelProps> = ({
             className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-200 bg-slate-900 hover:bg-slate-800 rounded-xl transition-colors"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Export Statutory Bundle</span>
+            <span>{tr('Export Statutory Bundle', 'Exporter le dossier légal', 'Exportar pacote legal')}</span>
           </button>
           <button
             onClick={() => setShowDifForm(true)}
             className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Log DIF Audit</span>
+            <span>{tr('Log DIF Audit', 'Journaliser audit DIF', 'Registrar auditoria DIF')}</span>
           </button>
         </div>
       </div>
@@ -234,18 +262,20 @@ export const AdminGovernancePanel: React.FC<AdminGovernancePanelProps> = ({
       <div className="bg-slate-900 rounded-2xl p-6 space-y-4">
         <div className="flex items-center gap-2">
           <Scale className="w-4 h-4 text-teal-400" />
-          <h3 className="text-sm font-bold text-white">Differential Item Functioning (DIF) Calibration History</h3>
+          <h3 className="text-sm font-bold text-white">
+            {tr('Differential Item Functioning (DIF) Calibration History', 'Historique de calibrage DIF', 'Histórico de calibração DIF')}
+          </h3>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead>
               <tr className="text-slate-400 bg-slate-950/50">
-                <th className="py-2.5 px-3 font-medium">Item ID</th>
-                <th className="py-2.5 px-3 font-medium">Focal vs Reference Group</th>
+                <th className="py-2.5 px-3 font-medium">{tr('Item ID', 'ID Item', 'ID do item')}</th>
+                <th className="py-2.5 px-3 font-medium">{tr('Focal vs Reference Group', 'Groupe focal vs référence', 'Grupo focal vs referência')}</th>
                 <th className="py-2.5 px-3 font-medium text-right">MH χ²</th>
                 <th className="py-2.5 px-3 font-medium text-right">ΔDIF</th>
-                <th className="py-2.5 px-3 font-medium">ETS Classification</th>
-                <th className="py-2.5 px-3 font-medium text-right">Invariance</th>
+                <th className="py-2.5 px-3 font-medium">{tr('ETS Classification', 'Classification ETS', 'Classificação ETS')}</th>
+                <th className="py-2.5 px-3 font-medium text-right">{tr('Invariance', 'Invariance', 'Invariância')}</th>
               </tr>
             </thead>
             <tbody>
@@ -269,12 +299,12 @@ export const AdminGovernancePanel: React.FC<AdminGovernancePanelProps> = ({
                       {audit.invarianceConfirmed ? (
                         <span className="inline-flex items-center gap-1 text-emerald-400 font-mono text-[11px]">
                           <CheckCircle2 className="w-3 h-3" />
-                          <span>Confirmed</span>
+                          <span>{tr('Confirmed', 'Confirmée', 'Confirmada')}</span>
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 text-rose-400 font-mono text-[11px]">
                           <AlertTriangle className="w-3 h-3" />
-                          <span>Flagged</span>
+                          <span>{tr('Flagged', 'Signalée', 'Sinalizada')}</span>
                         </span>
                       )}
                     </td>
@@ -284,7 +314,11 @@ export const AdminGovernancePanel: React.FC<AdminGovernancePanelProps> = ({
               {difAudits.length === 0 && (
                 <tr>
                   <td colSpan={6} className="py-8 text-center text-slate-500">
-                    No DIF calibration audits recorded yet. Log an audit once real cohort samples are collected.
+                    {tr(
+                      'No DIF calibration audits recorded yet. Log an audit once real cohort samples are collected.',
+                      'Aucun audit de calibrage DIF enregistré pour le moment. Enregistrez un audit dès que des échantillons réels sont collectés.',
+                      'Nenhuma auditoria de calibração DIF registrada ainda. Registre uma auditoria quando houver amostras reais coletadas.'
+                    )}
                   </td>
                 </tr>
               )}
@@ -295,17 +329,19 @@ export const AdminGovernancePanel: React.FC<AdminGovernancePanelProps> = ({
 
       {/* Candidate Session Validity & Checksum Inspector */}
       <div className="bg-slate-900 rounded-2xl p-6 space-y-4">
-        <h3 className="text-sm font-bold text-white">Assessment Result Integrity & Validity Telemetry</h3>
+        <h3 className="text-sm font-bold text-white">
+          {tr('Assessment Result Integrity & Validity Telemetry', 'Intégrité et validité des résultats d’évaluation', 'Integridade e validade dos resultados')}
+        </h3>
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead>
               <tr className="text-slate-400 bg-slate-950/50">
-                <th className="py-2.5 px-3 font-medium">Candidate</th>
+                <th className="py-2.5 px-3 font-medium">{tr('Candidate', 'Candidat', 'Candidato')}</th>
                 <th className="py-2.5 px-3 font-medium">Holland</th>
-                <th className="py-2.5 px-3 font-medium text-right">Cognitive</th>
-                <th className="py-2.5 px-3 font-medium text-right">Consistency</th>
-                <th className="py-2.5 px-3 font-medium">SHA-256 Digest</th>
-                <th className="py-2.5 px-3 font-medium text-right">Status</th>
+                <th className="py-2.5 px-3 font-medium text-right">{tr('Cognitive', 'Cognitif', 'Cognitivo')}</th>
+                <th className="py-2.5 px-3 font-medium text-right">{tr('Consistency', 'Cohérence', 'Consistência')}</th>
+                <th className="py-2.5 px-3 font-medium">{tr('SHA-256 Digest', 'Empreinte SHA-256', 'Resumo SHA-256')}</th>
+                <th className="py-2.5 px-3 font-medium text-right">{tr('Status', 'Statut', 'Status')}</th>
               </tr>
             </thead>
             <tbody>
@@ -326,7 +362,7 @@ export const AdminGovernancePanel: React.FC<AdminGovernancePanelProps> = ({
                     </td>
                     <td className={`${cellPad} px-3 text-right font-mono uppercase text-[11px]`}>
                       <span className={s.validityStatus === 'valid' ? 'text-emerald-400' : 'text-amber-400'}>
-                        {s.validityStatus}
+                        {validityLabel(s.validityStatus)}
                       </span>
                     </td>
                   </tr>
@@ -335,7 +371,11 @@ export const AdminGovernancePanel: React.FC<AdminGovernancePanelProps> = ({
               {sessionSummaries.length === 0 && (
                 <tr>
                   <td colSpan={6} className="py-8 text-center text-slate-500">
-                    No completed candidate assessment sessions recorded yet.
+                    {tr(
+                      'No completed candidate assessment sessions recorded yet.',
+                      'Aucune session d’évaluation terminée enregistrée pour le moment.',
+                      'Nenhuma sessão de avaliação concluída registrada ainda.'
+                    )}
                   </td>
                 </tr>
               )}
@@ -349,13 +389,15 @@ export const AdminGovernancePanel: React.FC<AdminGovernancePanelProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-cyan-400" />
-            <h3 className="text-sm font-bold text-white">Immutable Statutory Security Audit Log</h3>
+            <h3 className="text-sm font-bold text-white">
+              {tr('Immutable Statutory Security Audit Log', 'Journal d’audit de sécurité réglementaire immuable', 'Log imutável de auditoria de segurança regulatória')}
+            </h3>
           </div>
           <input
             type="text"
             value={logSearch}
             onChange={(e) => setLogSearch(e.target.value)}
-            placeholder="Filter event, actor, or target..."
+            placeholder={tr('Filter event, actor, or target...', 'Filtrer événement, acteur ou cible...', 'Filtrar evento, ator ou alvo...')}
             className="bg-slate-950 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-teal-400 w-full sm:w-64"
           />
         </div>
@@ -370,7 +412,7 @@ export const AdminGovernancePanel: React.FC<AdminGovernancePanelProps> = ({
                     <span className="text-slate-500 font-mono text-[11px]">{log.actor}</span>
                   </div>
                   <div className="text-slate-400 text-[11px] mt-0.5">
-                    Target: {log.targetEntity} · {log.statutoryBasis}
+                    {tr('Target:', 'Cible :', 'Alvo:')} {log.targetEntity} · {log.statutoryBasis}
                   </div>
                 </div>
                 <div className="flex items-center gap-4 shrink-0 font-mono text-[11px]">
@@ -381,7 +423,11 @@ export const AdminGovernancePanel: React.FC<AdminGovernancePanelProps> = ({
             ))
           ) : (
             <p className="text-xs text-slate-500 py-6 text-center">
-              No statutory security audit events logged yet.
+              {tr(
+                'No statutory security audit events logged yet.',
+                'Aucun événement d’audit de sécurité enregistré pour le moment.',
+                'Nenhum evento de auditoria de segurança registrado ainda.'
+              )}
             </p>
           )}
         </div>

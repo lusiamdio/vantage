@@ -76,7 +76,7 @@ const PSYCHOMETRIC_ARCHETYPES: Record<number, { title: string; focus: string; le
   },
   33: {
     title: 'Master Educational Director & Human Potential Synthesizer',
-    focus: 'Pedagogical reform, nationwide talent incubation, and ethical AI stewardship',
+    focus: 'Pedagogical reform, nationwide talent incubation, and ethical algorithmic stewardship',
     learningStyle: 'Pinnacle Mastery & Pedagogy',
   },
 };

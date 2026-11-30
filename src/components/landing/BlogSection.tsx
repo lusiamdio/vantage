@@ -6,7 +6,8 @@
  */
 
 import React from 'react';
-import { PLATFORM_BLOG_ARTICLES, BlogArticle } from '../../data/blogArticles';
+import { getLocalizedBlogArticles, BlogArticle } from '../../data/blogArticles';
+import { useI18n } from '../../services/i18nContext';
 
 interface BlogSectionProps {
   onNavigate: (view: string) => void;
@@ -14,24 +15,33 @@ interface BlogSectionProps {
 }
 
 export const BlogSection: React.FC<BlogSectionProps> = ({ onNavigate, onSelectArticle }) => {
+  const { language, tr } = useI18n();
+  const articles = getLocalizedBlogArticles(language);
+
   return (
-    <section className="px-6 sm:px-10 lg:px-16 w-full text-left space-y-10">
+    <section className="px-6 sm:px-10 w-full text-left space-y-10">
+      <div className="max-w-6xl mx-auto space-y-10">
       {/* Section Header */}
       <div className="text-center max-w-3xl mx-auto space-y-3">
-        <span className="text-xs font-mono text-teal-400 uppercase tracking-widest block">
-          Editorial &amp; Scientific Architecture
-        </span>
         <h2 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">
-          How Vantage Works: Science, Telemetry &amp; Governance
+          {tr(
+            'How Vantage Works: Science, Telemetry & Governance',
+            'Comment Fonctionne Vantage : Science, Télémétrie & Gouvernance',
+            'Como Funciona a Vantage: Ciência, Telemetria e Governança'
+          )}
         </h2>
         <p className="text-sm text-slate-300 leading-relaxed">
-          Explore in-depth technical analysis explaining our adaptive psychometric testing, econometric occupational matching, and ethical AI safeguards.
+          {tr(
+            'Explore in-depth technical analysis explaining our adaptive psychometric testing, econometric occupational matching, and governance safeguards.',
+            'Consultez nos analyses techniques détaillant nos tests psychométriques adaptatifs, l’appariement économétrique des métiers et nos garanties de gouvernance.',
+            'Explore análises técnicas aprofundadas sobre os nossos testes psicométricos adaptativos, alinhamento ocupacional econométrico e salvaguardas de governança.'
+          )}
         </p>
       </div>
 
       {/* 4 Articles Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8 w-full">
-        {PLATFORM_BLOG_ARTICLES.map((article, index) => (
+        {articles.map((article) => (
           <article
             key={article.id}
             className="bg-slate-900 rounded-2xl p-6 sm:p-7 flex flex-col justify-between hover:bg-slate-850 transition-all shadow-sm group text-left cursor-pointer"
@@ -52,20 +62,15 @@ export const BlogSection: React.FC<BlogSectionProps> = ({ onNavigate, onSelectAr
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                   loading="lazy"
                 />
-                <div className="absolute top-3 left-3 px-2.5 py-1 rounded-md bg-slate-950/80 backdrop-blur-sm text-[10px] font-mono text-teal-400 font-bold uppercase">
-                  {article.category}
-                </div>
-                <div className="absolute bottom-3 right-3 px-2 py-0.5 rounded bg-slate-950/80 backdrop-blur-sm text-[10px] font-mono text-slate-300">
-                  {article.readTime}
-                </div>
               </div>
 
-              {/* Category, Date & Read Time */}
-              <div className="flex items-center justify-between text-xs text-slate-400 font-mono pt-1">
-                <span className="text-[11px] text-slate-400">
-                  ESSAY 0{index + 1}
-                </span>
-                <span className="text-slate-500 text-[11px]">{article.publishedDate}</span>
+              {/* Unboxed Clean Metadata */}
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 pt-1">
+                <span className="text-teal-400 font-medium">{article.category}</span>
+                <span aria-hidden="true">·</span>
+                <span>{article.publishedDate}</span>
+                <span aria-hidden="true">·</span>
+                <span>{article.readTime}</span>
               </div>
 
               {/* Title & Subtitle */}
@@ -98,15 +103,17 @@ export const BlogSection: React.FC<BlogSectionProps> = ({ onNavigate, onSelectAr
             {/* Read Button */}
             <div className="pt-5 mt-5 flex items-center justify-between">
               <span className="text-xs font-semibold text-teal-400 group-hover:translate-x-1 transition-transform inline-flex items-center gap-1">
-                Read Full Scientific Essay →
+                {tr('Read Full Scientific Essay →', 'Lire l’article scientifique complet →', 'Ler Ensaio Científico Completo →')}
               </span>
               <span className="text-[11px] text-slate-500 font-mono">
-                {article.keyTakeaways.length} Key Takeaways
+                {article.keyTakeaways.length} {tr('Key Takeaways', 'Points clés', 'Pontos-Chave')}
               </span>
             </div>
           </article>
         ))}
       </div>
+      </div>
     </section>
   );
 };
+

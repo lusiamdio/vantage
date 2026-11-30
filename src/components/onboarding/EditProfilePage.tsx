@@ -8,6 +8,7 @@
 import React, { useState, useEffect } from 'react';
 import { UserProfile, UserRole } from '../../types';
 import { extractSkillsFromDocumentText } from '../../services/recommendationEngine';
+import { useI18n } from '../../services/i18nContext';
 
 interface EditProfilePageProps {
   initialProfile: UserProfile | null;
@@ -39,6 +40,7 @@ export const EditProfilePage: React.FC<EditProfilePageProps> = ({
   onOpenSettings,
   onViewDossier,
 }) => {
+  const { tr } = useI18n();
   const [fullName, setFullName] = useState(initialProfile?.fullName || '');
   const [email, setEmail] = useState(initialProfile?.email || '');
   const [country, setCountry] = useState(initialProfile?.country || '');
@@ -72,6 +74,29 @@ export const EditProfilePage: React.FC<EditProfilePageProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<string | null>(null);
+
+  const translateIndustry = (ind: string): string => {
+    switch (ind) {
+      case 'Technology & Cloud Infrastructure':
+        return tr('Technology & Cloud Infrastructure', 'Technologie & Infrastructure Cloud', 'Tecnologia e Infraestrutura Cloud');
+      case 'Financial Technology & Digital Banking':
+        return tr('Financial Technology & Digital Banking', 'Fintech & Banque Numérique', 'Tecnologia Financeira e Banca Digital');
+      case 'Clean Energy & Infrastructure':
+        return tr('Clean Energy & Infrastructure', 'Énergie Propre & Infrastructures', 'Energia Limpa e Infraestruturas');
+      case 'Agriculture, Climate Tech & Food Systems':
+        return tr('Agriculture, Climate Tech & Food Systems', 'Agriculture, Tech Climatique & Systèmes Alimentaires', 'Agricultura, Tecnologia Climática e Sistemas Alimentares');
+      case 'Public Health & Health Informatics':
+        return tr('Public Health & Health Informatics', 'Santé Publique & Informatique de Santé', 'Saúde Pública e Informática em Saúde');
+      case 'Trade, Supply Chain & FMCG Logistics':
+        return tr('Trade, Supply Chain & FMCG Logistics', 'Commerce, Logistique & Chaîne d’Approvisionnement', 'Comércio, Cadeia de Abastecimento e Logística');
+      case 'Creative Arts & Digital Media':
+        return tr('Creative Arts & Digital Media', 'Arts Créatifs & Médias Numériques', 'Artes Criativas e Média Digitais');
+      case 'Public Administration & Governance':
+        return tr('Public Administration & Governance', 'Administration Publique & Gouvernance', 'Administração Pública e Governação');
+      default:
+        return ind;
+    }
+  };
 
   useEffect(() => {
     setFullName(initialProfile?.fullName || '');
@@ -111,7 +136,13 @@ export const EditProfilePage: React.FC<EditProfilePageProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!consentAccepted) {
-      setFormError('You must review and accept the psychometric data privacy notice to proceed.');
+      setFormError(
+        tr(
+          'You must review and accept the psychometric data privacy notice to proceed.',
+          'Vous devez consulter et accepter l’avis de confidentialité des données psychométriques pour continuer.',
+          'Deve rever e aceitar o aviso de privacidade de dados psicométricos para continuar.'
+        )
+      );
       return;
     }
     setFormError(null);
@@ -144,7 +175,13 @@ export const EditProfilePage: React.FC<EditProfilePageProps> = ({
 
   const handleExtractSkills = async () => {
     if (cvText.trim().length < 12) {
-      setExtractError('Paste at least a short CV summary or academic transcript to extract skills.');
+      setExtractError(
+        tr(
+          'Paste at least a short CV summary or academic transcript to extract skills.',
+          'Collez au moins un court résumé de CV ou relevé académique pour extraire les compétences.',
+          'Cole pelo menos um breve resumo de CV ou histórico académico para extrair competências.'
+        )
+      );
       return;
     }
     setExtractingSkills(true);
@@ -162,7 +199,12 @@ export const EditProfilePage: React.FC<EditProfilePageProps> = ({
       setCvText('');
     } catch (err: any) {
       setExtractError(
-        err?.message || 'Unable to reach AI skill extraction service. You can still add skills manually below.'
+        err?.message ||
+          tr(
+            'Unable to reach skill extraction service. You can still add skills manually below.',
+            'Impossible de joindre le service d’extraction. Vous pouvez ajouter des compétences manuellement ci-dessous.',
+            'Não foi possível contactar o serviço de extração. Pode ainda adicionar competências manualmente abaixo.'
+          )
       );
     } finally {
       setExtractingSkills(false);
@@ -197,18 +239,22 @@ export const EditProfilePage: React.FC<EditProfilePageProps> = ({
               onClick={onBack}
               className="text-teal-400 hover:text-teal-300 font-semibold transition-colors"
             >
-              ← Back
+              {tr('← Back', '← Retour', '← Voltar')}
             </button>
             <span aria-hidden="true">/</span>
-            <span>Account &amp; Psychometric Calibration</span>
+            <span>{tr('Account & Psychometric Calibration', 'Compte & Calibrage Psychométrique', 'Conta e Calibração Psicométrica')}</span>
             <span aria-hidden="true">·</span>
             <span className="uppercase font-mono text-slate-300">{activeRole}</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-            Edit Profile &amp; Calibration
+            {tr('Edit Profile & Calibration', 'Modifier le Profil & le Calibrage', 'Editar Perfil e Calibração')}
           </h1>
           <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-2xl">
-            Changes saved here immediately synchronize with your top bar identity, psychometric dossier, occupational ranking, milestone roadmap, and executive PDF report.
+            {tr(
+              'Changes saved here immediately synchronize with your top bar identity, psychometric dossier, occupational ranking, milestone roadmap, and executive PDF report.',
+              'Les modifications enregistrées ici se synchronisent immédiatement avec votre identité, votre dossier psychométrique, le classement des métiers, la feuille de route et le rapport PDF.',
+              'As alterações guardadas aqui sincronizam de imediato com a sua identidade, dossiê psicométrico, classificação de carreiras, roteiro e relatório PDF.'
+            )}
           </p>
         </div>
 
@@ -218,14 +264,14 @@ export const EditProfilePage: React.FC<EditProfilePageProps> = ({
             onClick={onOpenSettings}
             className="px-4 py-2.5 text-xs font-semibold text-slate-200 hover:text-white bg-slate-800 hover:bg-slate-750 rounded-xl transition-colors whitespace-nowrap"
           >
-            Platform Settings
+            {tr('Platform Settings', 'Paramètres', 'Definições')}
           </button>
           <button
             type="button"
             onClick={onViewDossier}
             className="px-4 py-2.5 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors whitespace-nowrap"
           >
-            View My Dossier →
+            {tr('View My Dossier →', 'Voir mon dossier →', 'Ver o Meu Dossiê →')}
           </button>
         </div>
       </div>
@@ -237,15 +283,25 @@ export const EditProfilePage: React.FC<EditProfilePageProps> = ({
           className="p-4 rounded-2xl bg-teal-950/60 text-teal-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
           <div>
-            <strong className="text-teal-300">Profile updated and synchronized ({savedAt}).</strong>{' '}
-            Your name, location, academic background, organization, and target industries are now live across the page and platform.
+            <strong className="text-teal-300">
+              {tr(
+                `Profile updated and synchronized (${savedAt}).`,
+                `Profil mis à jour et synchronisé (${savedAt}).`,
+                `Perfil atualizado e sincronizado (${savedAt}).`
+              )}
+            </strong>{' '}
+            {tr(
+              'Your name, location, academic background, organization, and target industries are now live across the platform.',
+              'Votre nom, localisation, parcours académique, organisation et secteurs cibles sont actifs sur toute la plateforme.',
+              'O seu nome, localização, formação académica, organização e setores-alvo estão agora ativos em toda a plataforma.'
+            )}
           </div>
           <button
             type="button"
             onClick={onBack}
             className="px-4 py-1.5 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
-            Return to Previous View
+            {tr('Return to Previous View', 'Revenir à la vue précédente', 'Voltar à Vista Anterior')}
           </button>
         </div>
       )}
@@ -260,46 +316,46 @@ export const EditProfilePage: React.FC<EditProfilePageProps> = ({
             </div>
             <div className="min-w-0">
               <span className="text-[11px] font-mono text-teal-400 uppercase block">
-                Live Identity Preview
+                {tr('Live Identity Preview', 'Aperçu en direct', 'Pré-visualização em Direto')}
               </span>
               <h2 className="text-lg font-bold text-white truncate">
-                {fullName.trim() || 'Unnamed Profile'}
+                {fullName.trim() || tr('Unnamed Profile', 'Profil sans nom', 'Perfil Sem Nome')}
               </h2>
               <p className="text-xs text-slate-400 font-mono truncate">
-                {email.trim() || 'No email specified'}
+                {email.trim() || tr('No email specified', 'Aucun e-mail spécifié', 'Nenhum e-mail especificado')}
               </p>
             </div>
           </div>
 
           <div className="space-y-3 text-xs bg-slate-950/70 p-4 rounded-xl">
             <div className="flex justify-between gap-3">
-              <span className="text-slate-500">Jurisdiction</span>
+              <span className="text-slate-500">{tr('Jurisdiction', 'Juridiction', 'Jurisdição')}</span>
               <span className="text-slate-200 font-medium text-right">
-                {[city.trim(), country.trim()].filter(Boolean).join(', ') || 'Unspecified'}
+                {[city.trim(), country.trim()].filter(Boolean).join(', ') || tr('Unspecified', 'Non précisé', 'Não especificado')}
               </span>
             </div>
             <div className="flex justify-between gap-3">
-              <span className="text-slate-500">Status</span>
+              <span className="text-slate-500">{tr('Status', 'Statut', 'Estado')}</span>
               <span className="text-slate-200 font-medium text-right">{currentStatus}</span>
             </div>
             <div className="flex justify-between gap-3">
-              <span className="text-slate-500">Age Bracket</span>
+              <span className="text-slate-500">{tr('Age Bracket', 'Tranche d’âge', 'Faixa Etária')}</span>
               <span className="text-slate-200 font-mono text-right">{ageBand}</span>
             </div>
             <div className="flex justify-between gap-3">
-              <span className="text-slate-500">Discipline</span>
+              <span className="text-slate-500">{tr('Discipline', 'Discipline', 'Área Académica')}</span>
               <span className="text-slate-200 text-right truncate max-w-[190px]">
-                {educationalBackground.trim() || 'Not specified'}
+                {educationalBackground.trim() || tr('Not specified', 'Non précisée', 'Não especificada')}
               </span>
             </div>
             <div className="flex justify-between gap-3">
-              <span className="text-slate-500">Organization</span>
+              <span className="text-slate-500">{tr('Organization', 'Organisation', 'Organização')}</span>
               <span className="text-teal-300 text-right truncate max-w-[190px]">
-                {organizationId.trim() || 'Independent'}
+                {organizationId.trim() || tr('Independent', 'Indépendant', 'Independente')}
               </span>
             </div>
             <div className="flex justify-between gap-3">
-              <span className="text-slate-500">Languages</span>
+              <span className="text-slate-500">{tr('Languages', 'Langues', 'Idiomas')}</span>
               <span className="text-slate-200 text-right">
                 {preferredLanguages.join(', ')}
               </span>
@@ -308,20 +364,28 @@ export const EditProfilePage: React.FC<EditProfilePageProps> = ({
 
           <div className="space-y-2">
             <span className="text-[11px] font-mono text-slate-400 uppercase block">
-              Selected Target Industries ({selectedIndustries.length})
+              {tr(
+                `Selected Target Industries (${selectedIndustries.length})`,
+                `Secteurs cibles sélectionnés (${selectedIndustries.length})`,
+                `Setores-Alvo Selecionados (${selectedIndustries.length})`
+              )}
             </span>
             {selectedIndustries.length > 0 ? (
               <div className="text-xs text-slate-300 space-y-1">
                 {selectedIndustries.map((ind) => (
                   <div key={ind} className="flex items-center gap-2">
                     <span className="text-teal-400">·</span>
-                    <span>{ind}</span>
+                    <span>{translateIndustry(ind)}</span>
                   </div>
                 ))}
               </div>
             ) : (
               <p className="text-xs text-slate-500">
-                No priority industries selected yet. Selecting sectors boosts matching congruence for aligned occupations.
+                {tr(
+                  'No priority industries selected yet. Selecting sectors boosts matching congruence for aligned occupations.',
+                  'Aucun secteur prioritaire sélectionné. Choisir des secteurs améliore la congruence des métiers alignés.',
+                  'Nenhum setor prioritário selecionado. Selecionar setores reforça a congruência com ocupações alinhadas.'
+                )}
               </p>
             )}
           </div>
@@ -334,18 +398,22 @@ export const EditProfilePage: React.FC<EditProfilePageProps> = ({
         >
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">Full Legal Name</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                {tr('Full Legal Name', 'Nom légal complet', 'Nome Legal Completo')}
+              </label>
               <input
                 type="text"
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 className="w-full bg-slate-950 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:ring-1 focus:ring-teal-400 transition-colors"
-                placeholder="Enter full legal name"
+                placeholder={tr('Enter full legal name', 'Saisir le nom complet', 'Introduza o nome completo')}
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">Email Address</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                {tr('Email Address', 'Adresse e-mail', 'Endereço de E-mail')}
+              </label>
               <input
                 type="email"
                 required
@@ -359,67 +427,75 @@ export const EditProfilePage: React.FC<EditProfilePageProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">Country of Residence</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                {tr('Country of Residence', 'Pays de résidence', 'País de Residência')}
+              </label>
               <select
                 required
                 value={country}
                 onChange={(e) => setCountry(e.target.value)}
                 className="w-full bg-slate-950 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:ring-1 focus:ring-teal-400 transition-colors"
               >
-                <option value="">Select country...</option>
+                <option value="">{tr('Select country...', 'Sélectionner un pays...', 'Selecionar país...')}</option>
                 <option value="Ghana">Ghana</option>
                 <option value="Kenya">Kenya</option>
                 <option value="Nigeria">Nigeria</option>
-                <option value="South Africa">South Africa</option>
+                <option value="South Africa">{tr('South Africa', 'Afrique du Sud', 'África do Sul')}</option>
                 <option value="Rwanda">Rwanda</option>
-                <option value="Uganda">Uganda</option>
-                <option value="Tanzania">Tanzania</option>
-                <option value="Zambia">Zambia</option>
+                <option value="Uganda">{tr('Uganda', 'Ouganda', 'Uganda')}</option>
+                <option value="Tanzania">{tr('Tanzania', 'Tanzanie', 'Tanzânia')}</option>
+                <option value="Zambia">{tr('Zambia', 'Zambie', 'Zâmbia')}</option>
                 <option value="Zimbabwe">Zimbabwe</option>
-                <option value="Egypt">Egypt</option>
-                <option value="International / Other">International / Other</option>
+                <option value="Egypt">{tr('Egypt', 'Égypte', 'Egito')}</option>
+                <option value="International / Other">{tr('International / Other', 'International / Autre', 'Internacional / Outro')}</option>
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">City / Region</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                {tr('City / Region', 'Ville / Région', 'Cidade / Região')}
+              </label>
               <input
                 type="text"
                 required
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
                 className="w-full bg-slate-950 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:ring-1 focus:ring-teal-400 transition-colors"
-                placeholder="City or region"
+                placeholder={tr('City or region', 'Ville ou région', 'Cidade ou região')}
               />
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">Age Bracket</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                {tr('Age Bracket', 'Tranche d’âge', 'Faixa Etária')}
+              </label>
               <select
                 value={ageBand}
                 onChange={(e) => setAgeBand(e.target.value as UserProfile['ageBand'])}
                 className="w-full bg-slate-950 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:ring-1 focus:ring-teal-400 transition-colors"
               >
-                <option value="16-18 (Secondary)">16-18 (Secondary / High School)</option>
-                <option value="19-24 (University/Grad)">19-24 (University / Recent Graduate)</option>
-                <option value="25-34 (Early Career)">25-34 (Early / Mid-Career Professional)</option>
-                <option value="35+ (Experienced)">35+ (Experienced / Senior Specialist)</option>
+                <option value="16-18 (Secondary)">{tr('16-18 (Secondary / High School)', '16-18 (Secondaire / Lycée)', '16-18 (Ensino Secundário)')}</option>
+                <option value="19-24 (University/Grad)">{tr('19-24 (University / Recent Graduate)', '19-24 (Université / Jeune diplômé)', '19-24 (Universidade / Recém-Licenciado)')}</option>
+                <option value="25-34 (Early Career)">{tr('25-34 (Early / Mid-Career Professional)', '25-34 (Début / Milieu de carrière)', '25-34 (Início / Meio de Carreira)')}</option>
+                <option value="35+ (Experienced)">{tr('35+ (Experienced / Senior Specialist)', '35+ (Expérimenté / Spécialiste senior)', '35+ (Experiente / Especialista Sénior)')}</option>
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">Current Status</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                {tr('Current Status', 'Statut actuel', 'Situação Atual')}
+              </label>
               <select
                 value={currentStatus}
                 onChange={(e) => setCurrentStatus(e.target.value as UserProfile['currentStatus'])}
                 className="w-full bg-slate-950 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:ring-1 focus:ring-teal-400 transition-colors"
               >
-                <option value="University Student">University Student</option>
-                <option value="Graduate">Recent Graduate</option>
-                <option value="Secondary Student">Secondary Learner</option>
-                <option value="Employed Professional">Employed Professional</option>
-                <option value="Career Changer">Career Transitioner</option>
-                <option value="Entrepreneur">Founder / Entrepreneur</option>
+                <option value="University Student">{tr('University Student', 'Étudiant universitaire', 'Estudante Universitário')}</option>
+                <option value="Graduate">{tr('Recent Graduate', 'Jeune diplômé', 'Recém-Licenciado')}</option>
+                <option value="Secondary Student">{tr('Secondary Learner', 'Élève du secondaire', 'Estudante do Secundário')}</option>
+                <option value="Employed Professional">{tr('Employed Professional', 'Professionnel en activité', 'Profissional Empregado')}</option>
+                <option value="Career Changer">{tr('Career Transitioner', 'En reconversion professionnelle', 'Em Transição de Carreira')}</option>
+                <option value="Entrepreneur">{tr('Founder / Entrepreneur', 'Fondateur / Entrepreneur', 'Fundador / Empreendedor')}</option>
               </select>
             </div>
           </div>
@@ -427,33 +503,37 @@ export const EditProfilePage: React.FC<EditProfilePageProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Educational Discipline or Qualification
+                {tr('Educational Discipline or Qualification', 'Discipline académique ou diplôme', 'Área Académica ou Qualificação')}
               </label>
               <input
                 type="text"
                 value={educationalBackground}
                 onChange={(e) => setEducationalBackground(e.target.value)}
                 className="w-full bg-slate-950 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:ring-1 focus:ring-teal-400 transition-colors"
-                placeholder="e.g. BSc Computer Science, Diploma in Engineering"
+                placeholder={tr(
+                  'e.g. BSc Computer Science, Diploma in Engineering',
+                  'ex. Licence Informatique, Diplôme d’ingénieur',
+                  'ex. Licenciatura em Ciência da Computação, Engenharia'
+                )}
               />
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Affiliated Institution / Organization (Optional)
+                {tr('Affiliated Institution / Organization (Optional)', 'Établissement / Organisation affiliée (Optionnel)', 'Instituição / Organização Afiliada (Opcional)')}
               </label>
               <input
                 type="text"
                 value={organizationId}
                 onChange={(e) => setOrganizationId(e.target.value)}
                 className="w-full bg-slate-950 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:ring-1 focus:ring-teal-400 transition-colors"
-                placeholder="Institution, company, or ministry name"
+                placeholder={tr('Institution, company, or ministry name', 'Nom de l’université, entreprise ou ministère', 'Nome da instituição, empresa ou ministério')}
               />
             </div>
           </div>
 
           <div>
             <label className="block text-xs font-medium text-slate-300 mb-2">
-              Preferred Working Languages
+              {tr('Preferred Working Languages', 'Langues de travail préférées', 'Idiomas de Trabalho Preferidos')}
             </label>
             <div className="flex flex-wrap gap-2">
               {LANGUAGE_OPTIONS.map((lang) => {
@@ -478,7 +558,7 @@ export const EditProfilePage: React.FC<EditProfilePageProps> = ({
 
           <div>
             <label className="block text-xs font-medium text-slate-300 mb-2">
-              Priority Target Industries (Select all that apply)
+              {tr('Priority Target Industries (Select all that apply)', 'Secteurs cibles prioritaires (Sélection multiple)', 'Setores-Alvo Prioritários (Selecione os aplicáveis)')}
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {INDUSTRIES_LIST.map((ind) => {
@@ -494,26 +574,30 @@ export const EditProfilePage: React.FC<EditProfilePageProps> = ({
                         : 'bg-slate-950 text-slate-400 hover:bg-slate-850 hover:text-white'
                     }`}
                   >
-                    {ind}
+                    {translateIndustry(ind)}
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* AI CV / Academic Transcript Skill Extractor */}
+          {/* CV / Academic Transcript Skill Extractor */}
           <div className="p-5 bg-slate-950/60 rounded-2xl space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <span className="text-xs font-mono text-teal-400 uppercase font-bold block">
-                  AI CV &amp; Academic Transcript Skill Extractor
+                <span className="text-xs font-semibold text-teal-400 block">
+                  {tr('CV & Academic Transcript Skill Extractor', 'Extracteur de Compétences CV & Relevés', 'Extrator de Competências de CV e Histórico')}
                 </span>
                 <span className="text-[11px] text-slate-400">
-                  Paste CV text or upload a plain-text transcript (.txt/.md) to boost matching accuracy against ISCO-08 essential skills.
+                  {tr(
+                    'Paste CV text or upload a plain-text transcript (.txt/.md) to boost matching accuracy against ISCO-08 essential skills.',
+                    'Collez votre CV ou importez un relevé texte (.txt/.md) pour affiner la correspondance CITP-08.',
+                    'Cole o texto do seu CV ou carregue um documento (.txt/.md) para melhorar a precisão face às competências CIUO-08.'
+                  )}
                 </span>
               </div>
               <label className="px-3 py-1.5 text-[11px] font-semibold bg-slate-900 hover:bg-slate-800 text-slate-200 rounded-lg cursor-pointer shrink-0">
-                Upload .txt/.md
+                {tr('Upload .txt/.md', 'Importer .txt/.md', 'Carregar .txt/.md')}
                 <input
                   type="file"
                   accept=".txt,.md,.csv"
@@ -535,7 +619,11 @@ export const EditProfilePage: React.FC<EditProfilePageProps> = ({
               rows={3}
               value={cvText}
               onChange={(e) => setCvText(e.target.value)}
-              placeholder="Paste your CV summary, coursework, certifications, or technical competencies here..."
+              placeholder={tr(
+                'Paste your CV summary, coursework, certifications, or technical competencies here...',
+                'Collez ici votre résumé de CV, cours suivis, certifications ou compétences techniques...',
+                'Cole aqui o resumo do seu CV, disciplinas, certificações ou competências técnicas...'
+              )}
               className="w-full bg-slate-900 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-400"
             />
 
@@ -546,7 +634,9 @@ export const EditProfilePage: React.FC<EditProfilePageProps> = ({
                 disabled={extractingSkills}
                 className="px-4 py-2 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 disabled:opacity-60 rounded-xl transition-colors"
               >
-                {extractingSkills ? 'Extracting Competencies...' : 'Extract Skills with AI'}
+                {extractingSkills
+                  ? tr('Extracting Competencies...', 'Extraction en cours...', 'A extrair competências...')
+                  : tr('Extract Competencies', 'Extraire les compétences', 'Extrair Competências')}
               </button>
 
               <div className="flex items-center gap-2">
@@ -560,7 +650,7 @@ export const EditProfilePage: React.FC<EditProfilePageProps> = ({
                       handleAddManualSkill();
                     }
                   }}
-                  placeholder="Or add skill manually..."
+                  placeholder={tr('Or add skill manually...', 'Ou ajouter manuellement...', 'Ou adicionar manualmente...')}
                   className="bg-slate-900 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-400"
                 />
                 <button
@@ -568,7 +658,7 @@ export const EditProfilePage: React.FC<EditProfilePageProps> = ({
                   onClick={handleAddManualSkill}
                   className="px-3 py-1.5 text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl"
                 >
-                  + Add
+                  {tr('+ Add', '+ Ajouter', '+ Adicionar')}
                 </button>
               </div>
             </div>
@@ -582,7 +672,11 @@ export const EditProfilePage: React.FC<EditProfilePageProps> = ({
             {extractedSkills.length > 0 && (
               <div className="space-y-1.5 pt-1">
                 <span className="text-[11px] font-mono text-slate-400 uppercase block">
-                  Verified Profile Skills ({extractedSkills.length})
+                  {tr(
+                    `Verified Profile Skills (${extractedSkills.length})`,
+                    `Compétences vérifiées du profil (${extractedSkills.length})`,
+                    `Competências Verificadas do Perfil (${extractedSkills.length})`
+                  )}
                 </span>
                 <div className="flex flex-wrap gap-2">
                   {extractedSkills.map((sk) => (
@@ -597,7 +691,7 @@ export const EditProfilePage: React.FC<EditProfilePageProps> = ({
                           setExtractedSkills((prev) => prev.filter((item) => item !== sk))
                         }
                         className="text-teal-400 hover:text-rose-300"
-                        title="Remove skill"
+                        title={tr('Remove skill', 'Retirer la compétence', 'Remover competência')}
                       >
                         ✕
                       </button>
@@ -618,7 +712,11 @@ export const EditProfilePage: React.FC<EditProfilePageProps> = ({
                 className="mt-1 h-4 w-4 rounded bg-slate-900 border-none text-teal-500 focus:ring-teal-400 focus:ring-offset-slate-950"
               />
               <span className="text-xs text-slate-300 leading-relaxed">
-                I authorize Vantage to process my assessment data in compliance with South Africa’s POPIA, Nigeria’s NDPA, Kenya’s Data Protection Act, and GDPR. My individual results remain confidential and will never be disclosed to third-party employers without my explicit prior authorization.
+                {tr(
+                  'I authorize Vantage to process my assessment data in compliance with South Africa’s POPIA, Nigeria’s NDPA, Kenya’s Data Protection Act, and GDPR. My individual results remain confidential and will never be disclosed to third-party employers without my explicit prior authorization.',
+                  'J’autorise Vantage à traiter mes données d’évaluation conformément aux lois POPIA, NDPA, Data Protection Act du Kenya et RGPD. Mes résultats individuels restent confidentiels et ne seront jamais divulgués à des tiers sans mon accord préalable.',
+                  'Autorizo a Vantage a processar os meus dados de avaliação em conformidade com a POPIA, NDPA, Lei de Proteção de Dados do Quénia e RGPD. Os meus resultados individuais permanecem confidenciais e nunca serão divulgados a terceiros sem autorização prévia.'
+                )}
               </span>
             </label>
             {formError && (
@@ -634,14 +732,16 @@ export const EditProfilePage: React.FC<EditProfilePageProps> = ({
               onClick={onBack}
               className="px-4 py-2.5 text-xs font-medium text-slate-400 hover:text-white transition-colors"
             >
-              Cancel
+              {tr('Cancel', 'Annuler', 'Cancelar')}
             </button>
             <button
               type="submit"
               disabled={isSaving}
               className="px-6 py-2.5 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors shadow-sm disabled:opacity-60"
             >
-              {isSaving ? 'Saving Profile...' : 'Save Profile Changes'}
+              {isSaving
+                ? tr('Saving Profile...', 'Enregistrement...', 'A guardar perfil...')
+                : tr('Save Profile Changes', 'Enregistrer les modifications', 'Guardar Alterações do Perfil')}
             </button>
           </div>
         </form>

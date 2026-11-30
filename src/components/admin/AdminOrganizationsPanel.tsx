@@ -5,6 +5,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import { useI18n } from '../../services/i18nContext';
 import { OrganizationRecord, OrganizationType, OrgMemberRecord, AdminUserRecord } from '../../types';
 import { Building2, Plus, CheckCircle2, ShieldAlert, Edit3, Users, ArrowLeft } from 'lucide-react';
 
@@ -25,12 +26,43 @@ export const AdminOrganizationsPanel: React.FC<AdminOrganizationsPanelProps> = (
   onAddOrgMember,
   compactTables = false,
 }) => {
+  const { tr } = useI18n();
   const [editingOrg, setEditingOrg] = useState<OrganizationRecord | null>(null);
   const [isNewOrg, setIsNewOrg] = useState(false);
   const [selectedOrgIdForMembers, setSelectedOrgIdForMembers] = useState<string>(organizations[0]?.id || '');
   const [newMemberUserId, setNewMemberUserId] = useState<string>('');
   const [newMemberRole, setNewMemberRole] = useState<'owner' | 'admin' | 'evaluator' | 'member'>('admin');
   const [isSaving, setIsSaving] = useState(false);
+
+  const orgTypeLabel = (type: OrganizationType) => {
+    switch (type) {
+      case 'University':
+        return tr('University', 'Université', 'Universidade');
+      case 'Enterprise HR':
+        return tr('Enterprise HR', 'RH d’entreprise', 'RH corporativo');
+      case 'Vocational Academy':
+        return tr('Vocational Academy', 'Académie professionnelle', 'Academia profissional');
+      case 'Government Agency':
+        return tr('Government Agency', 'Agence gouvernementale', 'Agência governamental');
+      default:
+        return type;
+    }
+  };
+
+  const memberRoleLabel = (role: OrgMemberRecord['roleInOrg']) => {
+    switch (role) {
+      case 'owner':
+        return tr('Owner', 'Propriétaire', 'Proprietário');
+      case 'admin':
+        return tr('Admin', 'Admin', 'Admin');
+      case 'evaluator':
+        return tr('Evaluator', 'Évaluateur', 'Avaliador');
+      case 'member':
+        return tr('Member', 'Membre', 'Membro');
+      default:
+        return role;
+    }
+  };
 
   useEffect(() => {
     if (!selectedOrgIdForMembers && organizations.length > 0) {
@@ -102,7 +134,7 @@ export const AdminOrganizationsPanel: React.FC<AdminOrganizationsPanelProps> = (
           className="inline-flex items-center gap-2 text-xs font-semibold text-teal-400 hover:text-teal-300 transition-colors"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to Organizations</span>
+          <span>{tr('Back to Organizations', 'Retour aux organisations', 'Voltar para organizações')}</span>
         </button>
 
         <div className="bg-slate-900 rounded-2xl p-6 sm:p-8 space-y-6">
@@ -110,10 +142,16 @@ export const AdminOrganizationsPanel: React.FC<AdminOrganizationsPanelProps> = (
             <Building2 className="w-5 h-5 text-teal-400" />
             <div>
               <h2 className="text-lg font-bold text-white">
-                {isNewOrg ? 'Register Organization Tenant' : 'Edit Organization & License Seats'}
+                {isNewOrg
+                  ? tr('Register Organization Tenant', 'Enregistrer une organisation', 'Cadastrar organização')
+                  : tr('Edit Organization & License Seats', 'Modifier l’organisation et les licences', 'Editar organização e licenças')}
               </h2>
               <p className="text-xs text-slate-400">
-                Configure institutional tenant domain, licensing tier, and cohort seat allocation.
+                {tr(
+                  'Configure institutional tenant domain, licensing tier, and cohort seat allocation.',
+                  'Configurez le domaine de l’institution, le niveau de licence et l’allocation de places.',
+                  'Configure o domínio da instituição, o nível de licença e a alocação de vagas.'
+                )}
               </p>
             </div>
           </div>
@@ -121,7 +159,9 @@ export const AdminOrganizationsPanel: React.FC<AdminOrganizationsPanelProps> = (
           <form onSubmit={handleSave} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Organization Name</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Organization Name', 'Nom de l’organisation', 'Nome da organização')}
+                </label>
                 <input
                   type="text"
                   required
@@ -131,23 +171,27 @@ export const AdminOrganizationsPanel: React.FC<AdminOrganizationsPanelProps> = (
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Organization Type</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Organization Type', 'Type d’organisation', 'Tipo de organização')}
+                </label>
                 <select
                   value={editingOrg.type}
                   onChange={(e) => setEditingOrg({ ...editingOrg, type: e.target.value as OrganizationType })}
                   className="w-full bg-slate-950 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-400"
                 >
-                  <option value="University">University</option>
-                  <option value="Enterprise HR">Enterprise HR</option>
-                  <option value="Vocational Academy">Vocational Academy</option>
-                  <option value="Government Agency">Government Agency</option>
+                  <option value="University">{tr('University', 'Université', 'Universidade')}</option>
+                  <option value="Enterprise HR">{tr('Enterprise HR', 'RH d’entreprise', 'RH corporativo')}</option>
+                  <option value="Vocational Academy">{tr('Vocational Academy', 'Académie professionnelle', 'Academia profissional')}</option>
+                  <option value="Government Agency">{tr('Government Agency', 'Agence gouvernementale', 'Agência governamental')}</option>
                 </select>
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Domain</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Domain', 'Domaine', 'Domínio')}
+                </label>
                 <input
                   type="text"
                   value={editingOrg.domain}
@@ -157,7 +201,9 @@ export const AdminOrganizationsPanel: React.FC<AdminOrganizationsPanelProps> = (
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">License Tier</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('License Tier', 'Niveau de licence', 'Nível de licença')}
+                </label>
                 <input
                   type="text"
                   value={editingOrg.licenseTier}
@@ -169,7 +215,9 @@ export const AdminOrganizationsPanel: React.FC<AdminOrganizationsPanelProps> = (
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Country</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Country', 'Pays', 'País')}
+                </label>
                 <input
                   type="text"
                   value={editingOrg.country}
@@ -178,7 +226,9 @@ export const AdminOrganizationsPanel: React.FC<AdminOrganizationsPanelProps> = (
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Max Cohort Seats</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Max Cohort Seats', 'Places max de cohorte', 'Máx. de vagas na coorte')}
+                </label>
                 <input
                   type="number"
                   min={10}
@@ -190,7 +240,9 @@ export const AdminOrganizationsPanel: React.FC<AdminOrganizationsPanelProps> = (
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Active Seats</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Active Seats', 'Places actives', 'Vagas ativas')}
+                </label>
                 <input
                   type="number"
                   min={0}
@@ -209,14 +261,18 @@ export const AdminOrganizationsPanel: React.FC<AdminOrganizationsPanelProps> = (
                 onClick={() => setEditingOrg(null)}
                 className="px-4 py-2 text-xs text-slate-400 hover:text-white"
               >
-                Cancel
+                {tr('Cancel', 'Annuler', 'Cancelar')}
               </button>
               <button
                 type="submit"
                 disabled={isSaving}
                 className="px-5 py-2.5 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl"
               >
-                {isSaving ? 'Saving...' : isNewOrg ? 'Create Organization' : 'Save Changes'}
+                {isSaving
+                  ? tr('Saving...', 'Enregistrement...', 'Salvando...')
+                  : isNewOrg
+                  ? tr('Create Organization', 'Créer l’organisation', 'Criar organização')
+                  : tr('Save Changes', 'Enregistrer', 'Salvar alterações')}
               </button>
             </div>
           </form>
@@ -229,9 +285,15 @@ export const AdminOrganizationsPanel: React.FC<AdminOrganizationsPanelProps> = (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold text-white tracking-tight">Organizations & Licensing Tenants</h2>
+          <h2 className="text-lg font-bold text-white tracking-tight">
+            {tr('Organizations & Licensing Tenants', 'Organisations et licences partenaires', 'Organizações e locatários licenciados')}
+          </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Verify partner universities, enterprises, and ministries; allocate cohort seats and manage tenant evaluators.
+            {tr(
+              'Verify partner universities, enterprises, and ministries; allocate cohort seats and manage tenant evaluators.',
+              'Vérifiez les universités, entreprises et ministères partenaires ; allouez les places de cohorte et gérez les évaluateurs.',
+              'Verifique universidades, empresas e ministérios parceiros; aloque vagas de coortes e gerencie avaliadores.'
+            )}
           </p>
         </div>
 
@@ -240,7 +302,7 @@ export const AdminOrganizationsPanel: React.FC<AdminOrganizationsPanelProps> = (
           className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors shrink-0"
         >
           <Plus className="w-3.5 h-3.5" />
-          <span>Register Organization</span>
+          <span>{tr('Register Organization', 'Enregistrer une organisation', 'Cadastrar organização')}</span>
         </button>
       </div>
 
@@ -250,12 +312,12 @@ export const AdminOrganizationsPanel: React.FC<AdminOrganizationsPanelProps> = (
           <table className="w-full text-xs text-left">
             <thead>
               <tr className="text-slate-400 bg-slate-950/50">
-                <th className="py-3.5 px-4 font-medium">Organization</th>
-                <th className="py-3.5 px-4 font-medium">Type &amp; Tier</th>
-                <th className="py-3.5 px-4 font-medium">Location</th>
-                <th className="py-3.5 px-4 font-medium">Seat Utilization</th>
-                <th className="py-3.5 px-4 font-medium">Verification</th>
-                <th className="py-3.5 px-4 font-medium text-right">Actions</th>
+                <th className="py-3.5 px-4 font-medium">{tr('Organization', 'Organisation', 'Organização')}</th>
+                <th className="py-3.5 px-4 font-medium">{tr('Type & Tier', 'Type et licence', 'Tipo e nível')}</th>
+                <th className="py-3.5 px-4 font-medium">{tr('Location', 'Localisation', 'Localização')}</th>
+                <th className="py-3.5 px-4 font-medium">{tr('Seat Utilization', 'Utilisation des places', 'Uso de vagas')}</th>
+                <th className="py-3.5 px-4 font-medium">{tr('Verification', 'Vérification', 'Verificação')}</th>
+                <th className="py-3.5 px-4 font-medium text-right">{tr('Actions', 'Actions', 'Ações')}</th>
               </tr>
             </thead>
             <tbody>
@@ -277,7 +339,7 @@ export const AdminOrganizationsPanel: React.FC<AdminOrganizationsPanelProps> = (
                       </div>
                     </td>
                     <td className={`${cellPad} px-4`}>
-                      <div className="text-slate-200 font-medium">{org.type}</div>
+                      <div className="text-slate-200 font-medium">{orgTypeLabel(org.type)}</div>
                       <div className="text-[11px] text-slate-400">{org.licenseTier}</div>
                     </td>
                     <td className={`${cellPad} px-4 text-slate-300`}>
@@ -298,17 +360,17 @@ export const AdminOrganizationsPanel: React.FC<AdminOrganizationsPanelProps> = (
                         className={`inline-flex items-center gap-1.5 text-[11px] font-mono ${
                           org.verified ? 'text-emerald-400' : 'text-amber-400'
                         }`}
-                        title="Toggle verification status"
+                        title={tr('Toggle verification status', 'Basculer le statut de vérification', 'Alternar status de verificação')}
                       >
                         {org.verified ? (
                           <>
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>Verified</span>
+                            <span>{tr('Verified', 'Vérifiée', 'Verificada')}</span>
                           </>
                         ) : (
                           <>
                             <ShieldAlert className="w-3.5 h-3.5" />
-                            <span>Pending KYC</span>
+                            <span>{tr('Pending KYC', 'KYC en attente', 'KYC pendente')}</span>
                           </>
                         )}
                       </button>
@@ -319,7 +381,7 @@ export const AdminOrganizationsPanel: React.FC<AdminOrganizationsPanelProps> = (
                           onClick={() => setSelectedOrgIdForMembers(org.id)}
                           className="px-2.5 py-1 rounded-lg bg-slate-950 text-slate-300 hover:text-teal-400 text-[11px]"
                         >
-                          Members
+                          {tr('Members', 'Membres', 'Membros')}
                         </button>
                         <button
                           onClick={() => {
@@ -327,7 +389,7 @@ export const AdminOrganizationsPanel: React.FC<AdminOrganizationsPanelProps> = (
                             setEditingOrg({ ...org });
                           }}
                           className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-950"
-                          title="Edit organization"
+                          title={tr('Edit organization', 'Modifier l’organisation', 'Editar organização')}
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                         </button>
@@ -340,7 +402,11 @@ export const AdminOrganizationsPanel: React.FC<AdminOrganizationsPanelProps> = (
               {organizations.length === 0 && (
                 <tr>
                   <td colSpan={6} className="py-10 text-center text-slate-500">
-                    No organizations provisioned yet. Register a tenant or complete an institutional checkout to populate this table.
+                    {tr(
+                      'No organizations provisioned yet. Register a tenant or complete an institutional checkout to populate this table.',
+                      'Aucune organisation provisionnée pour le moment. Enregistrez un partenaire ou finalisez un paiement institutionnel pour alimenter ce tableau.',
+                      'Nenhuma organização provisionada ainda. Cadastre um parceiro ou conclua uma contratação institucional para preencher esta tabela.'
+                    )}
                   </td>
                 </tr>
               )}
@@ -355,8 +421,16 @@ export const AdminOrganizationsPanel: React.FC<AdminOrganizationsPanelProps> = (
           <div className="flex items-center gap-2">
             <Users className="w-4 h-4 text-cyan-400" />
             <div>
-              <h3 className="text-sm font-bold text-white">Tenant Membership Registry</h3>
-              <p className="text-xs text-slate-400">Map owners, admins, and evaluators to an institutional tenant.</p>
+              <h3 className="text-sm font-bold text-white">
+                {tr('Tenant Membership Registry', 'Registre des membres par organisation', 'Registro de membros da organização')}
+              </h3>
+              <p className="text-xs text-slate-400">
+                {tr(
+                  'Map owners, admins, and evaluators to an institutional tenant.',
+                  'Associez propriétaires, administrateurs et évaluateurs à une organisation.',
+                  'Associe proprietários, administradores e avaliadores a uma organização institucional.'
+                )}
+              </p>
             </div>
           </div>
 
@@ -379,7 +453,9 @@ export const AdminOrganizationsPanel: React.FC<AdminOrganizationsPanelProps> = (
             onChange={(e) => setNewMemberUserId(e.target.value)}
             className="sm:col-span-6 bg-slate-950 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-400"
           >
-            <option value="">Select user to assign to tenant...</option>
+            <option value="">
+              {tr('Select user to assign to tenant...', 'Sélectionner un utilisateur à rattacher...', 'Selecionar usuário para vincular...')}
+            </option>
             {users.map((u) => (
               <option key={u.id} value={u.id}>
                 {u.fullName} ({u.email}) — {u.role}
@@ -391,17 +467,17 @@ export const AdminOrganizationsPanel: React.FC<AdminOrganizationsPanelProps> = (
             onChange={(e) => setNewMemberRole(e.target.value as any)}
             className="sm:col-span-3 bg-slate-950 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-400"
           >
-            <option value="owner">Role: Owner</option>
-            <option value="admin">Role: Admin</option>
-            <option value="evaluator">Role: Evaluator</option>
-            <option value="member">Role: Member</option>
+            <option value="owner">{tr('Role: Owner', 'Rôle : Propriétaire', 'Função: Proprietário')}</option>
+            <option value="admin">{tr('Role: Admin', 'Rôle : Admin', 'Função: Admin')}</option>
+            <option value="evaluator">{tr('Role: Evaluator', 'Rôle : Évaluateur', 'Função: Avaliador')}</option>
+            <option value="member">{tr('Role: Member', 'Rôle : Membre', 'Função: Membro')}</option>
           </select>
           <button
             type="submit"
             disabled={!newMemberUserId}
             className="sm:col-span-3 px-4 py-2 text-xs font-semibold text-slate-950 bg-cyan-400 hover:bg-cyan-300 disabled:opacity-40 rounded-xl transition-colors"
           >
-            Assign Member
+            {tr('Assign Member', 'Associer le membre', 'Vincular membro')}
           </button>
         </form>
 
@@ -413,11 +489,17 @@ export const AdminOrganizationsPanel: React.FC<AdminOrganizationsPanelProps> = (
                   <span className="font-semibold text-white">{m.userName || m.userId}</span>
                   <span className="text-slate-400 font-mono ml-2">{m.userEmail}</span>
                 </div>
-                <span className="font-mono text-teal-400 uppercase text-[11px]">{m.roleInOrg}</span>
+                <span className="font-mono text-teal-400 uppercase text-[11px]">{memberRoleLabel(m.roleInOrg)}</span>
               </div>
             ))
           ) : (
-            <p className="text-xs text-slate-500 py-3">No members currently assigned to this tenant.</p>
+            <p className="text-xs text-slate-500 py-3">
+              {tr(
+                'No members currently assigned to this tenant.',
+                'Aucun membre actuellement rattaché à cette organisation.',
+                'Nenhum membro vinculado a esta organização no momento.'
+              )}
+            </p>
           )}
         </div>
       </div>

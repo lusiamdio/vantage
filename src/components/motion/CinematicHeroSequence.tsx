@@ -8,8 +8,9 @@
  * 9.5-12s: Gentle 5% camera push-in & soft loop-back to constellation
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { motion, useReducedMotion, useScroll, useTransform } from 'motion/react';
+import { useI18n } from '../../services/i18nContext';
 
 interface ParticleSpec {
   constellationAngle: number;
@@ -72,9 +73,9 @@ export const CinematicHeroSequence: React.FC<{
   occupationsCount?: number;
   onStartAssessment?: () => void;
 }> = ({ assessedCount = 0, occupationsCount = 0, onStartAssessment }) => {
+  const { tr } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const prefersReduced = useReducedMotion();
-  const [phaseLabel, setPhaseLabel] = useState<'Constellation' | 'Human Profile' | 'Triadic Radar'>('Constellation');
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -140,16 +141,14 @@ export const CinematicHeroSequence: React.FC<{
     resize();
     window.addEventListener('resize', resize);
 
-    let lastBadge = '';
-
     const drawFrame = (timeMs: number) => {
       ctx.clearRect(0, 0, width, height);
 
       // 12-second loop cycle
       const cycleSec = prefersReduced ? 7.5 : (timeMs / 1000) % 12;
-      const scaleDim = Math.min(width * 0.42, height * 0.46);
+      const scaleDim = Math.min(width * 0.36, height * 0.49);
       const cx = width * 0.5;
-      const cy = height * 0.5;
+      const cy = height * 0.51;
 
       // Camera 5% push-in across sequence
       const pushIn = prefersReduced ? 1.02 : 1 + 0.05 * Math.sin((cycleSec / 12) * Math.PI);
@@ -163,26 +162,14 @@ export const CinematicHeroSequence: React.FC<{
         // Opening point of light -> rotating constellation
         toHead = 0;
         threadWeight = 0;
-        if (lastBadge !== 'Constellation') {
-          lastBadge = 'Constellation';
-          setPhaseLabel('Constellation');
-        }
       } else if (cycleSec < 6.0) {
         // Resolve constellation into human head particle silhouette
         toHead = easeInOutSine((cycleSec - 3.0) / 2.2);
         threadWeight = Math.max(0, (cycleSec - 4.8) / 1.2) * 0.35;
-        if (lastBadge !== 'Human Profile') {
-          lastBadge = 'Human Profile';
-          setPhaseLabel('Human Profile');
-        }
       } else if (cycleSec < 9.5) {
         // Colored threads weave & settle into radar-chart inside silhouette
         toHead = 1;
         threadWeight = easeInOutSine(Math.min(1, (cycleSec - 6.0) / 1.8));
-        if (lastBadge !== 'Triadic Radar') {
-          lastBadge = 'Triadic Radar';
-          setPhaseLabel('Triadic Radar');
-        }
       } else {
         // Soft loop back to opening constellation
         const backProgress = easeInOutSine((cycleSec - 9.5) / 2.5);
@@ -332,54 +319,72 @@ export const CinematicHeroSequence: React.FC<{
   }, [prefersReduced]);
 
   return (
-    <div className="relative w-full rounded-3xl overflow-hidden vantage-glass shadow-2xl border border-white/5">
+    <div className="relative w-full rounded-3xl overflow-hidden vantage-glass shadow-2xl">
       {/* Three-layer calm parallax depth backdrop */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#0B1026] via-[#0E1535] to-[#0B1026]"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#0B1026] via-[#0E1535] to-[#0B1026]"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-24 right-1/4 w-96 h-96 rounded-full bg-[#2DD4BF]/8 blur-[120px]"
+        className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[520px] h-[260px] rounded-full bg-[#2DD4BF]/8 blur-[120px]"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -bottom-24 left-1/4 w-80 h-80 rounded-full bg-[#F5B544]/8 blur-[120px]"
+        className="pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2 w-[420px] h-[220px] rounded-full bg-[#F5B544]/7 blur-[120px]"
       />
 
-      <div className="relative w-full h-72 sm:h-96 md:h-[430px]">
+      {/* Unobstructed centered particle stage */}
+      <div className="relative w-full h-64 sm:h-80 md:h-[350px] pt-4">
         <canvas ref={canvasRef} className="w-full h-full block" />
+      </div>
 
-        {/* Layered Caption & Phase Strip (unboxed clean metadata, WCAG AA contrast) */}
-        <div className="absolute bottom-5 left-5 right-5 sm:bottom-7 sm:left-8 sm:right-8 flex flex-col md:flex-row md:items-end justify-between gap-4 pointer-events-none">
-          <div className="space-y-1.5 max-w-xl">
-            <div className="flex items-center gap-2 text-[11px] font-mono text-[#2DD4BF] uppercase tracking-widest">
-              <span>Psychometric Synthesis</span>
+      {/* Centered lower synthesis bar (borderless) */}
+      <div className="relative z-10 px-6 sm:px-10 py-5 bg-[#0B1026]/55 flex flex-col items-center text-center gap-2">
+        <h2 className="text-base sm:text-xl font-bold text-white tracking-tight text-balance">
+          {tr(
+            'Five-Factor Personality, Cognitive Style & Values in Resonance',
+            'Personnalité en Cinq Facteurs, Style Cognitif & Valeurs en Résonance',
+            'Personalidade dos Cinco Fatores, Estilo Cognitivo e Valores em Ressonância'
+          )}
+        </h2>
+        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-slate-400">
+          <span className="text-[#2DD4BF] font-medium">
+            {tr('Personality Matrix', 'Matrice de Personnalité', 'Matriz de Personalidade')}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span className="text-[#F5B544] font-medium">
+            {tr('Cognitive Fluidity', 'Fluidité Cognitive', 'Fluidez Cognitiva')}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span className="text-sky-400 font-medium">
+            {tr('Vocational Values', 'Valeurs Professionnelles', 'Valores Vocacionais')}
+          </span>
+          {(assessedCount > 0 || occupationsCount > 0) && (
+            <>
               <span aria-hidden="true">·</span>
-              <span className="text-[#F5B544]">{phaseLabel}</span>
-            </div>
-            <h2 className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-white tracking-tight">
-              Five-Factor Personality, Cognitive Style &amp; Values in Resonance
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Calibrated psychometric trajectories driven exclusively by verified candidate responses across{' '}
-              <span className="font-mono tabular-nums text-white">{assessedCount.toLocaleString()}</span> assessments and{' '}
-              <span className="font-mono tabular-nums text-white">{occupationsCount.toLocaleString()}</span> indexed roles.
-            </p>
-          </div>
-
-          {onStartAssessment && (
-            <div className="pointer-events-auto shrink-0">
-              <button
-                type="button"
-                onClick={onStartAssessment}
-                className="px-5 py-2.5 text-xs font-bold rounded-xl bg-[#0B1026]/85 hover:bg-[#0B1026] text-[#2DD4BF] hover:text-white border border-[#2DD4BF]/30 transition-colors shadow-lg whitespace-nowrap"
-              >
-                Launch Live Battery →
-              </button>
-            </div>
+              <span>
+                <span className="font-mono tabular-nums text-slate-200">{assessedCount.toLocaleString()}</span>{' '}
+                {tr('assessments', 'bilans', 'avaliações')} /{' '}
+                <span className="font-mono tabular-nums text-slate-200">{occupationsCount.toLocaleString()}</span>{' '}
+                {tr('roles', 'métiers', 'funções')}
+              </span>
+            </>
           )}
         </div>
+        {onStartAssessment && (
+          <button
+            type="button"
+            onClick={onStartAssessment}
+            className="mt-1 text-xs font-semibold text-[#2DD4BF] hover:text-white transition-colors"
+          >
+            {tr(
+              'Explore live assessment battery →',
+              'Explorer la batterie d’évaluation en direct →',
+              'Explorar bateria de avaliação ao vivo →'
+            )}
+          </button>
+        )}
       </div>
     </div>
   );

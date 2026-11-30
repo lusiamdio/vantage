@@ -5,6 +5,7 @@
  */
 
 import React, { useState } from 'react';
+import { useI18n } from '../../services/i18nContext';
 import { AssessmentSection, AssessmentQuestion, QuestionFormat } from '../../types';
 import { ASSESSMENT_METADATA_LIST } from '../../data/assessments';
 import { Sliders, Plus, Edit3, Trash2, ArrowLeft } from 'lucide-react';
@@ -24,12 +25,21 @@ export const AdminPsychometricsPanel: React.FC<AdminPsychometricsPanelProps> = (
   onUpdateSectionMeta,
   compactTables = false,
 }) => {
+  const { tr } = useI18n();
   const [activeSectionId, setActiveSectionId] = useState<string>(sections[0]?.id || 'sec_big_five');
   const [editingQuestion, setEditingQuestion] = useState<AssessmentQuestion | null>(null);
   const [isNewQuestion, setIsNewQuestion] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   const selectedSection = sections.find((s) => s.id === activeSectionId) || sections[0];
+
+  const difStatusLabel = (status?: string) => {
+    const val = status || 'Invariant (Zero Bias)';
+    if (val === 'Invariant (Zero Bias)') return tr('Invariant (Zero Bias)', 'Invariant (zéro biais)', 'Invariante (viés zero)');
+    if (val === 'Under Review') return tr('Under Review', 'En révision', 'Em revisão');
+    if (val === 'Quarantined') return tr('Quarantined', 'En quarantaine', 'Em quarentena');
+    return val;
+  };
 
   const openNewQuestionForm = () => {
     if (!selectedSection) return;
@@ -82,22 +92,30 @@ export const AdminPsychometricsPanel: React.FC<AdminPsychometricsPanelProps> = (
           className="inline-flex items-center gap-2 text-xs font-semibold text-teal-400 hover:text-teal-300 transition-colors"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to 2PL-IRT Item Bank</span>
+          <span>{tr('Back to 2PL-IRT Item Bank', 'Retour à la banque d’items 2PL-TRI', 'Voltar ao banco de itens 2PL-TRI')}</span>
         </button>
 
         <div className="bg-slate-900 rounded-2xl p-6 sm:p-8 space-y-6">
           <div>
             <h2 className="text-lg font-bold text-white">
-              {isNewQuestion ? 'Add Psychometric Item' : `Calibrate Item: ${editingQuestion.id}`}
+              {isNewQuestion
+                ? tr('Add Psychometric Item', 'Ajouter un item psychométrique', 'Adicionar item psicométrico')
+                : tr(`Calibrate Item: ${editingQuestion.id}`, `Calibrer l’item : ${editingQuestion.id}`, `Calibrar item: ${editingQuestion.id}`)}
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Tune 2PL-IRT discrimination (a), difficulty (b), reverse scoring, and DIF fairness classification.
+              {tr(
+                'Tune 2PL-IRT discrimination (a), difficulty (b), reverse scoring, and DIF fairness classification.',
+                'Ajustez la discrimination 2PL-TRI (a), la difficulté (b), l’inversion de score et la classification d’équité DIF.',
+                'Ajuste discriminação 2PL-TRI (a), dificuldade (b), pontuação reversa e classificação de equidade DIF.'
+              )}
             </p>
           </div>
 
           <form onSubmit={handleSaveQuestion} className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">Question Prompt</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                {tr('Question Prompt', 'Énoncé de l’item', 'Enunciado da questão')}
+              </label>
               <textarea
                 rows={3}
                 required
@@ -109,7 +127,9 @@ export const AdminPsychometricsPanel: React.FC<AdminPsychometricsPanelProps> = (
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Dimension</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Dimension', 'Dimension', 'Dimensão')}
+                </label>
                 <input
                   type="text"
                   required
@@ -119,7 +139,9 @@ export const AdminPsychometricsPanel: React.FC<AdminPsychometricsPanelProps> = (
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Format</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Format', 'Format', 'Formato')}
+                </label>
                 <select
                   value={editingQuestion.format}
                   onChange={(e) =>
@@ -127,19 +149,21 @@ export const AdminPsychometricsPanel: React.FC<AdminPsychometricsPanelProps> = (
                   }
                   className="w-full bg-slate-950 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-400"
                 >
-                  <option value="likert_5">Likert 5-Point</option>
-                  <option value="likert_7">Likert 7-Point</option>
-                  <option value="multiple_choice">Multiple Choice</option>
-                  <option value="numerical_problem">Numerical Problem</option>
-                  <option value="abstract_pattern">Abstract Pattern</option>
-                  <option value="scenario_judgement">Scenario Judgement</option>
+                  <option value="likert_5">{tr('Likert 5-Point', 'Échelle de Likert 5 points', 'Likert 5 pontos')}</option>
+                  <option value="likert_7">{tr('Likert 7-Point', 'Échelle de Likert 7 points', 'Likert 7 pontos')}</option>
+                  <option value="multiple_choice">{tr('Multiple Choice', 'Choix multiple', 'Múltipla escolha')}</option>
+                  <option value="numerical_problem">{tr('Numerical Problem', 'Problème numérique', 'Problema numérico')}</option>
+                  <option value="abstract_pattern">{tr('Abstract Pattern', 'Raisonnement abstrait', 'Padrão abstrato')}</option>
+                  <option value="scenario_judgement">{tr('Scenario Judgement', 'Jugement situationnel', 'Julgamento situacional')}</option>
                 </select>
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">IRT Discrimination (a)</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('IRT Discrimination (a)', 'Discrimination TRI (a)', 'Discriminação TRI (a)')}
+                </label>
                 <input
                   type="number"
                   step="0.05"
@@ -156,7 +180,9 @@ export const AdminPsychometricsPanel: React.FC<AdminPsychometricsPanelProps> = (
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">IRT Difficulty (b)</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('IRT Difficulty (b)', 'Difficulté TRI (b)', 'Dificuldade TRI (b)')}
+                </label>
                 <input
                   type="number"
                   step="0.1"
@@ -173,15 +199,17 @@ export const AdminPsychometricsPanel: React.FC<AdminPsychometricsPanelProps> = (
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">DIF Status</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('DIF Status', 'Statut DIF', 'Status DIF')}
+                </label>
                 <select
                   value={editingQuestion.difStatus || 'Invariant (Zero Bias)'}
                   onChange={(e) => setEditingQuestion({ ...editingQuestion, difStatus: e.target.value })}
                   className="w-full bg-slate-950 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-400"
                 >
-                  <option value="Invariant (Zero Bias)">Invariant (Zero Bias)</option>
-                  <option value="Under Review">Under Review</option>
-                  <option value="Quarantined">Quarantined</option>
+                  <option value="Invariant (Zero Bias)">{tr('Invariant (Zero Bias)', 'Invariant (zéro biais)', 'Invariante (viés zero)')}</option>
+                  <option value="Under Review">{tr('Under Review', 'En révision', 'Em revisão')}</option>
+                  <option value="Quarantined">{tr('Quarantined', 'En quarantaine', 'Em quarentena')}</option>
                 </select>
               </div>
             </div>
@@ -195,7 +223,7 @@ export const AdminPsychometricsPanel: React.FC<AdminPsychometricsPanelProps> = (
                 }
                 className="rounded bg-slate-950 border-none text-teal-400"
               />
-              <span>Reverse-scored psychometric item</span>
+              <span>{tr('Reverse-scored psychometric item', 'Item psychométrique à cotation inversée', 'Item psicométrico com pontuação reversa')}</span>
             </label>
 
             <div className="flex items-center justify-end gap-3 pt-3">
@@ -204,14 +232,16 @@ export const AdminPsychometricsPanel: React.FC<AdminPsychometricsPanelProps> = (
                 onClick={() => setEditingQuestion(null)}
                 className="px-4 py-2 text-xs text-slate-400 hover:text-white"
               >
-                Cancel
+                {tr('Cancel', 'Annuler', 'Cancelar')}
               </button>
               <button
                 type="submit"
                 disabled={isSaving}
                 className="px-5 py-2.5 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl"
               >
-                {isSaving ? 'Calibrating...' : 'Save Item'}
+                {isSaving
+                  ? tr('Calibrating...', 'Calibrage...', 'Calibrando...')
+                  : tr('Save Item', 'Enregistrer l’item', 'Salvar item')}
               </button>
             </div>
           </form>
@@ -224,9 +254,15 @@ export const AdminPsychometricsPanel: React.FC<AdminPsychometricsPanelProps> = (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold text-white tracking-tight">Assessment Engine & 2PL-IRT Item Bank</h2>
+          <h2 className="text-lg font-bold text-white tracking-tight">
+            {tr('Assessment Engine & 2PL-IRT Item Bank', 'Moteur d’évaluation et banque d’items 2PL-TRI', 'Motor de avaliação e banco de itens 2PL-TRI')}
+          </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Calibrate live psychometric sections, add/edit test items, tune 2PL-IRT parameters (a, b), and verify DIF status.
+            {tr(
+              'Calibrate live psychometric sections, add/edit test items, tune 2PL-IRT parameters (a, b), and verify DIF status.',
+              'Calibrez les sections psychométriques, ajoutez ou modifiez les items, ajustez les paramètres 2PL-TRI (a, b) et vérifiez l’équité DIF.',
+              'Calibre seções psicométricas, adicione ou edite itens, ajuste parâmetros 2PL-TRI (a, b) e verifique o status DIF.'
+            )}
           </p>
         </div>
 
@@ -235,22 +271,28 @@ export const AdminPsychometricsPanel: React.FC<AdminPsychometricsPanelProps> = (
           className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors shrink-0"
         >
           <Plus className="w-3.5 h-3.5" />
-          <span>Add Calibrated Item</span>
+          <span>{tr('Add Calibrated Item', 'Ajouter un item calibré', 'Adicionar item calibrado')}</span>
         </button>
       </div>
 
       {/* Instrument Version & Reliability Registry */}
       <div className="bg-slate-900 rounded-2xl p-6">
-        <h3 className="text-sm font-bold text-white mb-4">Published Instrument Batteries & Reliability Norms</h3>
+        <h3 className="text-sm font-bold text-white mb-4">
+          {tr(
+            'Published Instrument Batteries & Reliability Norms',
+            'Batteries d’instruments publiées et normes de fidélité',
+            'Baterias de instrumentos publicadas e normas de confiabilidade'
+          )}
+        </h3>
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead>
               <tr className="text-slate-400 bg-slate-950/50">
-                <th className="py-2.5 px-3 font-medium">Instrument</th>
-                <th className="py-2.5 px-3 font-medium">Version</th>
-                <th className="py-2.5 px-3 font-medium">Scientific Model</th>
-                <th className="py-2.5 px-3 font-medium text-right">Cronbach’s α</th>
-                <th className="py-2.5 px-3 font-medium text-right">Est. Time</th>
+                <th className="py-2.5 px-3 font-medium">{tr('Instrument', 'Instrument', 'Instrumento')}</th>
+                <th className="py-2.5 px-3 font-medium">{tr('Version', 'Version', 'Versão')}</th>
+                <th className="py-2.5 px-3 font-medium">{tr('Scientific Model', 'Modèle scientifique', 'Modelo científico')}</th>
+                <th className="py-2.5 px-3 font-medium text-right">{tr('Cronbach’s α', 'Alpha de Cronbach', 'Alfa de Cronbach')}</th>
+                <th className="py-2.5 px-3 font-medium text-right">{tr('Est. Time', 'Durée est.', 'Tempo est.')}</th>
               </tr>
             </thead>
             <tbody>
@@ -310,10 +352,10 @@ export const AdminPsychometricsPanel: React.FC<AdminPsychometricsPanelProps> = (
                 }
                 className="rounded bg-slate-950 border-none text-teal-400"
               />
-              <span>Strict Timer</span>
+              <span>{tr('Strict Timer', 'Minuteur strict', 'Cronômetro estrito')}</span>
             </label>
             <div className="flex items-center gap-1.5">
-              <span className="text-slate-400">Minutes:</span>
+              <span className="text-slate-400">{tr('Minutes:', 'Minutes :', 'Minutos:')}</span>
               <input
                 type="number"
                 min={1}
@@ -339,12 +381,12 @@ export const AdminPsychometricsPanel: React.FC<AdminPsychometricsPanelProps> = (
             <table className="w-full text-xs text-left">
               <thead>
                 <tr className="text-slate-400 bg-slate-950/50">
-                  <th className="py-3 px-4 font-medium">Item ID & Dimension</th>
-                  <th className="py-3 px-4 font-medium">Prompt</th>
-                  <th className="py-3 px-4 font-medium">Format</th>
-                  <th className="py-3 px-4 font-medium text-right">2PL-IRT (a / b)</th>
-                  <th className="py-3 px-4 font-medium">DIF Status</th>
-                  <th className="py-3 px-4 font-medium text-right">Actions</th>
+                  <th className="py-3 px-4 font-medium">{tr('Item ID & Dimension', 'ID et dimension', 'ID e dimensão')}</th>
+                  <th className="py-3 px-4 font-medium">{tr('Prompt', 'Énoncé', 'Enunciado')}</th>
+                  <th className="py-3 px-4 font-medium">{tr('Format', 'Format', 'Formato')}</th>
+                  <th className="py-3 px-4 font-medium text-right">{tr('2PL-IRT (a / b)', '2PL-TRI (a / b)', '2PL-TRI (a / b)')}</th>
+                  <th className="py-3 px-4 font-medium">{tr('DIF Status', 'Statut DIF', 'Status DIF')}</th>
+                  <th className="py-3 px-4 font-medium text-right">{tr('Actions', 'Actions', 'Ações')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -359,7 +401,9 @@ export const AdminPsychometricsPanel: React.FC<AdminPsychometricsPanelProps> = (
                       <td className={`${cellPad} px-4 text-slate-200 max-w-md`}>
                         <div className="line-clamp-2">{q.prompt}</div>
                         {q.isReverseScored && (
-                          <span className="text-[10px] font-mono text-amber-400">Reverse-Scored</span>
+                          <span className="text-[10px] font-mono text-amber-400">
+                            {tr('Reverse-Scored', 'Cotation inversée', 'Pontuação reversa')}
+                          </span>
                         )}
                       </td>
                       <td className={`${cellPad} px-4 font-mono text-slate-400 text-[11px]`}>{q.format}</td>
@@ -376,7 +420,7 @@ export const AdminPsychometricsPanel: React.FC<AdminPsychometricsPanelProps> = (
                               : 'text-emerald-400'
                           }`}
                         >
-                          {q.difStatus || 'Invariant (Zero Bias)'}
+                          {difStatusLabel(q.difStatus)}
                         </span>
                       </td>
                       <td className={`${cellPad} px-4 text-right`}>
@@ -387,14 +431,14 @@ export const AdminPsychometricsPanel: React.FC<AdminPsychometricsPanelProps> = (
                               setEditingQuestion({ ...q });
                             }}
                             className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-950"
-                            title="Edit psychometric item"
+                            title={tr('Edit psychometric item', 'Modifier l’item', 'Editar item psicométrico')}
                           >
                             <Edit3 className="w-3.5 h-3.5" />
                           </button>
                           <button
                             onClick={() => onDeleteQuestion(selectedSection.id, q.id)}
                             className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-slate-950"
-                            title="Delete item"
+                            title={tr('Delete item', 'Supprimer l’item', 'Excluir item')}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>

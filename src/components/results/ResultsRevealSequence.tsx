@@ -13,6 +13,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import { AssessmentResultRecord, UserProfile } from '../../types';
 import { generateHarmonicPredictiveProfile } from '../../services/predictiveEngine';
 import { TabularCounter } from '../motion/KineticTypography';
+import { useI18n } from '../../services/i18nContext';
 
 interface ResultsRevealSequenceProps {
   results: AssessmentResultRecord;
@@ -41,6 +42,7 @@ export const ResultsRevealSequence: React.FC<ResultsRevealSequenceProps> = ({
   userProfile,
   onCompleteReveal,
 }) => {
+  const { tr } = useI18n();
   const prefersReduced = useReducedMotion();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [stage, setStage] = useState<'spiral' | 'radar' | 'headline' | 'cards'>(
@@ -54,20 +56,20 @@ export const ResultsRevealSequence: React.FC<ResultsRevealSequenceProps> = ({
 
   const traits = useMemo(
     () => [
-      { key: 'openness', label: 'Openness', sten: results.bigFive.openness.sten, pct: results.bigFive.openness.percentile },
-      { key: 'conscientiousness', label: 'Conscientiousness', sten: results.bigFive.conscientiousness.sten, pct: results.bigFive.conscientiousness.percentile },
-      { key: 'extraversion', label: 'Extraversion', sten: results.bigFive.extraversion.sten, pct: results.bigFive.extraversion.percentile },
-      { key: 'agreeableness', label: 'Agreeableness', sten: results.bigFive.agreeableness.sten, pct: results.bigFive.agreeableness.percentile },
-      { key: 'emotionalStability', label: 'Stability', sten: results.bigFive.emotionalStability.sten, pct: results.bigFive.emotionalStability.percentile },
+      { key: 'openness', label: tr('Openness', 'Ouverture', 'Abertura'), sten: results.bigFive.openness.sten, pct: results.bigFive.openness.percentile },
+      { key: 'conscientiousness', label: tr('Conscientiousness', 'Conscience', 'Conscienciosidade'), sten: results.bigFive.conscientiousness.sten, pct: results.bigFive.conscientiousness.percentile },
+      { key: 'extraversion', label: tr('Extraversion', 'Extraversion', 'Extroversão'), sten: results.bigFive.extraversion.sten, pct: results.bigFive.extraversion.percentile },
+      { key: 'agreeableness', label: tr('Agreeableness', 'Agréabilité', 'Amabilidade'), sten: results.bigFive.agreeableness.sten, pct: results.bigFive.agreeableness.percentile },
+      { key: 'emotionalStability', label: tr('Stability', 'Stabilité', 'Estabilidade'), sten: results.bigFive.emotionalStability.sten, pct: results.bigFive.emotionalStability.percentile },
     ],
-    [results]
+    [results, tr]
   );
 
   const dominantTrait = useMemo(() => {
     return traits.reduce((best, cur) => (cur.sten >= best.sten ? cur : best), traits[0]);
   }, [traits]);
 
-  const headlineText = `You are a ${forecast.expressionArchetype}`;
+  const headlineText = `${tr('You are a', 'Votre profil :', 'O seu perfil:')} ${forecast.expressionArchetype}`;
 
   // Timeline progression across 10 seconds
   useEffect(() => {
@@ -175,43 +177,65 @@ export const ResultsRevealSequence: React.FC<ResultsRevealSequenceProps> = ({
 
     return [
       {
-        title: 'Core Strengths',
+        title: tr('Core Strengths', 'Forces Clés', 'Pontos Fortes Centrais'),
         accent: 'text-[#2DD4BF]',
         metric: `${topTrait.label} · Sten ${topTrait.sten}/10`,
-        body: `Leading affinity in ${topTrait.label} (${topTrait.pct}th percentile) paired with Holland ${results.riasec.hollandCode} orientation${
-          topSkill ? ` and ${topSkill.name} (${topSkill.level}%)` : ''
-        }.`,
+        body: tr(
+          `Leading affinity in ${topTrait.label} (${topTrait.pct}th percentile) paired with Holland ${results.riasec.hollandCode} orientation${
+            topSkill ? ` and ${topSkill.name} (${topSkill.level}%)` : ''
+          }.`,
+          `Forte dominante en ${topTrait.label} (${topTrait.pct}e percentile) associée au code Holland ${results.riasec.hollandCode}${
+            topSkill ? ` et à ${topSkill.name} (${topSkill.level} %)` : ''
+          }.`,
+          `Afinidade dominante em ${topTrait.label} (percentil ${topTrait.pct}) combinada com código Holland ${results.riasec.hollandCode}${
+            topSkill ? ` e ${topSkill.name} (${topSkill.level}%)` : ''
+          }.`
+        ),
       },
       {
-        title: 'Potential Blind Spots',
+        title: tr('Potential Blind Spots', 'Angles Morts Potentiels', 'Pontos Cegos Potenciais'),
         accent: 'text-[#F5B544]',
         metric: `${lowestTrait.label} · Sten ${lowestTrait.sten}/10`,
         body:
           forecast.careerForecast.strategicRiskMitigations[0] ||
-          `Lower relative elevation on ${lowestTrait.label} benefits from structured peer calibration.`,
+          tr(
+            `Lower relative elevation on ${lowestTrait.label} benefits from structured peer calibration.`,
+            `Un score plus modéré sur ${lowestTrait.label} gagne à s’appuyer sur des repères d’équipe structurés.`,
+            `Uma elevação menor em ${lowestTrait.label} beneficia de calibração estruturada com pares.`
+          ),
       },
       {
-        title: 'Optimal Work Style',
+        title: tr('Optimal Work Style', 'Style de Travail Optimal', 'Estilo de Trabalho Ideal'),
         accent: 'text-cyan-300',
         metric: forecast.educationalForecast.optimalLearningCadence,
-        body: `${forecast.careerForecast.longitudinalVelocity}. Cognitive problem solving sits at the ${results.cognitive.overallPercentile}th percentile (${results.cognitive.overallBand}).`,
+        body: tr(
+          `${forecast.careerForecast.longitudinalVelocity}. Cognitive problem solving sits at the ${results.cognitive.overallPercentile}th percentile (${results.cognitive.overallBand}).`,
+          `${forecast.careerForecast.longitudinalVelocity}. La résolution cognitive se situe au ${results.cognitive.overallPercentile}e percentile (${results.cognitive.overallBand}).`,
+          `${forecast.careerForecast.longitudinalVelocity}. A resolução cognitiva situa-se no percentil ${results.cognitive.overallPercentile} (${results.cognitive.overallBand}).`
+        ),
       },
       {
-        title: 'Priority Growth Areas',
+        title: tr('Priority Growth Areas', 'Axes de Développement', 'Áreas Prioritárias de Crescimento'),
         accent: 'text-emerald-300',
-        metric: `~${forecast.educationalForecast.projectedMasteryMonths} mo Horizon`,
+        metric: `~${forecast.educationalForecast.projectedMasteryMonths} ${tr('mo Horizon', 'mois', 'meses')}`,
         body:
           forecast.careerForecast.coreGrowthCatalysts[0] ||
-          'Targeted project execution and measurable applied benchmarks over the next 90 days.',
+          tr(
+            'Targeted project execution and measurable applied benchmarks over the next 90 days.',
+            'Exécution ciblée de projets et jalons appliqués mesurables sur les 90 prochains jours.',
+            'Execução direcionada de projetos e marcos aplicados mensuráveis nos próximos 90 dias.'
+          ),
       },
     ];
-  }, [traits, results, forecast]);
+  }, [traits, results, forecast, tr]);
 
   return (
-    <div className="vantage-glass rounded-3xl p-6 sm:p-10 border border-white/10 shadow-2xl space-y-8 relative overflow-hidden">
+    <div className="vantage-glass rounded-3xl p-6 sm:p-10 shadow-2xl space-y-8 relative overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="text-xs font-mono text-[#2DD4BF]">
-          <span>Psychometric Synthesis Reveal</span>
+          <span>
+            {tr('Psychometric Synthesis Reveal', 'Révélation de Synthèse Psychométrique', 'Revelação de Síntese Psicométrica')}
+          </span>
           <span aria-hidden="true" className="mx-2 text-slate-500">·</span>
           <span className="text-[#F5B544]">{results.riasec.hollandCode}</span>
         </div>
@@ -221,7 +245,9 @@ export const ResultsRevealSequence: React.FC<ResultsRevealSequenceProps> = ({
           onClick={onCompleteReveal}
           className="px-4 py-2 text-xs font-semibold rounded-xl bg-[#0B1026]/80 hover:bg-[#0B1026] text-slate-300 hover:text-white transition-colors"
         >
-          {stage === 'cards' ? 'Continue to Full Dossier →' : 'Skip Animation →'}
+          {stage === 'cards'
+            ? tr('Continue to Full Dossier →', 'Accéder au dossier complet →', 'Continuar para Dossiê Completo →')
+            : tr('Skip Animation →', 'Passer l’animation →', 'Saltar Animação →')}
         </button>
       </div>
 
@@ -230,7 +256,7 @@ export const ResultsRevealSequence: React.FC<ResultsRevealSequenceProps> = ({
         <div className="py-6 flex flex-col items-center justify-center text-center space-y-4">
           <canvas ref={canvasRef} className="w-[300px] h-[300px] sm:w-[340px] sm:h-[340px]" />
           <p className="font-serif italic text-xl sm:text-2xl text-[#F5B544]">
-            Analyzing your responses...
+            {tr('Analyzing your responses...', 'Analyse de vos réponses...', 'A analisar as suas respostas...')}
           </p>
         </div>
       )}
@@ -390,7 +416,8 @@ export const ResultsRevealSequence: React.FC<ResultsRevealSequenceProps> = ({
             {(stage === 'headline' || stage === 'cards') && (
               <div className="space-y-2">
                 <div className="text-xs font-mono text-[#F5B544]">
-                  Dominant Trait Highlight: {dominantTrait.label} (Sten {dominantTrait.sten}/10)
+                  {tr('Dominant Trait Highlight:', 'Trait dominant mis en lumière :', 'Traço Dominante em Destaque:')}{' '}
+                  {dominantTrait.label} (Sten {dominantTrait.sten}/10)
                 </div>
                 <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight leading-snug">
                   {prefersReduced
@@ -407,7 +434,9 @@ export const ResultsRevealSequence: React.FC<ResultsRevealSequenceProps> = ({
                       ))}
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-300">
-                  Calibrated across {results.assessedCategories?.length || 6} psychometric modules · Inherent Potential Quotient{' '}
+                  {tr('Calibrated across', 'Étalonné sur', 'Calibrado em')} {results.assessedCategories?.length || 6}{' '}
+                  {tr('psychometric modules', 'modules psychométriques', 'módulos psicométricos')} ·{' '}
+                  {tr('Inherent Potential Quotient', 'Quotient de Potentiel Intrinsèque', 'Quociente de Potencial Inerente')}{' '}
                   <strong className="text-[#2DD4BF] font-mono tabular-nums">
                     {forecast.inherentPotentialQuotient}/100
                   </strong>
@@ -428,7 +457,7 @@ export const ResultsRevealSequence: React.FC<ResultsRevealSequenceProps> = ({
                         ? { duration: 0 }
                         : { duration: 0.4, delay: idx * 0.1, ease: EASE_CALM }
                     }
-                    className="p-4 rounded-2xl bg-[#0B1026]/65 border border-white/5 space-y-1.5"
+                    className="p-4 rounded-2xl bg-[#0B1026]/65 space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className={`font-bold ${card.accent}`}>{card.title}</span>
@@ -455,6 +484,7 @@ export const ShareableResultCard1080: React.FC<{
   results: AssessmentResultRecord;
   userProfile?: UserProfile | null;
 }> = ({ results, userProfile }) => {
+  const { tr } = useI18n();
   const prefersReduced = useReducedMotion();
   const [downloaded, setDownloaded] = useState(false);
 
@@ -464,11 +494,11 @@ export const ShareableResultCard1080: React.FC<{
   );
 
   const traits = [
-    { label: 'Openness', sten: results.bigFive.openness.sten },
-    { label: 'Conscientiousness', sten: results.bigFive.conscientiousness.sten },
-    { label: 'Extraversion', sten: results.bigFive.extraversion.sten },
-    { label: 'Agreeableness', sten: results.bigFive.agreeableness.sten },
-    { label: 'Stability', sten: results.bigFive.emotionalStability.sten },
+    { label: tr('Openness', 'Ouverture', 'Abertura'), sten: results.bigFive.openness.sten },
+    { label: tr('Conscientiousness', 'Conscience', 'Conscienciosidade'), sten: results.bigFive.conscientiousness.sten },
+    { label: tr('Extraversion', 'Extraversion', 'Extroversão'), sten: results.bigFive.extraversion.sten },
+    { label: tr('Agreeableness', 'Agréabilité', 'Amabilidade'), sten: results.bigFive.agreeableness.sten },
+    { label: tr('Stability', 'Stabilité', 'Estabilidade'), sten: results.bigFive.emotionalStability.sten },
   ];
   const dominant = traits.reduce((a, b) => (b.sten >= a.sten ? b : a), traits[0]);
 
@@ -476,8 +506,8 @@ export const ShareableResultCard1080: React.FC<{
   const cy = 150;
   const maxR = 96;
   const poly = traits
-    .map((tr, i) => {
-      const p = getPolarPoint(cx, cy, (tr.sten / 10) * maxR, i, traits.length);
+    .map((item, i) => {
+      const p = getPolarPoint(cx, cy, (item.sten / 10) * maxR, i, traits.length);
       return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
     })
     .join(' ');
@@ -508,11 +538,19 @@ export const ShareableResultCard1080: React.FC<{
     // Header
     ctx.fillStyle = '#2DD4BF';
     ctx.font = 'bold 26px monospace';
-    ctx.fillText('VANTAGE PSYCHOMETRIC PROFILE', 84, 112);
+    ctx.fillText(
+      tr('VANTAGE PSYCHOMETRIC PROFILE', 'PROFIL PSYCHOMÉTRIQUE VANTAGE', 'PERFIL PSICOMÉTRICO VANTAGE'),
+      84,
+      112
+    );
 
     ctx.fillStyle = '#94a3b8';
     ctx.font = '24px sans-serif';
-    ctx.fillText(`Holland Code ${results.riasec.hollandCode}  ·  ${results.cognitive.overallPercentile}th Cognitive Percentile`, 84, 156);
+    ctx.fillText(
+      `${tr('Holland Code', 'Code Holland', 'Código Holland')} ${results.riasec.hollandCode}  ·  ${results.cognitive.overallPercentile} ${tr('Cognitive Percentile', 'Percentile Cognitif', 'Percentil Cognitivo')}`,
+      84,
+      156
+    );
 
     // Radar center at (310, 540)
     const rcx = 320;
@@ -536,8 +574,8 @@ export const ShareableResultCard1080: React.FC<{
     ctx.strokeStyle = '#2DD4BF';
     ctx.lineWidth = 4;
     ctx.beginPath();
-    traits.forEach((tr, idx) => {
-      const pt = getPolarPoint(rcx, rcy, (tr.sten / 10) * rMax, idx, traits.length);
+    traits.forEach((item, idx) => {
+      const pt = getPolarPoint(rcx, rcy, (item.sten / 10) * rMax, idx, traits.length);
       if (idx === 0) ctx.moveTo(pt.x, pt.y);
       else ctx.lineTo(pt.x, pt.y);
     });
@@ -548,7 +586,11 @@ export const ShareableResultCard1080: React.FC<{
     // Archetype title right column
     ctx.fillStyle = '#F5B544';
     ctx.font = 'italic 32px Georgia, serif';
-    ctx.fillText('Expression Archetype', 600, 420);
+    ctx.fillText(
+      tr('Expression Archetype', 'Archétype d’expression', 'Arquétipo de Expressão'),
+      600,
+      420
+    );
 
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 42px sans-serif';
@@ -569,12 +611,12 @@ export const ShareableResultCard1080: React.FC<{
 
     ctx.fillStyle = '#cbd5e1';
     ctx.font = '24px monospace';
-    ctx.fillText(`Dominant: ${dominant.label} (Sten ${dominant.sten}/10)`, 600, yCursor + 72);
-    ctx.fillText(`Potential Quotient: ${forecast.inherentPotentialQuotient}/100`, 600, yCursor + 112);
+    ctx.fillText(`${tr('Dominant:', 'Dominant :', 'Dominante:')} ${dominant.label} (Sten ${dominant.sten}/10)`, 600, yCursor + 72);
+    ctx.fillText(`${tr('Potential Quotient:', 'Quotient IPQ :', 'Quociente IPQ:')} ${forecast.inherentPotentialQuotient}/100`, 600, yCursor + 112);
 
     ctx.fillStyle = '#64748b';
     ctx.font = '20px sans-serif';
-    ctx.fillText(userProfile?.fullName || 'Assessed Candidate', 84, 986);
+    ctx.fillText(userProfile?.fullName || tr('Assessed Candidate', 'Candidat évalué', 'Candidato Avaliado'), 84, 986);
 
     const url = canvas.toDataURL('image/png');
     const a = document.createElement('a');
@@ -586,14 +628,14 @@ export const ShareableResultCard1080: React.FC<{
   };
 
   return (
-    <div className="vantage-glass rounded-3xl p-6 sm:p-8 border border-white/10 space-y-6">
+    <div className="vantage-glass rounded-3xl p-6 sm:p-8 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <span className="text-xs font-mono text-[#F5B544] block">
-            1080 × 1080 Square Social Card Variant
+            {tr('1080 × 1080 Square Social Card Variant', 'Carte Sociale Carrée 1080 × 1080', 'Variante de Cartão Social Quadrado 1080 × 1080')}
           </span>
           <h3 className="text-base font-bold text-white">
-            Looping Pulsing Radar Profile Card
+            {tr('Looping Pulsing Radar Profile Card', 'Carte Profil Radar Animée', 'Cartão de Perfil Radar Pulsante')}
           </h3>
         </div>
         <button
@@ -601,12 +643,14 @@ export const ShareableResultCard1080: React.FC<{
           onClick={handleDownload1080Png}
           className="px-4 py-2 text-xs font-bold rounded-xl bg-[#2DD4BF] hover:bg-teal-300 text-[#0B1026] transition-colors"
         >
-          {downloaded ? 'Downloaded 1080×1080 PNG ✓' : 'Download 1080×1080 PNG ↓'}
+          {downloaded
+            ? tr('Downloaded 1080×1080 PNG ✓', 'PNG 1080×1080 téléchargé ✓', 'PNG 1080×1080 descarregado ✓')
+            : tr('Download 1080×1080 PNG ↓', 'Télécharger PNG 1080×1080 ↓', 'Descarregar PNG 1080×1080 ↓')}
         </button>
       </div>
 
       {/* Compact Square Card Preview (1:1 aspect ratio) */}
-      <div className="w-full max-w-[520px] mx-auto aspect-square bg-[#0B1026] rounded-3xl p-6 sm:p-8 border border-[#2DD4BF]/25 shadow-2xl flex flex-col justify-between relative overflow-hidden">
+      <div className="w-full max-w-[520px] mx-auto aspect-square bg-[#0B1026] rounded-3xl p-6 sm:p-8 shadow-2xl flex flex-col justify-between relative overflow-hidden">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -top-20 -right-20 w-64 h-64 rounded-full bg-[#2DD4BF]/12 blur-3xl"
@@ -617,8 +661,8 @@ export const ShareableResultCard1080: React.FC<{
         />
 
         <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 relative z-10">
-          <span className="text-[#2DD4BF] font-bold">VANTAGE PROFILE</span>
-          <span>Code {results.riasec.hollandCode}</span>
+          <span className="text-[#2DD4BF] font-bold">{tr('VANTAGE PROFILE', 'PROFIL VANTAGE', 'PERFIL VANTAGE')}</span>
+          <span>{tr('Code', 'Code', 'Código')} {results.riasec.hollandCode}</span>
         </div>
 
         <div className="grid grid-cols-2 gap-4 items-center relative z-10">
@@ -652,21 +696,21 @@ export const ShareableResultCard1080: React.FC<{
 
           <div className="space-y-2 text-left">
             <span className="font-serif italic text-sm text-[#F5B544] block">
-              Expression Archetype
+              {tr('Expression Archetype', 'Archétype d’expression', 'Arquétipo de Expressão')}
             </span>
             <h4 className="text-base sm:text-lg font-extrabold text-white leading-tight">
               {forecast.expressionArchetype}
             </h4>
             <div className="pt-2 space-y-1 text-[11px] font-mono text-slate-300 tabular-nums">
-              <div>Dominant: {dominant.label} ({dominant.sten}/10)</div>
-              <div>Cognitive: {results.cognitive.overallPercentile}th %tile</div>
-              <div>IPQ Score: {forecast.inherentPotentialQuotient}/100</div>
+              <div>{tr('Dominant:', 'Dominant :', 'Dominante:')} {dominant.label} ({dominant.sten}/10)</div>
+              <div>{tr('Cognitive:', 'Cognitif :', 'Cognitivo:')} {results.cognitive.overallPercentile} {tr('%tile', '%ile', '%il')}</div>
+              <div>{tr('IPQ Score:', 'Score IPQ :', 'Índice IPQ:')} {forecast.inherentPotentialQuotient}/100</div>
             </div>
           </div>
         </div>
 
         <div className="flex items-center justify-between text-[11px] text-slate-400 relative z-10">
-          <span>{userProfile?.fullName || 'Verified Candidate'}</span>
+          <span>{userProfile?.fullName || tr('Verified Candidate', 'Candidat vérifié', 'Candidato Verificado')}</span>
           <span className="font-mono text-[#2DD4BF]">vantage.psychometrics</span>
         </div>
       </div>

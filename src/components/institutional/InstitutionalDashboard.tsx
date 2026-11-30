@@ -18,6 +18,7 @@ import {
   dispatchCampaignInvitations,
 } from '../../services/supabase';
 import { getTranslator, SupportedLanguage } from '../../services/i18n';
+import { useI18n } from '../../services/i18nContext';
 
 interface InstitutionalDashboardProps {
   campaigns?: EnterpriseCampaignRecord[];
@@ -38,10 +39,12 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
   sessionSummaries = [],
   userProfile,
   isSuperadmin = false,
-  language = 'en',
+  language: languageProp,
   onCreateCampaign,
   compactTables = false,
 }) => {
+  const { language: ctxLanguage, tr } = useI18n();
+  const language = languageProp || ctxLanguage;
   const t = getTranslator(language);
   const [internalCampaigns, setInternalCampaigns] = useState<EnterpriseCampaignRecord[]>([]);
   const campaigns = externalCampaigns || internalCampaigns;
@@ -50,7 +53,7 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
   const organizationName =
     userProfile?.organizationId ||
     campaigns[0]?.organizationName ||
-    'Institutional Tenant Workspace';
+    tr('Institutional Tenant Workspace', 'Espace locataire institutionnel', 'Espaço Institucional de Inquilino');
 
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [simulatorSten, setSimulatorSten] = useState<number>(7.0);
@@ -231,21 +234,44 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
     setTimeout(() => setCopiedToken(null), 2000);
   };
 
+  const campaignStatusLabel = (status: string) => {
+    switch (status) {
+      case 'Active':
+        return tr('Active', 'Active', 'Ativa');
+      case 'Draft':
+        return tr('Draft', 'Brouillon', 'Rascunho');
+      case 'Paused':
+        return tr('Paused', 'En pause', 'Pausada');
+      case 'Completed':
+        return tr('Completed', 'Terminée', 'Concluída');
+      case 'Archived':
+        return tr('Archived', 'Archivée', 'Arquivada');
+      default:
+        return status;
+    }
+  };
+
   // CSV Export strictly from live records (respects N>=15 masking)
   const handleExportCohortCsv = () => {
-    const headers = ['Record Type', 'Name / Title', 'Detail', 'Score / Count', 'Status / Timestamp'];
+    const headers = [
+      tr('Record Type', 'Type d’enregistrement', 'Tipo de Registo'),
+      tr('Name / Title', 'Nom / Titre', 'Nome / Título'),
+      tr('Detail', 'Détail', 'Detalhe'),
+      tr('Score / Count', 'Score / Nombre', 'Pontuação / Contagem'),
+      tr('Status / Timestamp', 'Statut / Horodatage', 'Estado / Data'),
+    ];
     const campaignRows = campaigns.map((c) => [
-      '"Campaign"',
+      `"${tr('Campaign', 'Campagne', 'Campanha')}"`,
       `"${c.name}"`,
       `"${c.targetRole}"`,
       `${c.completed}/${c.candidatesInvited}`,
       `"${c.status}"`,
     ]);
     const sessionRows = scopedSummaries.map((s, idx) => [
-      '"Assessment Session"',
-      `"${meetsAnonymityThreshold ? s.candidateName : `Protected Candidate #${idx + 1}`}"`,
+      `"${tr('Assessment Session', 'Session d’évaluation', 'Sessão de Avaliação')}"`,
+      `"${meetsAnonymityThreshold ? s.candidateName : `${tr('Protected Candidate', 'Candidat protégé', 'Candidato Protegido')} #${idx + 1}`}"`,
       `"Holland: ${s.hollandCode}"`,
-      `${s.cognitivePercentile}th %tile (Sten ${estimateSten(s.cognitivePercentile || 0)})`,
+      `${s.cognitivePercentile}% (Sten ${estimateSten(s.cognitivePercentile || 0)})`,
       `"${s.validityStatus}"`,
     ]);
 
@@ -288,47 +314,67 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
           onClick={() => setShowCreateForm(false)}
           className="text-xs font-semibold text-teal-400 hover:text-teal-300 transition-colors"
         >
-          ← Back to Cohort Analytics &amp; Campaigns
+          {tr('← Back to Cohort Analytics & Campaigns', '← Retour aux analyses de cohorte & campagnes', '← Voltar à Analítica de Coorte e Campanhas')}
         </button>
 
         <div className="bg-slate-900 rounded-2xl p-6 sm:p-8 shadow-2xl space-y-6">
           <div>
             <span className="text-[11px] font-mono uppercase tracking-wider text-teal-400 block mb-1">
-              {organizationName} · Bulk Assessment Dispatch
+              {organizationName} · {tr('Bulk Assessment Dispatch', 'Envoi d’évaluations groupées', 'Envio de Avaliações em Massa')}
             </span>
-            <h1 className="text-xl sm:text-2xl font-bold text-white">Create Assessment Campaign</h1>
+            <h1 className="text-xl sm:text-2xl font-bold text-white">
+              {tr('Create Assessment Campaign', 'Créer une campagne d’évaluation', 'Criar Campanha de Avaliação')}
+            </h1>
             <p className="text-xs text-slate-400 mt-1">
-              Configure bulk candidate invitations with cut-off scoring standards and cohort deadlines.
+              {tr(
+                'Configure bulk candidate invitations with cut-off scoring standards and cohort deadlines.',
+                'Configurez des invitations groupées avec des seuils Sten et des échéances de cohorte.',
+                'Configure convites em massa para candidatos com notas de corte Sten e prazos de coorte.'
+              )}
             </p>
           </div>
 
           <form onSubmit={handleCreateCampaign} className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">Campaign Title</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                {tr('Campaign Title', 'Titre de la campagne', 'Título da Campanha')}
+              </label>
               <input
                 type="text"
                 required
                 value={newCampaignName}
                 onChange={(e) => setNewCampaignName(e.target.value)}
-                placeholder="e.g. 2026 Energy Engineering Graduate Intake"
+                placeholder={tr(
+                  'e.g. 2026 Energy Engineering Graduate Intake',
+                  'ex. Recrutement diplômés génie énergétique 2026',
+                  'ex. Admissão de Licenciados em Engenharia de Energia 2026'
+                )}
                 className="w-full bg-slate-950 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-400"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">Target Role / Track</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                {tr('Target Role / Track', 'Poste / Filière cible', 'Função / Via Alvo')}
+              </label>
               <input
                 type="text"
                 value={newTargetRole}
                 onChange={(e) => setNewTargetRole(e.target.value)}
-                placeholder="e.g. Junior Solar Grid Engineers"
+                placeholder={tr(
+                  'e.g. Junior Solar Grid Engineers',
+                  'ex. Ingénieurs réseaux solaires juniors',
+                  'ex. Engenheiros Juniores de Redes Solares'
+                )}
                 className="w-full bg-slate-950 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-400"
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Candidate Invites</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Candidate Invites', 'Invitations candidats', 'Convites a Candidatos')}
+                </label>
                 <input
                   type="number"
                   value={newInvitedCount}
@@ -337,7 +383,9 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Cut-Off Sten (1-10)</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  {tr('Cut-Off Sten (1-10)', 'Seuil Sten (1-10)', 'Nota de Corte Sten (1-10)')}
+                </label>
                 <input
                   type="number"
                   step="0.5"
@@ -356,14 +404,16 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
                 onClick={() => setShowCreateForm(false)}
                 className="px-4 py-2 text-xs text-slate-400 hover:text-white"
               >
-                Cancel
+                {tr('Cancel', 'Annuler', 'Cancelar')}
               </button>
               <button
                 type="submit"
                 disabled={creatingCampaign}
                 className="px-5 py-2.5 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl disabled:opacity-50"
               >
-                {creatingCampaign ? 'Launching...' : 'Launch Campaign'}
+                {creatingCampaign
+                  ? tr('Launching...', 'Lancement...', 'A lançar...')
+                  : tr('Launch Campaign', 'Lancer la campagne', 'Lançar Campanha')}
               </button>
             </div>
           </form>
@@ -380,16 +430,22 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
           <div className="flex items-center gap-2 text-xs text-slate-400 mb-1">
             <span>{organizationName}</span>
             <span aria-hidden="true">·</span>
-            <span>Enterprise B2B Tier</span>
+            <span>{tr('Enterprise B2B Tier', 'Offre Entreprise B2B', 'Nível Empresarial B2B')}</span>
             <span aria-hidden="true">·</span>
-            <span className="text-teal-400 font-semibold">Multi-tenant Active</span>
+            <span className="text-teal-400 font-semibold">
+              {tr('Multi-tenant Active', 'Multi-locataire actif', 'Multilocatário Ativo')}
+            </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
-            {t.institutionTitle || 'Institutional Talent & Cohort Intelligence'}
+            {t.institutionTitle || tr('Institutional Talent & Cohort Intelligence', 'Intelligence Institutionnelle & Cohortes', 'Inteligência Institucional e Coortes')}
           </h1>
           <p className="text-sm text-slate-400 mt-2 max-w-3xl leading-relaxed">
             {t.institutionSubtitle ||
-              'Aggregated psychometric benchmarking, cohort assessment tracking, and recruitment assessment campaigns.'}
+              tr(
+                'Aggregated psychometric benchmarking, cohort assessment tracking, and recruitment assessment campaigns.',
+                'Benchmarking psychométrique agrégé, suivi des cohortes et campagnes d’évaluation de recrutement.',
+                'Referenciação psicométrica agregada, acompanhamento de coortes e campanhas de recrutamento.'
+              )}
           </p>
         </div>
 
@@ -398,19 +454,19 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
             onClick={() => window.print()}
             className="px-4 py-2.5 text-xs font-semibold text-slate-300 hover:text-white bg-slate-900 hover:bg-slate-850 rounded-lg transition-colors whitespace-nowrap"
           >
-            Print Cohort Report
+            {tr('Print Cohort Report', 'Imprimer le rapport de cohorte', 'Imprimir Relatório de Coorte')}
           </button>
           <button
             onClick={handleExportCohortCsv}
             className="px-4 py-2.5 text-xs font-semibold text-slate-300 hover:text-white bg-slate-900 hover:bg-slate-850 rounded-lg transition-colors whitespace-nowrap"
           >
-            Export Cohort CSV ↓
+            {tr('Export Cohort CSV ↓', 'Exporter cohorte CSV ↓', 'Exportar Coorte CSV ↓')}
           </button>
           <button
             onClick={() => setShowCreateForm(true)}
             className="px-5 py-2.5 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-lg transition-colors shadow-sm whitespace-nowrap"
           >
-            Create Assessment Campaign
+            {tr('Create Assessment Campaign', 'Créer une campagne d’évaluation', 'Criar Campanha de Avaliação')}
           </button>
         </div>
       </div>
@@ -419,46 +475,55 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-slate-900 p-6 rounded-2xl">
           <span className="text-xs font-medium text-slate-400 block mb-1">
-            Assessed Candidates
+            {tr('Assessed Candidates', 'Candidats évalués', 'Candidatos Avaliados')}
           </span>
           <div className="text-2xl sm:text-3xl font-bold text-white font-mono tabular-nums">
             {totalCandidates.toLocaleString()}
           </div>
           <span className="text-xs text-emerald-400 mt-2 block">
-            {totalCandidates > 0 ? 'Verified completed batteries' : 'Awaiting first candidate submission'}
+            {totalCandidates > 0
+              ? tr('Verified completed batteries', 'Batteries complètes vérifiées', 'Baterias concluídas verificadas')
+              : tr('Awaiting first candidate submission', 'En attente de la première soumission', 'A aguardar primeira submissão')}
           </span>
         </div>
 
         <div className="bg-slate-900 p-6 rounded-2xl">
           <span className="text-xs font-medium text-slate-400 block mb-1">
-            Battery Completion Rate
+            {tr('Battery Completion Rate', 'Taux d’achèvement des batteries', 'Taxa de Conclusão da Bateria')}
           </span>
           <div className="text-2xl sm:text-3xl font-bold text-teal-400 font-mono tabular-nums">
             {completionRate}%
           </div>
           <span className="text-xs text-slate-400 mt-2 block">
-            {campaigns.length} active campaign{campaigns.length === 1 ? '' : 's'}
+            {campaigns.length}{' '}
+            {campaigns.length === 1
+              ? tr('active campaign', 'campagne active', 'campanha ativa')
+              : tr('active campaigns', 'campagnes actives', 'campanhas ativas')}
           </span>
         </div>
 
         <div className="bg-slate-900 p-6 rounded-2xl">
           <span className="text-xs font-medium text-slate-400 block mb-1">
-            Mean Cognitive Aptitude
+            {tr('Mean Cognitive Aptitude', 'Aptitude cognitive moyenne', 'Aptidão Cognitiva Média')}
           </span>
           <div className="text-2xl sm:text-3xl font-bold text-cyan-400 font-mono tabular-nums">
-            {averageCognitivePercentile > 0 ? `${averageCognitivePercentile}th %tile` : '—'}
+            {averageCognitivePercentile > 0 ? `${averageCognitivePercentile}%` : '—'}
           </div>
-          <span className="text-xs text-slate-400 mt-2 block">Live IRT norm baseline</span>
+          <span className="text-xs text-slate-400 mt-2 block">
+            {tr('Live IRT norm baseline', 'Référence normative TRI en direct', 'Linha de base normativa TRI em direto')}
+          </span>
         </div>
 
         <div className="bg-slate-900 p-6 rounded-2xl">
           <span className="text-xs font-medium text-slate-400 block mb-1">
-            Dominant Holland Cluster
+            {tr('Dominant Holland Cluster', 'Cluster Holland dominant', 'Cluster Holland Dominante')}
           </span>
           <div className="text-2xl sm:text-3xl font-bold text-white font-mono">
             {topHollandCode}
           </div>
-          <span className="text-xs text-slate-400 mt-2 block">Most frequent vocational code</span>
+          <span className="text-xs text-slate-400 mt-2 block">
+            {tr('Most frequent vocational code', 'Code professionnel le plus fréquent', 'Código vocacional mais frequente')}
+          </span>
         </div>
       </div>
 
@@ -467,21 +532,25 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <span className="text-xs font-mono text-teal-400 uppercase font-bold tracking-wider block mb-0.5">
-              Recruitment Analytics Simulator
+              {tr('Recruitment Analytics Simulator', 'Simulateur analytique de recrutement', 'Simulador Analítico de Recrutamento')}
             </span>
             <h2 className="text-base sm:text-lg font-bold text-white">
-              Dynamic Cut-Off Sten &amp; Shortlist Forecaster
+              {tr('Dynamic Cut-Off Sten & Shortlist Forecaster', 'Seuil Sten dynamique & prévision de présélection', 'Previsão Dinâmica de Corte Sten e Lista Curta')}
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Simulate candidate qualification pools against your live cohort before dispatching interview rounds.
+              {tr(
+                'Simulate candidate qualification pools against your live cohort before dispatching interview rounds.',
+                'Simulez les viviers qualifiés de votre cohorte avant d’envoyer les invitations aux entretiens.',
+                'Simule grupos de candidatos qualificados na sua coorte ativa antes de enviar rondas de entrevistas.'
+              )}
             </p>
           </div>
 
           <div className="flex items-center gap-4 bg-slate-950/70 p-3 rounded-xl shrink-0">
             <div>
-              <span className="text-[11px] text-slate-500 block">QUALIFYING SHORTLIST</span>
+              <span className="text-[11px] text-slate-500 block">{tr('QUALIFYING SHORTLIST', 'PRÉSÉLECTION QUALIFIÉE', 'LISTA CURTA QUALIFICADA')}</span>
               <span className="text-lg font-bold text-teal-400 font-mono tabular-nums">
-                {simulatedYield.qualifiedCount} candidates ({simulatedYield.pct}%)
+                {simulatedYield.qualifiedCount} {tr('candidates', 'candidats', 'candidatos')} ({simulatedYield.pct}%)
               </span>
             </div>
           </div>
@@ -489,8 +558,14 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
 
         <div className="space-y-2 pt-2">
           <div className="flex justify-between text-xs text-slate-400 font-mono">
-            <span>Sten Cut-off: {simulatorSten.toFixed(1)} / 10.0</span>
-            <span>Yield: {simulatedYield.pct}% of active cohort</span>
+            <span>{tr('Sten Cut-off:', 'Seuil Sten :', 'Corte Sten:')} {simulatorSten.toFixed(1)} / 10.0</span>
+            <span>
+              {tr(
+                `Yield: ${simulatedYield.pct}% of active cohort`,
+                `Rendement : ${simulatedYield.pct} % de la cohorte active`,
+                `Rendimento: ${simulatedYield.pct}% da coorte ativa`
+              )}
+            </span>
           </div>
           <input
             type="range"
@@ -502,9 +577,9 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
             className="w-full accent-teal-400 h-2 bg-slate-950 rounded-lg cursor-pointer"
           />
           <div className="flex justify-between text-[11px] text-slate-500 font-mono">
-            <span>4.0 (Broad Vocational Intake)</span>
-            <span>6.5 (Standard Graduate Bar)</span>
-            <span>9.0 (Elite Technical Residency)</span>
+            <span>{tr('4.0 (Broad Vocational Intake)', '4.0 (Admission professionnelle large)', '4.0 (Admissão Vocacional Ampla)')}</span>
+            <span>{tr('6.5 (Standard Graduate Bar)', '6.5 (Seuil standard diplômés)', '6.5 (Padrão de Licenciados)')}</span>
+            <span>{tr('9.0 (Elite Technical Residency)', '9.0 (Résidence technique d’élite)', '9.0 (Residência Técnica de Elite)')}</span>
           </div>
         </div>
       </div>
@@ -513,9 +588,15 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
       <div className="bg-slate-900 rounded-2xl p-6 sm:p-8 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h2 className="text-base font-bold text-white">Completed Cohort Assessments &amp; Shortlist</h2>
+            <h2 className="text-base font-bold text-white">
+              {tr('Completed Cohort Assessments & Shortlist', 'Évaluations terminées & présélection', 'Avaliações de Coorte Concluídas e Lista Curta')}
+            </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Live candidate evaluations synced from psychometric sessions compared against Sten {simulatorSten.toFixed(1)}
+              {tr(
+                `Live candidate evaluations synced from psychometric sessions compared against Sten ${simulatorSten.toFixed(1)}`,
+                `Évaluations en direct synchronisées et comparées au seuil Sten ${simulatorSten.toFixed(1)}`,
+                `Avaliações em direto sincronizadas a partir de sessões psicométricas face ao corte Sten ${simulatorSten.toFixed(1)}`
+              )}
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -529,38 +610,58 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
               }`}
             >
               {shortlistFilterOnly
-                ? `Shortlisted Only (${shortlistedSummaries.length})`
-                : 'Filter Qualifying Shortlist'}
+                ? tr(`Shortlisted Only (${shortlistedSummaries.length})`, `Présélectionnés uniquement (${shortlistedSummaries.length})`, `Apenas Lista Curta (${shortlistedSummaries.length})`)
+                : tr('Filter Qualifying Shortlist', 'Filtrer la présélection', 'Filtrar Lista Curta Qualificada')}
             </button>
-            <span className="text-xs text-slate-500 font-mono">Records: {displayedSummaries.length}</span>
+            <span className="text-xs text-slate-500 font-mono">
+              {tr('Records:', 'Dossiers :', 'Registos:')} {displayedSummaries.length}
+            </span>
           </div>
         </div>
 
         {!meetsAnonymityThreshold && scopedSummaries.length > 0 && (
           <div className="p-4 rounded-xl bg-amber-950/40 text-amber-200 text-xs leading-relaxed">
-            <strong>POPIA / GDPR Cohort Anonymity Gate ({scopedSummaries.length} / {ANONYMITY_THRESHOLD}):</strong>{' '}
-            Individual candidate names are automatically masked until at least {ANONYMITY_THRESHOLD} candidates complete the battery for your institution. Aggregate percentiles and Sten eligibility remain active.
+            <strong>
+              {tr(
+                `POPIA / GDPR Cohort Anonymity Gate (${scopedSummaries.length} / ${ANONYMITY_THRESHOLD}):`,
+                `Seuil d’anonymat de cohorte POPIA / RGPD (${scopedSummaries.length} / ${ANONYMITY_THRESHOLD}) :`,
+                `Portal de Anonimato de Coorte POPIA / RGPD (${scopedSummaries.length} / ${ANONYMITY_THRESHOLD}):`
+              )}
+            </strong>{' '}
+            {tr(
+              `Individual candidate names are automatically masked until at least ${ANONYMITY_THRESHOLD} candidates complete the battery for your institution. Aggregate percentiles and Sten eligibility remain active.`,
+              `Les noms des candidats sont automatiquement masqués tant qu’au moins ${ANONYMITY_THRESHOLD} candidats n’ont pas terminé la batterie pour votre institution. Les centiles agrégés et l’éligibilité Sten restent actifs.`,
+              `Os nomes individuais dos candidatos são mascarados automaticamente até pelo menos ${ANONYMITY_THRESHOLD} candidatos concluírem a bateria na sua instituição. Os percentis agregados e elegibilidade Sten mantêm-se ativos.`
+            )}
           </div>
         )}
 
         {displayedSummaries.length === 0 ? (
           <div className="p-8 bg-slate-950/60 rounded-xl text-center text-xs text-slate-400">
             {scopedSummaries.length === 0
-              ? 'No candidate assessments completed yet for this institution. Dispatch campaign invite links below to begin collecting cohort evaluations.'
-              : `No candidates meet the Sten ${simulatorSten.toFixed(1)} threshold yet.`}
+              ? tr(
+                  'No candidate assessments completed yet for this institution. Dispatch campaign invite links below to begin collecting cohort evaluations.',
+                  'Aucune évaluation terminée pour cette institution. Envoyez des liens d’invitation ci-dessous pour démarrer la collecte.',
+                  'Ainda não há avaliações concluídas para esta instituição. Envie ligações de convite abaixo para começar a recolher dados.'
+                )
+              : tr(
+                  `No candidates meet the Sten ${simulatorSten.toFixed(1)} threshold yet.`,
+                  `Aucun candidat n’atteint encore le seuil Sten ${simulatorSten.toFixed(1)}.`,
+                  `Nenhum candidato atinge ainda o limiar Sten ${simulatorSten.toFixed(1)}.`
+                )}
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead>
                 <tr className="text-slate-400 bg-slate-950/40">
-                  <th className="py-3 px-3 font-medium rounded-l-lg">Candidate</th>
-                  <th className="py-3 px-3 font-medium">Holland Code</th>
-                  <th className="py-3 px-3 font-medium text-right">Cognitive Percentile</th>
-                  <th className="py-3 px-3 font-medium text-right">Est. Sten</th>
-                  <th className="py-3 px-3 font-medium text-right">Consistency</th>
-                  <th className="py-3 px-3 font-medium">Shortlist Fit</th>
-                  <th className="py-3 px-3 font-medium rounded-r-lg">Validity</th>
+                  <th className="py-3 px-3 font-medium rounded-l-lg">{tr('Candidate', 'Candidat', 'Candidato')}</th>
+                  <th className="py-3 px-3 font-medium">{tr('Holland Code', 'Code Holland', 'Código Holland')}</th>
+                  <th className="py-3 px-3 font-medium text-right">{tr('Cognitive Percentile', 'Centile cognitif', 'Percentil Cognitivo')}</th>
+                  <th className="py-3 px-3 font-medium text-right">{tr('Est. Sten', 'Sten est.', 'Sten Est.')}</th>
+                  <th className="py-3 px-3 font-medium text-right">{tr('Consistency', 'Cohérence', 'Consistência')}</th>
+                  <th className="py-3 px-3 font-medium">{tr('Shortlist Fit', 'Adéquation', 'Adequação')}</th>
+                  <th className="py-3 px-3 font-medium rounded-r-lg">{tr('Validity', 'Validité', 'Validade')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -571,11 +672,13 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
                   return (
                     <tr key={s.id} className="hover:bg-slate-850/60 transition-colors">
                       <td className={`${rowPad} px-3 font-medium text-white`}>
-                        {meetsAnonymityThreshold ? s.candidateName : `Protected Candidate #${idx + 1}`}
+                        {meetsAnonymityThreshold
+                          ? s.candidateName
+                          : `${tr('Protected Candidate', 'Candidat protégé', 'Candidato Protegido')} #${idx + 1}`}
                       </td>
                       <td className={`${rowPad} px-3 font-mono text-teal-400`}>{s.hollandCode}</td>
                       <td className={`${rowPad} px-3 font-mono text-right text-slate-300 tabular-nums`}>
-                        {s.cognitivePercentile}th
+                        {s.cognitivePercentile}%
                       </td>
                       <td className={`${rowPad} px-3 font-mono text-right text-cyan-300 tabular-nums font-bold`}>
                         {stenVal.toFixed(1)}
@@ -591,7 +694,9 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
                               : 'bg-slate-950 text-slate-400'
                           }`}
                         >
-                          {qualified ? 'Meets Cut-Off' : 'Below Cut-Off'}
+                          {qualified
+                            ? tr('Meets Cut-Off', 'Seuil atteint', 'Atinge Corte')
+                            : tr('Below Cut-Off', 'Sous le seuil', 'Abaixo do Corte')}
                         </span>
                       </td>
                       <td className={`${rowPad} px-3 font-mono uppercase text-emerald-400`}>{s.validityStatus}</td>
@@ -609,16 +714,26 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
         <div>
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h2 className="text-base font-bold text-white">Bulk Assessment Campaigns &amp; Candidate Invites</h2>
+              <h2 className="text-base font-bold text-white">
+                {tr('Bulk Assessment Campaigns & Candidate Invites', 'Campagnes groupées & invitations candidats', 'Campanhas de Avaliação em Massa e Convites')}
+              </h2>
               <p className="text-xs text-slate-400">
-                Dispatch unique candidate invitation tokens linked directly to your cohort campaigns
+                {tr(
+                  'Dispatch unique candidate invitation tokens linked directly to your cohort campaigns',
+                  'Générez des jetons d’invitation uniques directement liés à vos campagnes de cohorte',
+                  'Envie tokens de convite únicos diretamente ligados às suas campanhas de coorte'
+                )}
               </p>
             </div>
           </div>
 
           {campaigns.length === 0 ? (
             <div className="p-8 bg-slate-950/60 rounded-xl text-center text-xs text-slate-400">
-              No assessment campaigns created yet. Click &ldquo;Create Assessment Campaign&rdquo; to dispatch your first cohort.
+              {tr(
+                'No assessment campaigns created yet. Click “Create Assessment Campaign” to dispatch your first cohort.',
+                'Aucune campagne créée pour l’instant. Cliquez sur « Créer une campagne d’évaluation » pour lancer votre première cohorte.',
+                'Nenhuma campanha de avaliação criada ainda. Clique em “Criar Campanha de Avaliação” para lançar a sua primeira coorte.'
+              )}
             </div>
           ) : (
             <div className="space-y-6">
@@ -638,16 +753,16 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
                     >
                       <div className="flex items-center justify-between mb-1">
                         <span className="text-xs font-bold text-white">{camp.name}</span>
-                        <span className="text-[11px] font-mono text-teal-400">{camp.status}</span>
+                        <span className="text-[11px] font-mono text-teal-400">{campaignStatusLabel(camp.status)}</span>
                       </div>
                       <div className="text-xs text-slate-400 mb-2">
-                        Target: {camp.targetRole} · Cut-off Sten: {camp.cutOffSten}
+                        {tr('Target:', 'Cible :', 'Alvo:')} {camp.targetRole} · {tr('Cut-off Sten:', 'Seuil Sten :', 'Corte Sten:')} {camp.cutOffSten}
                       </div>
                       <div className="flex items-center justify-between text-xs text-slate-500 font-mono">
                         <span>
-                          {camp.completed} / {camp.candidatesInvited} completed ({camp.completionRate}%)
+                          {camp.completed} / {camp.candidatesInvited} {tr('completed', 'terminés', 'concluídos')} ({camp.completionRate}%)
                         </span>
-                        <span>Deadline: {camp.deadline}</span>
+                        <span>{tr('Deadline:', 'Échéance :', 'Prazo:')} {camp.deadline}</span>
                       </div>
                     </button>
                   );
@@ -658,10 +773,14 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
                 <div className="p-5 rounded-xl bg-slate-950/70 space-y-4 print:hidden">
                   <div>
                     <span className="text-[11px] font-mono text-teal-400 uppercase font-bold block">
-                      Tokenized Candidate Invitation Dispatch
+                      {tr('Tokenized Candidate Invitation Dispatch', 'Envoi d’invitations candidats par jeton', 'Envio de Convites Tokenizados a Candidatos')}
                     </span>
                     <p className="text-xs text-slate-400 mt-0.5">
-                      Paste candidate email addresses (comma or newline separated) to generate campaign-bound assessment links.
+                      {tr(
+                        'Paste candidate email addresses (comma or newline separated) to generate campaign-bound assessment links.',
+                        'Collez les adresses e-mail des candidats (séparées par virgule ou retour à la ligne) pour générer des liens liés à la campagne.',
+                        'Cole os endereços de e-mail dos candidatos (separados por vírgula ou quebra de linha) para gerar ligações da campanha.'
+                      )}
                     </p>
                   </div>
 
@@ -670,7 +789,7 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
                       rows={2}
                       value={inviteEmailsInput}
                       onChange={(e) => setInviteEmailsInput(e.target.value)}
-                      placeholder="candidate1@university.ac.za, candidate2@university.ac.za"
+                      placeholder="candidat1@universite.org, candidat2@universite.org"
                       className="flex-1 bg-slate-900 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-400"
                     />
                     <button
@@ -678,7 +797,9 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
                       disabled={dispatchingInvites || !inviteEmailsInput.trim()}
                       className="px-5 py-2.5 rounded-xl bg-teal-400 hover:bg-teal-300 text-slate-950 font-bold text-xs whitespace-nowrap disabled:opacity-50"
                     >
-                      {dispatchingInvites ? 'Generating Links...' : 'Generate Invite Links'}
+                      {dispatchingInvites
+                        ? tr('Generating Links...', 'Génération des liens...', 'A gerar ligações...')
+                        : tr('Generate Invite Links', 'Générer les liens d’invitation', 'Gerar Ligações de Convite')}
                     </button>
                   </form>
 
@@ -706,7 +827,9 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
                             onClick={() => handleCopyInviteLink(inv.token)}
                             className="px-3 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 text-teal-400 font-mono text-[11px] transition-colors"
                           >
-                            {copiedToken === inv.token ? 'Copied Link!' : 'Copy Invite Link'}
+                            {copiedToken === inv.token
+                              ? tr('Copied Link!', 'Lien copié !', 'Ligação copiada!')
+                              : tr('Copy Invite Link', 'Copier le lien d’invitation', 'Copiar Ligação')}
                           </button>
                         </div>
                       ))}
@@ -720,13 +843,17 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
 
         <div className="pt-4 flex flex-wrap justify-between items-center gap-3 text-xs">
           <span className="text-slate-400">
-            Minimum Group Size Threshold: N ≥ {ANONYMITY_THRESHOLD} (Protects individual anonymity)
+            {tr(
+              `Minimum Group Size Threshold: N ≥ ${ANONYMITY_THRESHOLD} (Protects individual anonymity)`,
+              `Seuil minimal de groupe : N ≥ ${ANONYMITY_THRESHOLD} (Protège l’anonymat individuel)`,
+              `Limiar Mínimo de Grupo: N ≥ ${ANONYMITY_THRESHOLD} (Protege o anonimato individual)`
+            )}
           </span>
           <button
             onClick={() => setShowCreateForm(true)}
             className="text-teal-400 hover:text-teal-300 font-semibold transition-colors print:hidden"
           >
-            + Dispatch New Cohort
+            {tr('+ Dispatch New Cohort', '+ Lancer une nouvelle cohorte', '+ Lançar Nova Coorte')}
           </button>
         </div>
       </div>
