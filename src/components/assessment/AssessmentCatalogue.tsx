@@ -9,27 +9,33 @@ import React from 'react';
 import { ASSESSMENT_METADATA_LIST } from '../../data/assessments';
 import { AssessmentCategory } from '../../types';
 
+import { getTranslator, SupportedLanguage } from '../../services/i18n';
+
 interface AssessmentCatalogueProps {
   onStartFullAssessment: () => void;
   onStartSpecificBattery: (category: AssessmentCategory) => void;
+  language?: SupportedLanguage;
 }
 
 export const AssessmentCatalogue: React.FC<AssessmentCatalogueProps> = ({
   onStartFullAssessment,
   onStartSpecificBattery,
+  language = 'en',
 }) => {
+  const t = getTranslator(language);
+
   return (
     <div className="w-full px-6 sm:px-10 lg:px-16 py-10">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10 pb-6 bg-slate-900/60 p-6 rounded-2xl">
         <div>
           <span className="text-xs font-mono text-teal-400 uppercase tracking-wider block mb-1">
-            Psychometric Battery Catalogue
+            {t.assessments}
           </span>
           <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
             Scientifically Validated Assessment Suite
           </h1>
           <p className="text-sm text-slate-400 mt-2 max-w-2xl leading-relaxed">
-            Standardized psychometric instruments normed across Pan-African student and professional cohorts, calibrated via Item Response Theory (IRT) and Classical Test Theory (CTT).
+            Standardized 6-module psychometric suite (Big Five, Holland RIASEC, GCAT Cognitive, Values, Workplace Skills, and Emotional &amp; Social Intelligence) calibrated via 2PL-IRT and CTT.
           </p>
         </div>
 
@@ -37,7 +43,7 @@ export const AssessmentCatalogue: React.FC<AssessmentCatalogueProps> = ({
           onClick={onStartFullAssessment}
           className="px-6 py-3 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors shadow-md whitespace-nowrap shrink-0"
         >
-          Take Full Career Battery (All 5 Modules)
+          {t.startFullBattery}
         </button>
       </div>
 

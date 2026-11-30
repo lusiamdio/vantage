@@ -21,10 +21,35 @@ export const B2BInstitutionalLicensingPage: React.FC<B2BInstitutionalLicensingPa
   const [rfpEmail, setRfpEmail] = useState('');
   const [rfpCohortSize, setRfpCohortSize] = useState('500 - 2,000 students/year');
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [rfpError, setRfpError] = useState<string | null>(null);
 
-  const handleRfpSubmit = (e: React.FormEvent) => {
+  const handleRfpSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitted(true);
+    setSubmitting(true);
+    setRfpError(null);
+    try {
+      const res = await fetch('/api/commercial/rfp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: rfpName.trim(),
+          organization: rfpOrg.trim(),
+          email: rfpEmail.trim(),
+          cohortSize: rfpCohortSize,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setRfpError(data?.error || 'Unable to submit RFP request.');
+        return;
+      }
+      setSubmitted(true);
+    } catch {
+      setRfpError('Network error submitting institutional RFP request.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -232,7 +257,7 @@ export const B2BInstitutionalLicensingPage: React.FC<B2BInstitutionalLicensingPa
                   required
                   value={rfpName}
                   onChange={(e) => setRfpName(e.target.value)}
-                  placeholder="e.g. Dr. Kwame Mensah"
+                  placeholder="Full Name"
                   className="w-full bg-slate-950 rounded-lg px-3.5 py-2.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-400"
                 />
               </div>
@@ -243,7 +268,7 @@ export const B2BInstitutionalLicensingPage: React.FC<B2BInstitutionalLicensingPa
                   required
                   value={rfpOrg}
                   onChange={(e) => setRfpOrg(e.target.value)}
-                  placeholder="e.g. University of Nairobi or Absa Group"
+                  placeholder="University or Enterprise Name"
                   className="w-full bg-slate-950 rounded-lg px-3.5 py-2.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-400"
                 />
               </div>
@@ -257,7 +282,7 @@ export const B2BInstitutionalLicensingPage: React.FC<B2BInstitutionalLicensingPa
                   required
                   value={rfpEmail}
                   onChange={(e) => setRfpEmail(e.target.value)}
-                  placeholder="dean@university.ac.ke"
+                  placeholder="contact@institution.org"
                   className="w-full bg-slate-950 rounded-lg px-3.5 py-2.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-400"
                 />
               </div>
@@ -276,12 +301,19 @@ export const B2BInstitutionalLicensingPage: React.FC<B2BInstitutionalLicensingPa
               </div>
             </div>
 
+            {rfpError && (
+              <div className="p-3 rounded-xl bg-rose-950/60 text-rose-200 text-xs">
+                {rfpError}
+              </div>
+            )}
+
             <div className="pt-2">
               <button
                 type="submit"
-                className="px-6 py-3 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors shadow-sm"
+                disabled={submitting}
+                className="px-6 py-3 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors shadow-sm disabled:opacity-50"
               >
-                Submit Institutional RFP Request
+                {submitting ? 'Submitting Request...' : 'Submit Institutional RFP Request'}
               </button>
             </div>
           </form>

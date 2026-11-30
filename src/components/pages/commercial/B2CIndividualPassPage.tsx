@@ -5,40 +5,24 @@
  * Full dedicated commercial webpage for individual learners, graduates, and professionals.
  */
 
-import React, { useState } from 'react';
+import React from 'react';
 
 interface B2CIndividualPassPageProps {
   onNavigate: (view: string) => void;
   onStartAssessment: () => void;
 }
 
-type CurrencyCode = 'USD' | 'ZAR' | 'KES' | 'NGN' | 'EUR' | 'GBP';
-
 export const B2CIndividualPassPage: React.FC<B2CIndividualPassPageProps> = ({
   onNavigate,
-  onStartAssessment,
 }) => {
-  const [currency, setCurrency] = useState<CurrencyCode>('USD');
-
-  const priceMultipliers: Record<CurrencyCode, { symbol: string; rate: number; price: number }> = {
-    USD: { symbol: '$', rate: 1, price: 29 },
-    ZAR: { symbol: 'R', rate: 18.5, price: 535 },
-    KES: { symbol: 'KSh ', rate: 130, price: 3770 },
-    NGN: { symbol: '₦', rate: 1550, price: 44950 },
-    EUR: { symbol: '€', rate: 0.92, price: 27 },
-    GBP: { symbol: '£', rate: 0.78, price: 23 },
-  };
-
-  const currentPrice = priceMultipliers[currency];
-
   const faqs = [
     {
       q: 'How long does the assessment take to complete?',
-      a: 'The full battery requires approximately 20–25 minutes. It includes personality preferences, career interest choices, and timed cognitive problem-solving scenarios. You can pause and resume at any time.',
+      a: 'The full battery requires approximately 20–25 minutes. It includes personality preferences, emotional competencies, career interests, and timed cognitive problem-solving scenarios. You can pause and resume at any time.',
     },
     {
       q: 'How are career matches calculated?',
-      a: 'Our engine computes multi-attribute congruence matching your Holland 3-letter code and cognitive percentile against over 120 ISCO-08 occupational profiles calibrated specifically to African and international labor market demand.',
+      a: 'Our engine computes multi-attribute congruence matching your Holland 3-letter code and cognitive percentile against verified ISCO-08 occupational profiles calibrated specifically to regional and international labor market demand.',
     },
     {
       q: 'Will my current employer or university see my results?',
@@ -71,7 +55,7 @@ export const B2CIndividualPassPage: React.FC<B2CIndividualPassPageProps> = ({
           <div className="flex items-center gap-2 text-xs font-mono text-teal-400 uppercase tracking-widest">
             <span>B2C Candidate Pass</span>
             <span aria-hidden="true">·</span>
-            <span>One-Time Fee · Lifetime Access</span>
+            <span>100% Free · Lifetime Access</span>
           </div>
           <h1 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight leading-tight">
             Professional Psychometric Career Intelligence Pass

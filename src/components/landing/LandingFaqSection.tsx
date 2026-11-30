@@ -60,27 +60,27 @@ const FAQ_DATA: FaqItem[] = [
     id: 'faq_7',
     category: 'matching',
     question: 'How does the Occupational Matching Engine calculate congruence percentages?',
-    answer: 'Our engine applies a multi-attribute utility calculation combining: (1) Holland RIASEC hexagonal distance calculus across the vocational circumplex, (2) Five-Factor Euclidean disposition vector fitting, (3) GCAT cognitive fluid reasoning complexity floors, and (4) Real-time labor market growth tiers. This produces an explainable congruence percentage (e.g. 94% fit) with traceable psychometric evidence.',
+    answer: 'Our engine applies a multi-attribute utility calculation combining: (1) Holland RIASEC hexagonal distance calculus across the vocational circumplex, (2) Five-Factor Euclidean disposition vector fitting, (3) GCAT cognitive fluid reasoning complexity floors, and (4) Real-time labor market growth tiers. This produces an explainable congruence percentage with traceable psychometric evidence.',
     highlight: 'Multi-attribute mathematical congruence replacing opaque black-box AI algorithms.',
   },
   {
     id: 'faq_8',
     category: 'matching',
     question: 'Where do the salary ranges and regional economic demand figures originate?',
-    answer: 'All occupations are standardized under the International Standard Classification of Occupations (ISCO-08). Compensation benchmarks are calibrated to local enterprise and multinational wage indices across four primary currencies: South African Rand (ZAR), Kenyan Shillings (KES), Nigerian Naira (NGN), and US Dollars (USD). Labor demand tiers are updated continuously via regional economic telemetry and industrial hiring indices.',
+    answer: 'All occupations are standardized under the International Standard Classification of Occupations (ISCO-08). Compensation benchmarks are calibrated to local enterprise and multinational wage indices across four primary currencies: South African Rand (ZAR), Kenyan Shillings (KES), Nigerian Naira (NGN), and US Dollars (USD). Labor demand tiers are updated dynamically as verified records are published.',
   },
   {
     id: 'faq_9',
     category: 'enterprise',
     question: 'How do universities and enterprise HR teams deploy Vantage at scale?',
-    answer: 'Universities and corporate HR deploy the Institutional Talent Console to dispatch bulk candidate campaigns with customized cut-off Sten requirements, analyze departmental skills-gap deficit heatmaps, and integrate directly with Learning Management Systems (Moodle, Canvas, Blackboard via LTI 1.3) or HRIS platforms (Workday, BambooHR).',
+    answer: 'Universities and corporate HR deploy the Institutional Talent Console to dispatch bulk candidate campaigns with customized cut-off Sten requirements, analyze departmental skill gaps, and integrate directly with Learning Management Systems (Moodle, Canvas, Blackboard via LTI 1.3) or HRIS platforms.',
     highlight: 'Native LMS/HRIS integrations and bulk testing campaigns with custom cut-off gates.',
   },
   {
     id: 'faq_10',
     category: 'enterprise',
     question: 'Can government ministries and national TVET authorities deploy sovereign instances?',
-    answer: 'Yes. Under B2G National Deployment Agreements, Vantage provides in-country sovereign cloud hosting (e.g. Konza Technopolis in Kenya, local Azure/AWS regions in South Africa, Galaxy Backbone in Nigeria) or air-gapped on-premise installations to satisfy national state security and data localization laws.',
+    answer: 'Yes. Under B2G National Deployment Agreements, Vantage provides in-country sovereign cloud hosting or air-gapped on-premise installations to satisfy national state security and data localization laws.',
   },
 ];
 

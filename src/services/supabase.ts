@@ -13,6 +13,18 @@ import {
   CandidateResponse,
   CareerMatch,
   RoadmapMilestone,
+  AdminUserRecord,
+  OrganizationRecord,
+  OrgMemberRecord,
+  EnterpriseCampaignRecord,
+  CampaignInvitationRecord,
+  CommercialIntakeRecord,
+  DifCalibrationAuditRecord,
+  SecurityAuditLogRecord,
+  AssessmentSection,
+  AssessmentQuestion,
+  GovernmentWorkforceMetrics,
+  UserPlatformSettings,
 } from '../types';
 
 // Supabase Project Credentials
@@ -33,35 +45,298 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   },
 });
 
+// In-memory signed server session token (never stored in localStorage/sessionStorage)
+let memoryUserSessionToken: string | null = null;
+
+export function setInMemoryUserSessionToken(token: string | null) {
+  memoryUserSessionToken = token;
+}
+
+export function getAuthRequestHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const headers: Record<string, string> = { ...extra };
+  if (memoryUserSessionToken) {
+    headers['X-Vantage-Session'] = memoryUserSessionToken;
+  }
+  return headers;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
-// 1. AUTHENTICATION SERVICES
-// -----------------------------------------------------------------------------
+// 1. UNIFIED AUTHENTICATION & ADMIN COMMAND SESSION SERVICES
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const ADMIN_COMMAND_EMAIL = 'services@cognisacra.co.za';
+
+export async function checkAdminSetupStatus(): Promise<{ needsAdminSetup: boolean; adminEmail: string }> {
+  try {
+    const res = await fetch('/api/auth/admin-setup-status', { credentials: 'include' });
+    if (!res.ok) return { needsAdminSetup: false, adminEmail: ADMIN_COMMAND_EMAIL };
+    return await res.json();
+  } catch {
+    return { needsAdminSetup: false, adminEmail: ADMIN_COMMAND_EMAIL };
+  }
+}
+
+export async function claimAdminSetup(
+  email: string,
+  password: string
+): Promise<{ profile: UserProfile | null; error: Error | null }> {
+  try {
+    const res = await fetch('/api/auth/admin-claim', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ email, password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.authenticated || !data?.profile) {
+      return { profile: null, error: new Error(data?.error || 'Unable to configure administrator credentials.') };
+    }
+    return { profile: data.profile as UserProfile, error: null };
+  } catch (err: any) {
+    return { profile: null, error: new Error(err?.message || 'Unable to configure administrator credentials.') };
+  }
+}
+
+export async function exchangeServerUserSession(params: {
+  supabaseAccessToken?: string;
+  userId?: string;
+  email?: string;
+}): Promise<string | null> {
+  try {
+    const res = await fetch('/api/auth/user-session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(params),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data?.token) {
+      setInMemoryUserSessionToken(data.token);
+      return data.token;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 export interface AuthSignUpPayload {
   email: string;
-  password?: string;
+  password: string;
   fullName: string;
   role: UserRole;
   country?: string;
   organization?: string;
 }
 
+export interface AdminRuntimeTelemetry {
+  status: string;
+  uptimeSeconds: number;
+  memoryMb: number;
+  activeRateLimitBuckets: number;
+  blockedAdminIps: number;
+  geminiConfigured: boolean;
+  adminIdentity: string;
+  timestamp: string;
+}
+
+/**
+ * Verifies unified credentials against the Admin Command server gate first,
+ * and falls through to Supabase GoTrue for standard user accounts.
+ */
+export async function unifiedLogin(
+  rawEmail: string,
+  password: string
+): Promise<{
+  user: any;
+  profile: UserProfile | null;
+  role: UserRole;
+  isAdmin: boolean;
+  error: Error | null;
+}> {
+  const email = rawEmail.trim().toLowerCase();
+  if (!email || !password) {
+    return {
+      user: null,
+      profile: null,
+      role: 'individual',
+      isAdmin: false,
+      error: new Error('Email address and password are required.'),
+    };
+  }
+
+  try {
+    const serverRes = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ email, password }),
+    });
+
+    const serverData = await serverRes.json().catch(() => ({}));
+
+    // Handle explicit server-side Admin authentication & brute-force rejection
+    if (serverData?.isAdmin) {
+      if (!serverRes.ok || !serverData?.authenticated || !serverData?.profile) {
+        const err: any = new Error(
+          serverData?.error || 'Invalid administrator credentials. Access denied.'
+        );
+        err.needsAdminSetup = Boolean(serverData?.needsAdminSetup);
+        return {
+          user: null,
+          profile: null,
+          role: 'individual',
+          isAdmin: true,
+          error: err,
+        };
+      }
+
+      // Non-blocking background sync with Supabase Auth if the admin account also exists in GoTrue
+      try {
+        await supabase.auth.signInWithPassword({ email, password });
+      } catch {
+        // Admin server session cookie remains authoritative for Governance Control
+      }
+
+      return {
+        user: { id: serverData.profile.id, email: serverData.profile.email },
+        profile: serverData.profile as UserProfile,
+        role: 'platform_superadmin',
+        isAdmin: true,
+        error: null,
+      };
+    }
+  } catch (networkErr) {
+    // If client tries admin login while backend auth server is unreachable, fail closed
+    if (email === ADMIN_COMMAND_EMAIL) {
+      return {
+        user: null,
+        profile: null,
+        role: 'individual',
+        isAdmin: true,
+        error: new Error('Unable to reach authentication server to verify administrator credentials.'),
+      };
+    }
+  }
+
+  // Standard user authentication via Supabase Auth
+  const res = await supabaseSignIn(email, password);
+  // Defense-in-depth: never allow client metadata to grant platform_superadmin outside /api/auth/login
+  const safeRole: UserRole = res.role === 'platform_superadmin' ? 'individual' : res.role;
+  return {
+    user: res.user,
+    profile: res.profile,
+    role: safeRole,
+    isAdmin: false,
+    error: res.error,
+  };
+}
+
+/**
+ * Restores an active cryptographic Admin Command session from the HttpOnly server cookie.
+ */
+export async function restoreAdminServerSession(): Promise<{
+  authenticated: boolean;
+  profile: UserProfile | null;
+  role: UserRole;
+}> {
+  try {
+    const res = await fetch('/api/auth/admin-session', {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (!res.ok) return { authenticated: false, profile: null, role: 'individual' };
+    const data = await res.json();
+    if (data?.authenticated && data?.profile && data?.role === 'platform_superadmin') {
+      return {
+        authenticated: true,
+        profile: data.profile as UserProfile,
+        role: 'platform_superadmin',
+      };
+    }
+    return { authenticated: false, profile: null, role: 'individual' };
+  } catch {
+    return { authenticated: false, profile: null, role: 'individual' };
+  }
+}
+
+/**
+ * Revokes the cryptographic Admin Command session cookie on the server.
+ */
+export async function logoutAdminServerSession(): Promise<void> {
+  try {
+    await fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'include',
+    });
+  } catch {
+    // Non-blocking logout cleanup
+  }
+}
+
+/**
+ * Fetches live runtime security telemetry (requires active Admin session cookie).
+ */
+export async function fetchAdminRuntimeTelemetry(): Promise<AdminRuntimeTelemetry | null> {
+  try {
+    const res = await fetch('/api/admin/telemetry', {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as AdminRuntimeTelemetry;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Dispatches a real password recovery link via Supabase Auth.
+ */
+export async function supabaseResetPassword(email: string): Promise<{ error: Error | null }> {
+  try {
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: window.location.origin,
+    });
+    return { error: error ? new Error(error.message) : null };
+  } catch (err: any) {
+    return { error: new Error(err?.message || 'Unable to send password recovery email.') };
+  }
+}
+
 /**
  * Signs up a new user with Supabase Auth and provisions their profile record.
+ * Public signup strictly enforces non-admin roles.
  */
 export async function supabaseSignUp(payload: AuthSignUpPayload): Promise<{
   user: any;
   profile: UserProfile | null;
+  requiresEmailConfirmation: boolean;
   error: Error | null;
 }> {
+  const normalizedEmail = payload.email.trim().toLowerCase();
+  if (normalizedEmail === ADMIN_COMMAND_EMAIL) {
+    return {
+      user: null,
+      profile: null,
+      requiresEmailConfirmation: false,
+      error: new Error('This administrator email is reserved and cannot be registered publicly.'),
+    };
+  }
+
+  // Never allow public sign-up to mint platform_superadmin
+  const safeRole: UserRole =
+    payload.role === 'platform_superadmin' ? 'individual' : payload.role;
+
   try {
     const { data, error } = await supabase.auth.signUp({
-      email: payload.email,
-      password: payload.password || 'VantageSecurePass@2026',
+      email: normalizedEmail,
+      password: payload.password,
       options: {
         data: {
           full_name: payload.fullName,
-          role: payload.role,
+          role: safeRole,
           country: payload.country || 'Ghana',
           organization: payload.organization || '',
         },
@@ -69,36 +344,36 @@ export async function supabaseSignUp(payload: AuthSignUpPayload): Promise<{
     });
 
     if (error) {
-      console.warn('Supabase Auth signUp returned error:', error.message);
-      return { user: null, profile: null, error };
+      return { user: null, profile: null, requiresEmailConfirmation: false, error };
     }
 
-    const userId = data.user?.id || `usr_${Date.now()}`;
+    const requiresEmailConfirmation = !data.session;
+    const userId = data.user?.id || '';
     const profile: UserProfile = {
       id: userId,
       fullName: payload.fullName,
-      email: payload.email,
-      country: payload.country || 'Ghana',
-      city: 'Capital Region',
-      ageBand: payload.role === 'individual' ? '19-24 (University/Grad)' : '25-34 (Early Career)',
-      currentStatus: payload.role === 'individual' ? 'University Student' : 'Employed Professional',
-      educationalBackground: payload.organization || 'Higher Education / Enterprise Partner',
-      targetIndustries: ['Technology & Cloud Infrastructure'],
+      email: normalizedEmail,
+      country: payload.country || 'South Africa',
+      city: '',
+      ageBand: safeRole === 'individual' ? '19-24 (University/Grad)' : '25-34 (Early Career)',
+      currentStatus: safeRole === 'individual' ? 'Graduate' : 'Employed Professional',
+      educationalBackground: payload.organization || '',
+      targetIndustries: [],
       preferredLanguages: ['English'],
       organizationId: payload.organization,
       consentAccepted: true,
       consentDate: new Date().toISOString(),
     };
 
-    // Attempt to upsert the profile into the public.profiles table
-    if (data.user?.id) {
+    // Attempt to upsert the profile into public.profiles when session exists
+    if (data.user?.id && data.session) {
       await supabase
         .from('profiles')
         .upsert({
           id: data.user.id,
-          role: payload.role,
+          role: safeRole,
           full_name: payload.fullName,
-          email: payload.email,
+          email: normalizedEmail,
           country: payload.country || 'Ghana',
           educational_background: payload.organization || 'Undergraduate / Enterprise',
           consent_accepted: true,
@@ -108,10 +383,14 @@ export async function supabaseSignUp(payload: AuthSignUpPayload): Promise<{
         .single();
     }
 
-    return { user: data.user, profile, error: null };
+    return { user: data.user, profile, requiresEmailConfirmation, error: null };
   } catch (err: any) {
-    console.error('Unexpected error in supabaseSignUp:', err);
-    return { user: null, profile: null, error: err };
+    return {
+      user: null,
+      profile: null,
+      requiresEmailConfirmation: false,
+      error: new Error(err?.message || 'Registration failed.'),
+    };
   }
 }
 
@@ -120,23 +399,24 @@ export async function supabaseSignUp(payload: AuthSignUpPayload): Promise<{
  */
 export async function supabaseSignIn(
   email: string,
-  password?: string
+  password: string
 ): Promise<{ user: any; profile: UserProfile | null; role: UserRole; error: Error | null }> {
   try {
     const { data, error } = await supabase.auth.signInWithPassword({
-      email,
-      password: password || 'VantageSecurePass@2026',
+      email: email.trim(),
+      password,
     });
 
     if (error) {
-      console.warn('Supabase Auth signIn returned error:', error.message);
       return { user: null, profile: null, role: 'individual', error };
     }
 
-    let role: UserRole = (data.user?.user_metadata?.role as UserRole) || 'individual';
+    const rawMetaRole = data.user?.user_metadata?.role as UserRole | undefined;
+    let role: UserRole =
+      rawMetaRole && rawMetaRole !== 'platform_superadmin' ? rawMetaRole : 'individual';
     let profile: UserProfile | null = null;
 
-    // Fetch profile from public.profiles table
+    // Fetch authoritative profile from public.profiles table
     if (data.user?.id) {
       const { data: dbProfile } = await supabase
         .from('profiles')
@@ -145,17 +425,18 @@ export async function supabaseSignIn(
         .maybeSingle();
 
       if (dbProfile) {
-        role = dbProfile.role as UserRole;
+        const dbRole = dbProfile.role as UserRole;
+        role = dbRole === 'platform_superadmin' ? 'individual' : dbRole;
         profile = {
           id: dbProfile.id,
           fullName: dbProfile.full_name,
           email: dbProfile.email,
           country: dbProfile.country,
-          city: dbProfile.city || 'Capital Region',
+          city: dbProfile.city || '',
           ageBand: (dbProfile.age_band as any) || '19-24 (University/Grad)',
-          currentStatus: (dbProfile.current_status as any) || 'University Student',
-          educationalBackground: dbProfile.educational_background || 'Higher Education / Enterprise',
-          targetIndustries: dbProfile.target_industries || ['Technology & Cloud Infrastructure'],
+          currentStatus: (dbProfile.current_status as any) || 'Graduate',
+          educationalBackground: dbProfile.educational_background || '',
+          targetIndustries: dbProfile.target_industries || [],
           preferredLanguages: dbProfile.preferred_languages || ['English'],
           organizationId: dbProfile.organization_id,
           consentAccepted: dbProfile.consent_accepted ?? true,
@@ -171,12 +452,12 @@ export async function supabaseSignIn(
           data.user.user_metadata?.full_name ||
           email.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
         email: data.user.email || email,
-        country: data.user.user_metadata?.country || 'Ghana',
-        city: 'Capital Region',
+        country: data.user.user_metadata?.country || 'South Africa',
+        city: '',
         ageBand: role === 'individual' ? '19-24 (University/Grad)' : '25-34 (Early Career)',
-        currentStatus: role === 'individual' ? 'University Student' : 'Employed Professional',
-        educationalBackground: 'Higher Education / Enterprise Partner',
-        targetIndustries: ['Technology & Cloud Infrastructure'],
+        currentStatus: role === 'individual' ? 'Graduate' : 'Employed Professional',
+        educationalBackground: data.user.user_metadata?.organization || '',
+        targetIndustries: [],
         preferredLanguages: ['English'],
         consentAccepted: true,
         consentDate: new Date().toISOString(),
@@ -185,8 +466,12 @@ export async function supabaseSignIn(
 
     return { user: data.user, profile, role, error: null };
   } catch (err: any) {
-    console.error('Unexpected error in supabaseSignIn:', err);
-    return { user: null, profile: null, role: 'individual', error: err };
+    return {
+      user: null,
+      profile: null,
+      role: 'individual',
+      error: new Error(err?.message || 'Sign-in failed.'),
+    };
   }
 }
 
@@ -203,21 +488,21 @@ export async function supabaseOAuthSignIn(
         redirectTo: window.location.origin,
       },
     });
-    return { error };
+    return { error: error ? new Error(error.message) : null };
   } catch (err: any) {
-    console.error('Error in supabaseOAuthSignIn:', err);
-    return { error: err };
+    return { error: new Error(err?.message || 'OAuth authentication failed.') };
   }
 }
 
 /**
- * Signs out from Supabase Auth.
+ * Signs out from both Supabase Auth and the Admin Command server session.
  */
 export async function supabaseSignOut(): Promise<void> {
   try {
-    await supabase.auth.signOut();
+    setInMemoryUserSessionToken(null);
+    await Promise.all([supabase.auth.signOut(), logoutAdminServerSession()]);
   } catch (err) {
-    console.error('Error during Supabase signOut:', err);
+    console.error('Error during signOut:', err);
   }
 }
 
@@ -231,6 +516,9 @@ export async function getSupabaseCurrentUser(): Promise<{
 }> {
   try {
     const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    const {
       data: { user },
     } = await supabase.auth.getUser();
 
@@ -238,7 +526,17 @@ export async function getSupabaseCurrentUser(): Promise<{
       return { user: null, profile: null, role: 'individual' };
     }
 
-    let role: UserRole = (user.user_metadata?.role as UserRole) || 'individual';
+    if (session?.access_token && user.email) {
+      await exchangeServerUserSession({
+        supabaseAccessToken: session.access_token,
+        userId: user.id,
+        email: user.email,
+      });
+    }
+
+    const rawMetaRole = user.user_metadata?.role as UserRole | undefined;
+    let role: UserRole =
+      rawMetaRole && rawMetaRole !== 'platform_superadmin' ? rawMetaRole : 'individual';
     let profile: UserProfile | null = null;
 
     const { data: dbProfile } = await supabase
@@ -248,18 +546,20 @@ export async function getSupabaseCurrentUser(): Promise<{
       .maybeSingle();
 
     if (dbProfile) {
-      role = dbProfile.role as UserRole;
+      const dbRole = dbProfile.role as UserRole;
+      role = dbRole === 'platform_superadmin' ? 'individual' : dbRole;
       profile = {
         id: dbProfile.id,
         fullName: dbProfile.full_name,
         email: dbProfile.email,
         country: dbProfile.country,
-        city: dbProfile.city || 'Capital Region',
+        city: dbProfile.city || '',
         ageBand: (dbProfile.age_band as any) || '19-24 (University/Grad)',
-        currentStatus: (dbProfile.current_status as any) || 'University Student',
-        educationalBackground: dbProfile.educational_background || 'Higher Education / Enterprise',
-        targetIndustries: dbProfile.target_industries || ['Technology & Cloud Infrastructure'],
+        currentStatus: (dbProfile.current_status as any) || 'Graduate',
+        educationalBackground: dbProfile.educational_background || '',
+        targetIndustries: dbProfile.target_industries || [],
         preferredLanguages: dbProfile.preferred_languages || ['English'],
+        extractedSkills: dbProfile.extracted_skills || [],
         organizationId: dbProfile.organization_id,
         consentAccepted: dbProfile.consent_accepted ?? true,
         consentDate: dbProfile.consent_date || new Date().toISOString(),
@@ -506,3 +806,884 @@ export async function checkSupabaseHealth(): Promise<{
     };
   }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 3. PLATFORM SUPERADMIN CRUD SERVICES (1:1 with supabase/schema.sql)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Fetch all user profiles across all 4 roles (requires platform_superadmin RLS or returns empty array)
+ */
+export async function adminFetchAllProfiles(): Promise<{ data: AdminUserRecord[] | null; error?: string }> {
+  try {
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*, organizations(name)')
+      .order('created_at', { ascending: false });
+
+    if (error || !data) {
+      return { data: null, error: error?.message };
+    }
+
+    const mapped: AdminUserRecord[] = data.map((row: any) => ({
+      id: row.id,
+      role: row.role as UserRole,
+      fullName: row.full_name,
+      email: row.email,
+      country: row.country || 'South Africa',
+      city: row.city || '',
+      ageBand: row.age_band || '',
+      currentStatus: row.current_status || '',
+      educationalBackground: row.educational_background || '',
+      organizationId: row.organization_id,
+      organizationName: row.organizations?.name || undefined,
+      consentAccepted: row.consent_accepted ?? true,
+      consentDate: row.consent_date || row.created_at,
+      createdAt: row.created_at,
+      accountStatus: row.consent_accepted === false ? 'suspended' : 'active',
+    }));
+
+    return { data: mapped };
+  } catch (err: any) {
+    return { data: null, error: err?.message };
+  }
+}
+
+/**
+ * Update a user's role, organization assignment, or profile metadata
+ */
+export async function adminUpdateUserProfile(user: AdminUserRecord): Promise<{ synced: boolean; error?: string }> {
+  try {
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user.id);
+    if (!isUuid) {
+      await logSecurityAuditToSupabase('ADMIN_USER_UPDATE', `profiles/${user.id}`, 'LOCAL_SYNC');
+      return { synced: false };
+    }
+
+    const { error } = await supabase
+      .from('profiles')
+      .update({
+        role: user.role,
+        full_name: user.fullName,
+        country: user.country,
+        city: user.city,
+        educational_background: user.educationalBackground,
+        organization_id: user.organizationId || null,
+        consent_accepted: user.consentAccepted,
+      })
+      .eq('id', user.id);
+
+    await logSecurityAuditToSupabase(
+      'ADMIN_ROLE_UPDATED',
+      `profiles/${user.id} (${user.role})`,
+      error ? 'FALLBACK' : 'SUCCESS'
+    );
+
+    if (error) return { synced: false, error: error.message };
+    return { synced: true };
+  } catch (err: any) {
+    return { synced: false, error: err?.message };
+  }
+}
+
+/**
+ * Fetch all organizations (B2B/B2G tenants)
+ */
+export async function adminFetchOrganizations(): Promise<{ data: OrganizationRecord[] | null; error?: string }> {
+  try {
+    const { data, error } = await supabase
+      .from('organizations')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error || !data) return { data: null, error: error?.message };
+
+    const mapped: OrganizationRecord[] = data.map((row: any) => ({
+      id: row.id,
+      name: row.name,
+      type: row.type,
+      slug: row.slug,
+      domain: row.domain || '',
+      country: row.country || 'Ghana',
+      city: row.city || '',
+      verified: Boolean(row.verified),
+      licenseTier: row.license_tier || 'Institutional Standard',
+      maxCohortSeats: row.max_cohort_seats ?? 500,
+      activeCohortSeats: row.active_cohort_seats ?? 0,
+      createdAt: row.created_at,
+    }));
+
+    return { data: mapped };
+  } catch (err: any) {
+    return { data: null, error: err?.message };
+  }
+}
+
+/**
+ * Create or update an organization in Supabase
+ */
+export async function adminUpsertOrganization(org: OrganizationRecord): Promise<{ synced: boolean; error?: string }> {
+  try {
+    const payload: any = {
+      name: org.name,
+      type: org.type,
+      slug: org.slug,
+      domain: org.domain,
+      country: org.country,
+      city: org.city,
+      verified: org.verified,
+      license_tier: org.licenseTier,
+      max_cohort_seats: org.maxCohortSeats,
+      active_cohort_seats: org.activeCohortSeats,
+    };
+
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(org.id);
+    if (isUuid) {
+      payload.id = org.id;
+    }
+
+    const { error } = await supabase.from('organizations').upsert(payload, { onConflict: 'slug' });
+    await logSecurityAuditToSupabase('ADMIN_ORG_UPSERT', `organizations/${org.slug}`, error ? 'LOCAL_SYNC' : 'SUCCESS');
+    if (error) return { synced: false, error: error.message };
+    return { synced: true };
+  } catch (err: any) {
+    return { synced: false, error: err?.message };
+  }
+}
+
+/**
+ * Fetch organization members
+ */
+export async function adminFetchOrgMembers(): Promise<{ data: OrgMemberRecord[] | null; error?: string }> {
+  try {
+    const { data, error } = await supabase
+      .from('organization_members')
+      .select('*, profiles(full_name, email)')
+      .order('created_at', { ascending: false });
+
+    if (error || !data) return { data: null, error: error?.message };
+
+    return {
+      data: data.map((row: any) => ({
+        id: row.id,
+        organizationId: row.organization_id,
+        userId: row.user_id,
+        userName: row.profiles?.full_name,
+        userEmail: row.profiles?.email,
+        roleInOrg: row.role_in_org,
+        createdAt: row.created_at,
+      })),
+    };
+  } catch (err: any) {
+    return { data: null, error: err?.message };
+  }
+}
+
+/**
+ * Upsert Assessment Section
+ */
+export async function adminUpsertAssessmentSection(section: AssessmentSection): Promise<{ synced: boolean; error?: string }> {
+  try {
+    const { error } = await supabase.from('assessment_sections').upsert({
+      id: section.id,
+      title: section.title,
+      category: section.category,
+      description: section.description,
+      scientific_foundation: section.scientificFoundation,
+      instructions: section.instructions,
+      estimated_minutes: section.estimatedMinutes,
+      is_timed: section.isTimed,
+      total_time_seconds: section.totalTimeSeconds || null,
+    });
+
+    await logSecurityAuditToSupabase('ADMIN_SECTION_UPSERT', `assessment_sections/${section.id}`, error ? 'LOCAL_SYNC' : 'SUCCESS');
+    if (error) return { synced: false, error: error.message };
+    return { synced: true };
+  } catch (err: any) {
+    return { synced: false, error: err?.message };
+  }
+}
+
+/**
+ * Upsert Assessment Question (including 2PL-IRT & DIF metadata)
+ */
+export async function adminUpsertAssessmentQuestion(question: AssessmentQuestion): Promise<{ synced: boolean; error?: string }> {
+  try {
+    const { error } = await supabase.from('assessment_questions').upsert({
+      id: question.id,
+      section_id: question.sectionId,
+      category: question.category,
+      dimension: question.dimension,
+      facet: question.facet || null,
+      prompt: question.prompt,
+      format: question.format,
+      options: question.options,
+      is_reverse_scored: Boolean(question.isReverseScored),
+      time_limit_seconds: question.timeLimitSeconds || null,
+      difficulty_level: question.difficultyLevel || 'moderate',
+      scenario_context: question.scenarioContext || null,
+      irt_discrimination_a: question.irtDiscriminationA ?? 1.2,
+      irt_difficulty_b: question.irtDifficultyB ?? 0.0,
+      dif_status: question.difStatus || 'Invariant (Zero Bias)',
+    });
+
+    await logSecurityAuditToSupabase('ADMIN_ITEM_CALIBRATION', `assessment_questions/${question.id}`, error ? 'LOCAL_SYNC' : 'SUCCESS');
+    if (error) return { synced: false, error: error.message };
+    return { synced: true };
+  } catch (err: any) {
+    return { synced: false, error: err?.message };
+  }
+}
+
+/**
+ * Delete Assessment Question
+ */
+export async function adminDeleteAssessmentQuestion(questionId: string): Promise<{ synced: boolean; error?: string }> {
+  try {
+    const { error } = await supabase.from('assessment_questions').delete().eq('id', questionId);
+    await logSecurityAuditToSupabase('ADMIN_ITEM_DELETED', `assessment_questions/${questionId}`, error ? 'LOCAL_SYNC' : 'SUCCESS');
+    if (error) return { synced: false, error: error.message };
+    return { synced: true };
+  } catch (err: any) {
+    return { synced: false, error: err?.message };
+  }
+}
+
+/**
+ * Upsert Occupation in ISCO-08 Taxonomy
+ */
+export async function adminUpsertOccupation(occ: CareerMatch): Promise<{ synced: boolean; error?: string }> {
+  try {
+    const { error } = await supabase.from('occupations').upsert({
+      id: occ.id,
+      title: occ.title,
+      isco_code: occ.iscoCode,
+      industry: occ.industry,
+      riasec_code: occ.riasecCode,
+      demand_tier: occ.demandTier,
+      salary_estimates: occ.salaryEstimates,
+      job_description: occ.jobDescription,
+      key_responsibilities: occ.keyResponsibilities,
+      essential_skills: occ.essentialSkills,
+      recommended_qualifications: occ.recommendedQualifications,
+      african_academic_hubs: occ.africanAcademicHubs,
+      global_certifications: occ.globalCertifications,
+      psychometric_evidence_explanation: occ.psychometricEvidenceExplanation,
+      growth_pathway: occ.growthPathway,
+      transition_difficulty: occ.transitionDifficulty,
+    });
+
+    await logSecurityAuditToSupabase('ADMIN_OCCUPATION_UPSERT', `occupations/${occ.id}`, error ? 'LOCAL_SYNC' : 'SUCCESS');
+    if (error) return { synced: false, error: error.message };
+    return { synced: true };
+  } catch (err: any) {
+    return { synced: false, error: err?.message };
+  }
+}
+
+/**
+ * Delete Occupation
+ */
+export async function adminDeleteOccupation(occId: string): Promise<{ synced: boolean; error?: string }> {
+  try {
+    const { error } = await supabase.from('occupations').delete().eq('id', occId);
+    await logSecurityAuditToSupabase('ADMIN_OCCUPATION_DELETED', `occupations/${occId}`, error ? 'LOCAL_SYNC' : 'SUCCESS');
+    if (error) return { synced: false, error: error.message };
+    return { synced: true };
+  } catch (err: any) {
+    return { synced: false, error: err?.message };
+  }
+}
+
+/**
+ * Fetch all Enterprise Campaigns
+ */
+export async function adminFetchAllCampaigns(): Promise<{ data: EnterpriseCampaignRecord[] | null; error?: string }> {
+  try {
+    const { data, error } = await supabase
+      .from('enterprise_campaigns')
+      .select('*, organizations(name)')
+      .order('created_at', { ascending: false });
+
+    if (error || !data) return { data: null, error: error?.message };
+
+    return {
+      data: data.map((row: any) => {
+        const invited = row.candidates_invited || 0;
+        const completed = row.completed_count || 0;
+        return {
+          id: row.id,
+          organizationId: row.organization_id,
+          organizationName: row.organizations?.name || 'Enterprise Tenant',
+          createdBy: row.created_by,
+          name: row.name,
+          targetRole: row.target_role,
+          candidatesInvited: invited,
+          completed,
+          completionRate: invited > 0 ? Number(((completed / invited) * 100).toFixed(1)) : 0,
+          deadline: row.deadline,
+          status: row.status,
+          cutOffSten: Number(row.cut_off_sten || 7.0),
+        };
+      }),
+    };
+  } catch (err: any) {
+    return { data: null, error: err?.message };
+  }
+}
+
+/**
+ * Upsert or update status on an Enterprise Campaign
+ */
+export async function adminUpsertCampaign(camp: EnterpriseCampaignRecord): Promise<{ synced: boolean; error?: string }> {
+  try {
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(camp.id);
+    if (!isUuid) {
+      await logSecurityAuditToSupabase('ADMIN_CAMPAIGN_UPDATED', `enterprise_campaigns/${camp.id}`, 'LOCAL_SYNC');
+      return { synced: false };
+    }
+
+    const { error } = await supabase
+      .from('enterprise_campaigns')
+      .update({
+        name: camp.name,
+        target_role: camp.targetRole,
+        candidates_invited: camp.candidatesInvited,
+        cut_off_sten: camp.cutOffSten,
+        deadline: camp.deadline,
+        status: camp.status,
+      })
+      .eq('id', camp.id);
+
+    await logSecurityAuditToSupabase('ADMIN_CAMPAIGN_UPDATED', `enterprise_campaigns/${camp.id}`, error ? 'LOCAL_SYNC' : 'SUCCESS');
+    if (error) return { synced: false, error: error.message };
+    return { synced: true };
+  } catch (err: any) {
+    return { synced: false, error: err?.message };
+  }
+}
+
+/**
+ * Fetch and Upsert Government Workforce Indicators
+ */
+export async function adminFetchGovIndicators(): Promise<{ data: Record<string, GovernmentWorkforceMetrics> | null; error?: string }> {
+  try {
+    const { data, error } = await supabase
+      .from('government_workforce_indicators')
+      .select('*')
+      .order('country_code', { ascending: true });
+
+    if (error || !data || data.length === 0) return { data: null, error: error?.message };
+
+    const record: Record<string, GovernmentWorkforceMetrics> = {};
+    data.forEach((row: any) => {
+      record[row.country_code] = {
+        countryName: row.country_name,
+        activeLaborSurveys: row.active_labor_surveys,
+        totalYouthAssessed: row.total_youth_assessed,
+        regions: row.regions || [],
+        criticalShortageOccupations: row.critical_shortage_occupations || [],
+        youthCareerAspirationVsMarketDemand: row.youth_vs_market_demand || [],
+      };
+    });
+    return { data: record };
+  } catch (err: any) {
+    return { data: null, error: err?.message };
+  }
+}
+
+export async function adminUpsertGovIndicator(
+  countryCode: string,
+  metrics: GovernmentWorkforceMetrics
+): Promise<{ synced: boolean; error?: string }> {
+  try {
+    const { error } = await supabase
+      .from('government_workforce_indicators')
+      .upsert(
+        {
+          country_code: countryCode.toLowerCase(),
+          country_name: metrics.countryName,
+          reporting_year: 2026,
+          reporting_quarter: 4,
+          active_labor_surveys: metrics.activeLaborSurveys,
+          total_youth_assessed: metrics.totalYouthAssessed,
+          regions: metrics.regions,
+          critical_shortage_occupations: metrics.criticalShortageOccupations,
+          youth_vs_market_demand: metrics.youthCareerAspirationVsMarketDemand,
+        },
+        { onConflict: 'country_code, reporting_year, reporting_quarter' }
+      );
+
+    await logSecurityAuditToSupabase('ADMIN_B2G_INDICATOR_SYNC', `government_workforce_indicators/${countryCode}`, error ? 'LOCAL_SYNC' : 'SUCCESS');
+    if (error) return { synced: false, error: error.message };
+    return { synced: true };
+  } catch (err: any) {
+    return { synced: false, error: err?.message };
+  }
+}
+
+/**
+ * Fetch and Record DIF Calibration Audits
+ */
+export async function adminFetchDifAudits(): Promise<{ data: DifCalibrationAuditRecord[] | null; error?: string }> {
+  try {
+    const { data, error } = await supabase
+      .from('dif_calibration_audits')
+      .select('*')
+      .order('audit_timestamp', { ascending: false });
+
+    if (error || !data) return { data: null, error: error?.message };
+
+    return {
+      data: data.map((row: any) => ({
+        id: row.id,
+        itemId: row.item_id,
+        focalGroup: row.focal_group,
+        referenceGroup: row.reference_group,
+        mantelHaenszelChiSq: Number(row.mantel_haenszel_chi_sq),
+        deltaDifMetric: Number(row.delta_dif_metric),
+        classification: row.classification,
+        invarianceConfirmed: Boolean(row.invariance_confirmed),
+        auditTimestamp: row.audit_timestamp,
+        notes: row.notes || '',
+      })),
+    };
+  } catch (err: any) {
+    return { data: null, error: err?.message };
+  }
+}
+
+export async function adminCreateDifAudit(audit: Omit<DifCalibrationAuditRecord, 'id' | 'auditTimestamp'>): Promise<{ synced: boolean; error?: string }> {
+  try {
+    const { error } = await supabase.from('dif_calibration_audits').insert({
+      item_id: audit.itemId,
+      focal_group: audit.focalGroup,
+      reference_group: audit.referenceGroup,
+      mantel_haenszel_chi_sq: audit.mantelHaenszelChiSq,
+      delta_dif_metric: audit.deltaDifMetric,
+      classification: audit.classification,
+      invariance_confirmed: audit.invarianceConfirmed,
+      notes: audit.notes,
+    });
+
+    await logSecurityAuditToSupabase('DIF_CALIBRATION_AUDIT', `assessment_questions/${audit.itemId}`, error ? 'LOCAL_SYNC' : 'SUCCESS');
+    if (error) return { synced: false, error: error.message };
+    return { synced: true };
+  } catch (err: any) {
+    return { synced: false, error: err?.message };
+  }
+}
+
+/**
+ * Fetch Security Audit Logs
+ */
+export async function adminFetchSecurityLogs(): Promise<{ data: SecurityAuditLogRecord[] | null; error?: string }> {
+  try {
+    const { data, error } = await supabase
+      .from('security_audit_logs')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(100);
+
+    if (error || !data) return { data: null, error: error?.message };
+
+    return {
+      data: data.map((row: any) => ({
+        id: row.id,
+        userId: row.user_id,
+        actor: row.actor,
+        eventType: row.event_type,
+        targetEntity: row.target_entity,
+        recordDigest: row.record_digest,
+        statutoryBasis: row.statutory_basis || 'POPIA Section 11 & GDPR Article 22',
+        status: row.status,
+        createdAt: row.created_at,
+      })),
+    };
+  } catch (err: any) {
+    return { data: null, error: err?.message };
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 4. PERSISTENT BACKEND PLATFORM STORE & ADMIN SERVER API HELPERS
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface PlatformLiveStats {
+  assessedCandidates: number;
+  partnerOrganizations: number;
+  verifiedOrganizations: number;
+  indexedOccupations: number;
+  totalUsers: number;
+  activeCampaigns: number;
+}
+
+export interface PlatformBootstrapPayload {
+  stats: PlatformLiveStats;
+  occupations: CareerMatch[];
+  campaigns: EnterpriseCampaignRecord[];
+  sessionSummaries?: any[];
+  govIndicators: Record<string, GovernmentWorkforceMetrics>;
+  sections: AssessmentSection[] | null;
+  difAudits: DifCalibrationAuditRecord[];
+}
+
+export interface PersistentAdminStoreState {
+  users: AdminUserRecord[];
+  organizations: OrganizationRecord[];
+  orgMembers: OrgMemberRecord[];
+  occupations: CareerMatch[];
+  campaigns: EnterpriseCampaignRecord[];
+  invitations?: CampaignInvitationRecord[];
+  intakeRequests?: CommercialIntakeRecord[];
+  govIndicators: Record<string, GovernmentWorkforceMetrics>;
+  assessmentResults: AssessmentResultRecord[];
+  sessionSummaries: any[];
+  difAudits: DifCalibrationAuditRecord[];
+  securityLogs: SecurityAuditLogRecord[];
+  customSections: AssessmentSection[] | null;
+}
+
+export async function fetchPlatformBootstrap(): Promise<PlatformBootstrapPayload | null> {
+  try {
+    const res = await fetch('/api/platform/bootstrap', {
+      headers: getAuthRequestHeaders(),
+      credentials: 'include',
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as PlatformBootstrapPayload;
+  } catch {
+    return null;
+  }
+}
+
+export async function registerPlatformUser(payload: {
+  id?: string;
+  role?: UserRole;
+  fullName: string;
+  email: string;
+  country?: string;
+  city?: string;
+  ageBand?: string;
+  currentStatus?: string;
+  educationalBackground?: string;
+  targetIndustries?: string[];
+  preferredLanguages?: string[];
+  extractedSkills?: string[];
+  organizationId?: string;
+  organizationName?: string;
+  consentAccepted?: boolean;
+  consentDate?: string;
+  settings?: UserPlatformSettings;
+  isProfileUpdate?: boolean;
+}): Promise<AdminUserRecord | null> {
+  try {
+    const res = await fetch('/api/platform/users/register', {
+      method: 'POST',
+      headers: getAuthRequestHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data?.sessionToken) {
+      setInMemoryUserSessionToken(data.sessionToken);
+    }
+    return data?.user || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function syncUserProfileToSupabase(
+  profile: UserProfile,
+  role: UserRole
+): Promise<void> {
+  try {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return;
+    await supabase.auth.updateUser({
+      data: {
+        full_name: profile.fullName,
+        country: profile.country,
+        city: profile.city,
+        organization: profile.organizationId || profile.educationalBackground,
+      },
+    });
+    await supabase.from('profiles').upsert({
+      id: user.id,
+      role: role === 'platform_superadmin' ? 'individual' : role,
+      full_name: profile.fullName,
+      email: profile.email,
+      country: profile.country,
+      city: profile.city,
+      age_band: profile.ageBand,
+      current_status: profile.currentStatus,
+      educational_background: profile.educationalBackground,
+      target_industries: profile.targetIndustries,
+      preferred_languages: profile.preferredLanguages,
+      extracted_skills: profile.extractedSkills || [],
+      consent_accepted: profile.consentAccepted,
+      consent_date: profile.consentDate,
+    });
+  } catch {
+    // Non-blocking sync when Supabase session is absent or superadmin local
+  }
+}
+
+export async function savePlatformUserSettings(payload: {
+  userId?: string;
+  email?: string;
+  settings: UserPlatformSettings;
+}): Promise<boolean> {
+  try {
+    const res = await fetch('/api/platform/users/settings', {
+      method: 'POST',
+      headers: getAuthRequestHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
+      body: JSON.stringify(payload),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchPlatformUserSettings(params: {
+  userId?: string;
+  email?: string;
+}): Promise<UserPlatformSettings | null> {
+  try {
+    const qs = new URLSearchParams();
+    if (params.userId) qs.set('userId', params.userId);
+    if (params.email) qs.set('email', params.email);
+    const res = await fetch(`/api/platform/users/settings?${qs.toString()}`, {
+      method: 'GET',
+      headers: getAuthRequestHeaders(),
+      credentials: 'include',
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return (data?.settings as UserPlatformSettings) || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchPlatformUserProfile(params: {
+  userId?: string;
+  email?: string;
+}): Promise<Partial<UserProfile> | null> {
+  try {
+    const qs = new URLSearchParams();
+    if (params.userId) qs.set('userId', params.userId);
+    if (params.email) qs.set('email', params.email);
+    const res = await fetch(`/api/platform/users/profile?${qs.toString()}`, {
+      method: 'GET',
+      headers: getAuthRequestHeaders(),
+      credentials: 'include',
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.profile || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveAdminServerProfile(profile: UserProfile): Promise<UserProfile | null> {
+  try {
+    const res = await fetch('/api/admin/profile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(profile),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return (data?.profile as UserProfile) || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function submitPlatformAssessment(payload: {
+  result: AssessmentResultRecord;
+  userProfile?: UserProfile | null;
+  organizationId?: string;
+  invitationToken?: string;
+}): Promise<{ saved: boolean; sha256Checksum?: string } | null> {
+  try {
+    const res = await fetch('/api/platform/assessments', {
+      method: 'POST',
+      headers: getAuthRequestHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchPlatformRoadmap(userId: string, occupationId: string): Promise<RoadmapMilestone[] | null> {
+  try {
+    const qs = new URLSearchParams({ userId, occupationId });
+    const res = await fetch(`/api/platform/roadmaps?${qs.toString()}`, {
+      headers: getAuthRequestHeaders(),
+      credentials: 'include',
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return Array.isArray(data?.milestones) ? data.milestones : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function savePlatformRoadmap(
+  userId: string,
+  occupationId: string,
+  milestones: RoadmapMilestone[]
+): Promise<boolean> {
+  try {
+    const res = await fetch('/api/platform/roadmaps', {
+      method: 'POST',
+      headers: getAuthRequestHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
+      body: JSON.stringify({ userId, occupationId, milestones }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function createPlatformCampaign(
+  campaign: Partial<EnterpriseCampaignRecord>
+): Promise<EnterpriseCampaignRecord | null> {
+  try {
+    const res = await fetch('/api/platform/campaigns', {
+      method: 'POST',
+      headers: getAuthRequestHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
+      body: JSON.stringify(campaign),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.campaign || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchCampaignInvitations(campaignId: string): Promise<CampaignInvitationRecord[]> {
+  try {
+    const res = await fetch(`/api/platform/invitations/campaign/${encodeURIComponent(campaignId)}`, {
+      headers: getAuthRequestHeaders(),
+      credentials: 'include',
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data?.invitations) ? data.invitations : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function dispatchCampaignInvitations(
+  campaignId: string,
+  emails: string[]
+): Promise<{ invitations: CampaignInvitationRecord[]; campaign?: EnterpriseCampaignRecord } | null> {
+  try {
+    const res = await fetch('/api/platform/invitations', {
+      method: 'POST',
+      headers: getAuthRequestHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
+      body: JSON.stringify({ campaignId, emails }),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function verifyCampaignInvitationToken(token: string): Promise<{
+  valid: boolean;
+  invitation?: CampaignInvitationRecord;
+  campaignName?: string;
+  organizationName?: string;
+  organizationId?: string;
+} | null> {
+  try {
+    const res = await fetch(`/api/platform/invitations/verify/${encodeURIComponent(token)}`);
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchGovernmentLiveRollup(): Promise<{
+  totalConsentedAssessments: number;
+  countries: Array<{
+    countryName: string;
+    assessedCandidates: number;
+    avgCognitivePercentile: number;
+    avgEqScore: number | null;
+    dominantHollandLetter: string;
+  }>;
+  generatedAt: string;
+} | null> {
+  try {
+    const res = await fetch('/api/government/live-rollup', { credentials: 'include' });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function adminFetchServerState(): Promise<PersistentAdminStoreState | null> {
+  try {
+    const res = await fetch('/api/admin/state', { credentials: 'include' });
+    if (!res.ok) return null;
+    return (await res.json()) as PersistentAdminStoreState;
+  } catch {
+    return null;
+  }
+}
+
+export async function adminPostServerAction<T = any>(
+  endpoint: string,
+  method: 'POST' | 'DELETE' = 'POST',
+  body?: unknown
+): Promise<T | null> {
+  try {
+    const res = await fetch(endpoint, {
+      method,
+      headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      credentials: 'include',
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+export async function adminClearPlatformData(): Promise<PersistentAdminStoreState | null> {
+  const res = await adminPostServerAction<{ cleared: boolean; store: PersistentAdminStoreState }>(
+    '/api/admin/clear',
+    'POST'
+  );
+  return res?.store || null;
+}
+
+
+

@@ -18,6 +18,9 @@ export const GovernmentConsultationPage: React.FC<GovernmentConsultationPageProp
   onOpenGovernmentConsole,
 }) => {
   const [submitted, setSubmitted] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [referenceId, setReferenceId] = useState<string>('');
   const [formData, setFormData] = useState({
     officialName: '',
     officialTitle: '',
@@ -51,9 +54,34 @@ export const GovernmentConsultationPage: React.FC<GovernmentConsultationPageProp
     });
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitted(true);
+    setIsSubmitting(true);
+    setSubmitError(null);
+
+    try {
+      const res = await fetch('/api/commercial/government-consultation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          officialName: formData.officialName.trim(),
+          ministryOrAgency: formData.ministryOrAgency.trim(),
+          governmentEmail: formData.governmentEmail.trim(),
+          country: formData.country,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setSubmitError(data?.error || 'Unable to submit consultation request. Check required fields.');
+        return;
+      }
+      setReferenceId(data.referenceId || 'GOV-REQ-LOGGED');
+      setSubmitted(true);
+    } catch {
+      setSubmitError('Network error submitting proposal request. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -98,6 +126,9 @@ export const GovernmentConsultationPage: React.FC<GovernmentConsultationPageProp
               </div>
 
               <div className="p-4 bg-slate-950/70 rounded-2xl text-xs text-slate-400 font-mono text-left space-y-1">
+                {referenceId && (
+                  <div><span className="text-slate-500">Reference ID:</span> <span className="text-emerald-400">{referenceId}</span></div>
+                )}
                 <div><span className="text-slate-500">Official:</span> {formData.officialName} ({formData.officialTitle})</div>
                 <div><span className="text-slate-500">Agency:</span> {formData.ministryOrAgency}</div>
                 <div><span className="text-slate-500">Country:</span> {formData.country}</div>
@@ -136,7 +167,7 @@ export const GovernmentConsultationPage: React.FC<GovernmentConsultationPageProp
                     required
                     value={formData.officialName}
                     onChange={(e) => setFormData({ ...formData, officialName: e.target.value })}
-                    placeholder="e.g. Dr. Amina Njoroge"
+                    placeholder="Official Full Name"
                     className="w-full bg-slate-950 text-white rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-teal-400"
                   />
                 </div>
@@ -172,7 +203,7 @@ export const GovernmentConsultationPage: React.FC<GovernmentConsultationPageProp
                     required
                     value={formData.governmentEmail}
                     onChange={(e) => setFormData({ ...formData, governmentEmail: e.target.value })}
-                    placeholder="name@labour.gov.ke"
+                    placeholder="official@ministry.gov"
                     className="w-full bg-slate-950 text-white rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-teal-400"
                   />
                 </div>
@@ -252,11 +283,18 @@ export const GovernmentConsultationPage: React.FC<GovernmentConsultationPageProp
                 />
               </div>
 
+              {submitError && (
+                <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 text-xs">
+                  {submitError}
+                </div>
+              )}
+
               <button
                 type="submit"
-                className="w-full py-4 px-6 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-all shadow-lg active:scale-[0.99] text-center"
+                disabled={isSubmitting}
+                className="w-full py-4 px-6 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-all shadow-lg active:scale-[0.99] text-center disabled:opacity-50"
               >
-                Submit Official Consultation Request →
+                {isSubmitting ? 'Submitting Proposal Request...' : 'Submit Official Consultation Request →'}
               </button>
 
               <p className="text-[11px] text-slate-500 text-center">

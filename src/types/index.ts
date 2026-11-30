@@ -46,6 +46,9 @@ export interface AssessmentQuestion {
   difficultyLevel?: 'easy' | 'moderate' | 'advanced';
   scenarioContext?: string;
   patternSvgData?: string; // for abstract/spatial reasoning tasks
+  irtDiscriminationA?: number;
+  irtDifficultyB?: number;
+  difStatus?: string;
 }
 
 export interface AssessmentSection {
@@ -183,17 +186,29 @@ export interface CareerMatchPredictiveForecast {
   growthCatalyst: string;
 }
 
+export interface EmotionalCompetencyScores {
+  selfAwareness: number; // 0-100
+  emotionRegulation: number; // 0-100
+  empathy: number; // 0-100
+  socialDeftness: number; // 0-100
+  overallPct: number;
+  band: 'Exemplary EQ' | 'Proficient EQ' | 'Developing EQ' | 'Foundational EQ';
+}
+
 export interface AssessmentResultRecord {
   id: string;
   userId: string;
   completedAt: string;
   assessmentVersion: string;
+  normGroupId?: string;
+  assessedCategories?: AssessmentCategory[];
   validity: AssessmentValidityMetrics;
   bigFive: BigFiveScores;
   riasec: RiasecScores;
   cognitive: CognitiveSubScores;
   careerValues: CareerValueItem[];
   skills: WorkplaceSkillScore[];
+  emotionalCompetencies?: EmotionalCompetencyScores;
   harmonicForecast?: HarmonicPredictiveProfile;
 }
 
@@ -227,6 +242,20 @@ export interface CareerMatch {
   predictiveForecast?: CareerMatchPredictiveForecast;
 }
 
+export type PreferredCurrency = 'USD' | 'ZAR' | 'KES' | 'NGN';
+
+export interface UserPlatformSettings {
+  language: 'en' | 'fr' | 'sw' | 'pt' | 'ar';
+  preferredCurrency: PreferredCurrency;
+  defaultNormGroupId: string;
+  emailAlerts: boolean;
+  careerTelemetrics: boolean;
+  researchAnonymization: boolean;
+  showPredictiveForecasts: boolean;
+  compactTables: boolean;
+  erasureRequestedAt?: string | null;
+}
+
 export interface UserProfile {
   id: string;
   fullName: string;
@@ -238,6 +267,7 @@ export interface UserProfile {
   educationalBackground: string;
   targetIndustries: string[];
   preferredLanguages: string[];
+  extractedSkills?: string[];
   organizationId?: string;
   consentAccepted: boolean;
   consentDate: string;
@@ -293,3 +323,153 @@ export interface GovernmentWorkforceMetrics {
     marketOpeningsPct: number;
   }[];
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ADMIN GOVERNANCE & PLATFORM MANAGEMENT TYPES (1:1 with supabase/schema.sql)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type AdminWorkspaceTab =
+  | 'overview'
+  | 'users'
+  | 'organizations'
+  | 'psychometrics'
+  | 'occupations'
+  | 'campaigns'
+  | 'government'
+  | 'intake'
+  | 'governance';
+
+export type OrganizationType = 'University' | 'Enterprise HR' | 'Vocational Academy' | 'Government Agency';
+export type CampaignStatus = 'Draft' | 'Active' | 'Paused' | 'Completed' | 'Archived';
+
+export interface AdminUserRecord {
+  id: string;
+  role: UserRole;
+  fullName: string;
+  email: string;
+  country: string;
+  city: string;
+  ageBand: string;
+  currentStatus: string;
+  educationalBackground: string;
+  organizationId?: string | null;
+  organizationName?: string;
+  consentAccepted: boolean;
+  consentDate: string;
+  createdAt: string;
+  accountStatus: 'active' | 'suspended' | 'erased';
+}
+
+export interface OrganizationRecord {
+  id: string;
+  name: string;
+  type: OrganizationType;
+  slug: string;
+  domain: string;
+  country: string;
+  city: string;
+  verified: boolean;
+  licenseTier: string;
+  maxCohortSeats: number;
+  activeCohortSeats: number;
+  createdAt: string;
+}
+
+export interface OrgMemberRecord {
+  id: string;
+  organizationId: string;
+  userId: string;
+  userName?: string;
+  userEmail?: string;
+  roleInOrg: 'owner' | 'admin' | 'evaluator' | 'member';
+  createdAt: string;
+}
+
+export interface EnterpriseCampaignRecord {
+  id: string;
+  organizationId?: string;
+  organizationName?: string;
+  createdBy?: string;
+  name: string;
+  targetRole: string;
+  candidatesInvited: number;
+  completed: number;
+  completionRate: number;
+  deadline: string;
+  status: CampaignStatus | string;
+  cutOffSten: number;
+}
+
+export interface CampaignInvitationRecord {
+  id: string;
+  campaignId: string;
+  organizationId?: string;
+  candidateEmail: string;
+  candidateName?: string;
+  token: string;
+  status: 'pending' | 'started' | 'completed' | 'expired';
+  invitedAt: string;
+  completedAt?: string;
+}
+
+export interface CommercialIntakeRecord {
+  id: string;
+  type: 'b2b_rfp' | 'b2g_consultation' | 'b2b_invoice' | 'erasure_request';
+  referenceId: string;
+  title: string;
+  contactName: string;
+  contactEmail: string;
+  organizationName: string;
+  country?: string;
+  volumeOrTier?: string;
+  amount?: number;
+  currency?: string;
+  paymentMethod?: string;
+  paymentStatus?: 'pending' | 'settled' | 'verified';
+  status: 'new' | 'in_review' | 'resolved';
+  userId?: string;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface DifCalibrationAuditRecord {
+  id: string;
+  itemId: string;
+  focalGroup: string;
+  referenceGroup: string;
+  mantelHaenszelChiSq: number;
+  deltaDifMetric: number;
+  classification: string;
+  invarianceConfirmed: boolean;
+  auditorName?: string;
+  auditTimestamp: string;
+  notes: string;
+}
+
+export interface SecurityAuditLogRecord {
+  id: string;
+  userId?: string | null;
+  actor: string;
+  eventType: string;
+  targetEntity: string;
+  recordDigest?: string;
+  statutoryBasis: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface AssessmentSessionSummary {
+  id: string;
+  userId: string;
+  candidateName: string;
+  organizationId?: string;
+  campaignId?: string;
+  hollandCode: string;
+  cognitivePercentile: number;
+  consistencyScore: number;
+  validityStatus: 'valid' | 'caution' | 'invalid';
+  sha256Checksum: string;
+  completedAt: string;
+}
+
+

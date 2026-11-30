@@ -6,34 +6,52 @@
  */
 
 import React, { useState } from 'react';
-import { CareerMatch, AssessmentResultRecord, UserProfile } from '../../types';
-import { CareerDetailModal } from './CareerDetailModal';
-import { CareerComparisonModal } from './CareerComparisonModal';
+import {
+  CareerMatch,
+  AssessmentResultRecord,
+  UserProfile,
+  UserPlatformSettings,
+} from '../../types';
+
+import { getTranslator, SupportedLanguage } from '../../services/i18n';
 
 interface CareerRecommendationsViewProps {
   careers: CareerMatch[];
-  results: AssessmentResultRecord;
+  results: AssessmentResultRecord | null;
   userProfile?: UserProfile | null;
+  settings?: UserPlatformSettings;
+  language?: SupportedLanguage;
   onSelectCareerForRoadmap: (career: CareerMatch) => void;
   onNavigateToRoadmap: () => void;
+  onOpenCareerDetail: (career: CareerMatch) => void;
+  onOpenComparison: (selectedIds: string[]) => void;
+  onStartAssessment?: () => void;
 }
 
 export const CareerRecommendationsView: React.FC<CareerRecommendationsViewProps> = ({
   careers,
   results,
   userProfile,
+  settings,
+  language = 'en',
   onSelectCareerForRoadmap,
   onNavigateToRoadmap,
+  onOpenCareerDetail,
+  onOpenComparison,
+  onStartAssessment,
 }) => {
+  const t = getTranslator(language);
   const [activeTab, setActiveTab] = useState<'matches' | 'architecture'>('matches');
   const [selectedIndustry, setSelectedIndustry] = useState<string>('all');
   const [selectedDemandTier, setSelectedDemandTier] = useState<string>('all');
-  const [activeModalCareer, setActiveModalCareer] = useState<CareerMatch | null>(null);
   const [acquiredSkills, setAcquiredSkills] = useState<string[]>([]);
-  const [isComparisonOpen, setIsComparisonOpen] = useState(false);
   const [selectedForComparison, setSelectedForComparison] = useState<string[]>(
     careers.slice(0, 2).map((c) => c.id)
   );
+
+  const preferredCurrency = settings?.preferredCurrency || 'USD';
+  const showForecasts = settings?.showPredictiveForecasts ?? true;
+  const currencyKey = preferredCurrency.toLowerCase() as 'usd' | 'zar' | 'kes' | 'ngn';
 
   const industries = Array.from(new Set(careers.map((c) => c.industry)));
   const demandTiers = Array.from(new Set(careers.map((c) => c.demandTier)));
@@ -80,8 +98,35 @@ export const CareerRecommendationsView: React.FC<CareerRecommendationsViewProps>
             Occupational Matching Engine
           </h1>
           <p className="text-sm text-slate-300 mt-2 max-w-3xl leading-relaxed">
-            Multi-attribute congruence calculation evaluating your measured Holland vocational code (<span className="text-teal-400 font-mono font-bold">{results.riasec.hollandCode}</span>), Five-Factor behavioral tendencies, and GCAT cognitive learning percentile against verified economic demand profiles.
+            {results ? (
+              <>
+                Multi-attribute congruence calculation evaluating your measured Holland vocational code (<span className="text-teal-400 font-mono font-bold">{results.riasec.hollandCode}</span>), Five-Factor behavioral tendencies, and GCAT cognitive learning percentile against verified economic demand profiles.
+              </>
+            ) : (
+              'Multi-attribute congruence calculation evaluating measured Holland vocational codes, Five-Factor behavioral tendencies, and GCAT cognitive percentiles against live platform occupations.'
+            )}
           </p>
+          {(userProfile?.city ||
+            userProfile?.country ||
+            (userProfile?.targetIndustries && userProfile.targetIndustries.length > 0)) && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400 mt-2.5">
+              {(userProfile.city || userProfile.country) && (
+                <span>Jurisdiction Calibration: <strong className="text-slate-200">{[userProfile.city, userProfile.country].filter(Boolean).join(', ')}</strong></span>
+              )}
+              {userProfile.targetIndustries && userProfile.targetIndustries.length > 0 && (
+                <span>Weighted Target Sectors: <strong className="text-teal-300">{userProfile.targetIndustries.join(', ')}</strong></span>
+              )}
+              <span className="font-mono text-slate-300">Currency: {preferredCurrency}</span>
+              {userProfile.extractedSkills && userProfile.extractedSkills.length > 0 && (
+                <span className="text-teal-400 font-mono">
+                  · {userProfile.extractedSkills.length} Verified CV Skills Active
+                </span>
+              )}
+              {settings?.emailAlerts && (
+                <span className="text-emerald-400 font-mono">· Career Alerts Active</span>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-3 shrink-0">
@@ -99,7 +144,7 @@ export const CareerRecommendationsView: React.FC<CareerRecommendationsViewProps>
             onClick={onNavigateToRoadmap}
             className="px-5 py-2.5 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors whitespace-nowrap shadow-sm"
           >
-            View Career Roadmap →
+            {t.roadmap} →
           </button>
         </div>
       </div>
@@ -142,34 +187,34 @@ export const CareerRecommendationsView: React.FC<CareerRecommendationsViewProps>
           </div>
 
           <div className="bg-slate-900 p-8 sm:p-10 rounded-2xl space-y-6">
-            <h2 className="text-xl font-bold text-white">ISCO-08 Classification & African Labor Market Calibration</h2>
+            <h2 className="text-xl font-bold text-white">ISCO-08 Classification & Regional Labor Market Calibration</h2>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-4xl">
-              Unlike generic career tests that recommend outdated or non-existent Western roles, Vantage maps all occupations directly to the International Standard Classification of Occupations (ISCO-08). Furthermore, each role includes regional compensation bands across four currencies (USD, ZAR, KES, NGN), accredited Pan-African university hubs, and international professional credentials.
+              Vantage maps published occupations directly to the International Standard Classification of Occupations (ISCO-08). Each verified occupation record includes multi-currency compensation bands (USD, ZAR, KES, NGN), accredited academic hubs, and international professional credentials managed through the Platform Admin registry.
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-4 text-xs">
               <div className="p-4 bg-slate-950/70 rounded-xl space-y-1">
-                <span className="text-teal-400 font-mono font-bold block">KENYA HUB</span>
-                <strong className="text-white block">Silicon Savannah Tech & Agtech</strong>
-                <p className="text-slate-400">Calibrated to Nairobi tech corridors, geothermal energy expansion, and regional fintech switches.</p>
+                <span className="text-teal-400 font-mono font-bold block">DIGITAL & CLOUD</span>
+                <strong className="text-white block">Software, Data & Fintech Infrastructure</strong>
+                <p className="text-slate-400">Calibrated to enterprise cloud engineering, payment networks, and cyber defense demand.</p>
               </div>
 
               <div className="p-4 bg-slate-950/70 rounded-xl space-y-1">
-                <span className="text-cyan-400 font-mono font-bold block">SOUTH AFRICA HUB</span>
-                <strong className="text-white block">Financial Services & Clean Grid</strong>
-                <p className="text-slate-400">Calibrated to Sandton banking, Cape Town software hubs, and national renewable IPP projects.</p>
+                <span className="text-cyan-400 font-mono font-bold block">CLEAN ENERGY & GRID</span>
+                <strong className="text-white block">Renewable Systems & Industrial Power</strong>
+                <p className="text-slate-400">Calibrated to solar micro-grids, electrical engineering, and climate infrastructure deployment.</p>
               </div>
 
               <div className="p-4 bg-slate-950/70 rounded-xl space-y-1">
-                <span className="text-emerald-400 font-mono font-bold block">NIGERIA HUB</span>
-                <strong className="text-white block">Digital Economy & Supply Chain</strong>
-                <p className="text-slate-400">Calibrated to Lagos consumer tech, FMCG supply chain networks, and energy engineering.</p>
+                <span className="text-emerald-400 font-mono font-bold block">TRADE & LOGISTICS</span>
+                <strong className="text-white block">Supply Chain & Industrial Operations</strong>
+                <p className="text-slate-400">Calibrated to continental trade corridors, cold-chain agri-logistics, and port operations.</p>
               </div>
 
               <div className="p-4 bg-slate-950/70 rounded-xl space-y-1">
-                <span className="text-purple-400 font-mono font-bold block">RWANDA & PAN-AFRICA</span>
-                <strong className="text-white block">Kigali Innovation City & AfCFTA</strong>
-                <p className="text-slate-400">Calibrated to cross-border continental trade logistics, biomedical data, and international NGOs.</p>
+                <span className="text-purple-400 font-mono font-bold block">HEALTH & BIOSCIENCE</span>
+                <strong className="text-white block">Clinical Data & Biomedical Engineering</strong>
+                <p className="text-slate-400">Calibrated to hospital informatics, public health surveillance, and biotech operations.</p>
               </div>
             </div>
           </div>
@@ -249,7 +294,7 @@ export const CareerRecommendationsView: React.FC<CareerRecommendationsViewProps>
             </div>
 
             <button
-              onClick={() => setIsComparisonOpen(true)}
+              onClick={() => onOpenComparison(selectedForComparison)}
               className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-750 text-teal-300 font-semibold rounded-lg transition-colors flex items-center gap-2"
             >
               <span>⚖️ Compare Careers</span>
@@ -263,7 +308,32 @@ export const CareerRecommendationsView: React.FC<CareerRecommendationsViewProps>
             </div>
           </div>
 
-          {/* Career Cards Grid */}
+          {/* Career Cards Grid or Empty States */}
+          {!results ? (
+            <div className="bg-slate-900 rounded-2xl p-10 text-center space-y-4">
+              <h2 className="text-lg font-bold text-white">Complete Your Psychometric Assessment First</h2>
+              <p className="text-xs sm:text-sm text-slate-400 max-w-lg mx-auto leading-relaxed">
+                Personalized ISCO-08 occupational matching requires your completed Big Five, RIASEC, and cognitive scores.
+              </p>
+              {onStartAssessment && (
+                <button
+                  onClick={onStartAssessment}
+                  className="px-6 py-3 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors"
+                >
+                  Launch Assessment Battery →
+                </button>
+              )}
+            </div>
+          ) : filteredCareers.length === 0 ? (
+            <div className="bg-slate-900 rounded-2xl p-10 text-center space-y-3">
+              <h2 className="text-lg font-bold text-white">No Occupations Indexed Yet</h2>
+              <p className="text-xs sm:text-sm text-slate-400 max-w-lg mx-auto leading-relaxed">
+                {careers.length === 0
+                  ? 'The live ISCO-08 occupational taxonomy is currently empty. Occupations published by the Platform Superadmin will appear here with congruence scores.'
+                  : 'No occupations match your selected industry or growth tier filters.'}
+              </p>
+            </div>
+          ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full">
             {filteredCareers.map((career) => {
               const dynamicScore = calculateDynamicScore(career.overallMatchScore);
@@ -325,7 +395,7 @@ export const CareerRecommendationsView: React.FC<CareerRecommendationsViewProps>
                     </div>
 
                     {/* Predictive Trajectory & Harmonic Congruence Indicator */}
-                    {career.predictiveForecast && (
+                    {showForecasts && career.predictiveForecast && (
                       <div className="mb-4 p-3 bg-teal-950/20 rounded-xl space-y-1.5 text-xs">
                         <div className="flex items-center justify-between text-[11px]">
                           <span className="text-teal-300 font-semibold flex items-center gap-1.5">
@@ -345,9 +415,13 @@ export const CareerRecommendationsView: React.FC<CareerRecommendationsViewProps>
 
                     {/* Compensation preview */}
                     <div className="text-xs text-slate-400 mb-4">
-                      <span>Entry Benchmark: </span>
-                      <span className="text-white font-mono font-semibold">{career.salaryEstimates.usd}</span>
-                      <span className="text-slate-500"> ({career.salaryEstimates.zar})</span>
+                      <span>Entry Benchmark ({preferredCurrency}): </span>
+                      <span className="text-white font-mono font-semibold">
+                        {career.salaryEstimates[currencyKey] || career.salaryEstimates.usd || 'Custom Market Band'}
+                      </span>
+                      {currencyKey !== 'usd' && career.salaryEstimates.usd && (
+                        <span className="text-slate-500"> ({career.salaryEstimates.usd})</span>
+                      )}
                     </div>
                   </div>
 
@@ -372,7 +446,7 @@ export const CareerRecommendationsView: React.FC<CareerRecommendationsViewProps>
                       </button>
 
                       <button
-                        onClick={() => setActiveModalCareer(career)}
+                        onClick={() => onOpenCareerDetail(career)}
                         className="px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-750 rounded-lg transition-colors"
                       >
                         Deep Dive
@@ -390,29 +464,9 @@ export const CareerRecommendationsView: React.FC<CareerRecommendationsViewProps>
               );
             })}
           </div>
+          )}
         </>
       )}
-
-      {/* Detail Modal */}
-      <CareerDetailModal
-        career={activeModalCareer}
-        onClose={() => setActiveModalCareer(null)}
-        results={results}
-        userProfile={userProfile}
-        onAddToRoadmap={(car) => onSelectCareerForRoadmap(car)}
-      />
-
-      {/* Comparison Modal */}
-      <CareerComparisonModal
-        isOpen={isComparisonOpen}
-        onClose={() => setIsComparisonOpen(false)}
-        availableCareers={careers}
-        initialCareerIds={selectedForComparison}
-        onSelectCareerForRoadmap={(car) => {
-          onSelectCareerForRoadmap(car);
-          setIsComparisonOpen(false);
-        }}
-      />
     </div>
   );
 };

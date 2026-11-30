@@ -100,7 +100,7 @@ export const B2GNationalDeploymentPage: React.FC<B2GNationalDeploymentPageProps>
             <div className="p-5 bg-slate-950/70 rounded-xl space-y-2">
               <strong className="text-white text-sm block">In-Country Sovereign Cloud Hosting</strong>
               <p className="text-slate-400 leading-relaxed">
-                Deployed within accredited national cloud datacenters (e.g. Kenya Konza Technopolis, South Africa Microsoft Azure/AWS local regions, Nigeria Galaxy Backbone) ensuring citizen data never leaves territorial borders.
+                Deployed within accredited national cloud datacenters and sovereign government cloud regions ensuring citizen data never leaves territorial borders.
               </p>
             </div>
 

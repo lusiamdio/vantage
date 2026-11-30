@@ -5,25 +5,24 @@
  * 4 deep-dive articles with high-resolution visual covers explaining the platform, psychometrics, and governance.
  */
 
-import React, { useState } from 'react';
+import React from 'react';
 import { PLATFORM_BLOG_ARTICLES, BlogArticle } from '../../data/blogArticles';
 
 interface BlogSectionProps {
   onNavigate: (view: string) => void;
+  onSelectArticle?: (article: BlogArticle) => void;
 }
 
-export const BlogSection: React.FC<BlogSectionProps> = ({ onNavigate }) => {
-  const [activeArticle, setActiveArticle] = useState<BlogArticle | null>(null);
-
+export const BlogSection: React.FC<BlogSectionProps> = ({ onNavigate, onSelectArticle }) => {
   return (
     <section className="px-6 sm:px-10 lg:px-16 w-full text-left space-y-10">
       {/* Section Header */}
       <div className="text-center max-w-3xl mx-auto space-y-3">
         <span className="text-xs font-mono text-teal-400 uppercase tracking-widest block">
-          Editorial & Scientific Architecture
+          Editorial &amp; Scientific Architecture
         </span>
         <h2 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">
-          How Vantage Works: Science, Telemetry & Governance
+          How Vantage Works: Science, Telemetry &amp; Governance
         </h2>
         <p className="text-sm text-slate-300 leading-relaxed">
           Explore in-depth technical analysis explaining our adaptive psychometric testing, econometric occupational matching, and ethical AI safeguards.
@@ -36,7 +35,13 @@ export const BlogSection: React.FC<BlogSectionProps> = ({ onNavigate }) => {
           <article
             key={article.id}
             className="bg-slate-900 rounded-2xl p-6 sm:p-7 flex flex-col justify-between hover:bg-slate-850 transition-all shadow-sm group text-left cursor-pointer"
-            onClick={() => setActiveArticle(article)}
+            onClick={() => {
+              if (onSelectArticle) {
+                onSelectArticle(article);
+              } else {
+                onNavigate(article.relatedAction.targetView);
+              }
+            }}
           >
             <div className="space-y-4">
               {/* Cover Image Banner */}
@@ -102,117 +107,6 @@ export const BlogSection: React.FC<BlogSectionProps> = ({ onNavigate }) => {
           </article>
         ))}
       </div>
-
-      {/* Interactive Full Article Reader Modal */}
-      {activeArticle && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md overflow-y-auto">
-          <div className="relative w-full max-w-4xl bg-slate-900 rounded-2xl p-6 sm:p-10 shadow-2xl text-left my-8 max-h-[92vh] overflow-y-auto space-y-8">
-            {/* Modal Header */}
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-2 text-xs font-mono text-teal-400 uppercase tracking-widest mb-2">
-                  <span>{activeArticle.category}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{activeArticle.readTime}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{activeArticle.publishedDate}</span>
-                </div>
-                <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight leading-snug">
-                  {activeArticle.title}
-                </h1>
-                <p className="text-sm text-slate-300 mt-2 leading-relaxed">
-                  {activeArticle.subtitle}
-                </p>
-              </div>
-
-              <button
-                onClick={() => setActiveArticle(null)}
-                className="text-slate-400 hover:text-white transition-colors text-xl p-2 shrink-0"
-                aria-label="Close modal"
-              >
-                ✕
-              </button>
-            </div>
-
-            {/* Full-width Modal Cover Image */}
-            <div className="w-full h-64 sm:h-80 rounded-2xl overflow-hidden bg-slate-950">
-              <img
-                src={activeArticle.coverImage}
-                alt={activeArticle.title}
-                className="w-full h-full object-cover"
-              />
-            </div>
-
-            {/* Author Credit Card */}
-            <div className="flex items-center gap-4 p-4 bg-slate-950/70 rounded-xl">
-              <div className="w-10 h-10 rounded-full bg-slate-800 text-teal-400 font-mono text-sm font-bold flex items-center justify-center shrink-0">
-                {activeArticle.author.avatarInitials}
-              </div>
-              <div>
-                <strong className="text-sm font-semibold text-white block">{activeArticle.author.name}</strong>
-                <span className="text-xs text-slate-400 block">{activeArticle.author.role}</span>
-              </div>
-            </div>
-
-            {/* Key Takeaways Box */}
-            <div className="p-6 bg-slate-950/80 rounded-xl space-y-3">
-              <span className="text-xs font-mono text-teal-400 uppercase font-bold tracking-wider block">
-                Executive Synthesis & Key Takeaways
-              </span>
-              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-300">
-                {activeArticle.keyTakeaways.map((item, idx) => (
-                  <li key={idx} className="flex items-start gap-2">
-                    <span className="text-teal-400 font-bold shrink-0">✓</span>
-                    <span className="leading-relaxed">{item}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {/* Main Content Sections */}
-            <div className="space-y-8 text-xs sm:text-sm text-slate-300 leading-relaxed">
-              {activeArticle.contentSections.map((sec, idx) => (
-                <div key={idx} className="space-y-3">
-                  <h2 className="text-base sm:text-lg font-bold text-white pt-2">
-                    {sec.heading}
-                  </h2>
-                  {sec.body.map((para, pIdx) => (
-                    <p key={pIdx} className="text-slate-300 leading-relaxed">
-                      {para}
-                    </p>
-                  ))}
-                  {sec.callout && (
-                    <div className="p-4 bg-slate-950/60 rounded-xl text-teal-200 text-xs italic pl-5">
-                      "{sec.callout}"
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            {/* Modal Footer with Related Platform Action */}
-            <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-              <button
-                onClick={() => setActiveArticle(null)}
-                className="text-xs text-slate-400 hover:text-white transition-colors order-2 sm:order-1"
-              >
-                Close Article
-              </button>
-
-              <button
-                onClick={() => {
-                  const target = activeArticle.relatedAction.targetView;
-                  setActiveArticle(null);
-                  onNavigate(target);
-                }}
-                className="px-6 py-3 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors shadow-sm order-1 sm:order-2"
-              >
-                {activeArticle.relatedAction.label} →
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </section>
   );
 };

@@ -15,7 +15,7 @@ import {
 /**
  * Calculates Holland Hexagonal Congruence (0-100%)
  * Measures adjacency/distance on the RIASEC hexagon:
- * Same letter = 100%, Adjacent (e.g. R-I, I-A) = 80%, Alternate (e.g. R-A) = 55%, Opposite (e.g. R-S) = 30%
+ * Same letter = 100%, Adjacent (e.g. R-I, I-A) = 80%, Alternate (e.g. R-A) = 55%, Opposite (e.g. R-S) = 35%
  */
 function calculateHexagonalLetterDistance(c1: string, c2: string): number {
   if (c1 === c2) return 100;
@@ -39,12 +39,134 @@ function calculateRiasecCongruence(userCode: string, occupationCode: string): nu
   const o2 = occupationCode[1] || 'R';
   const o3 = occupationCode[2] || 'C';
 
-  // Weighted positional congruence
   const d1 = calculateHexagonalLetterDistance(u1, o1) * 0.55;
-  const d2 = calculateHexagonalLetterDistance(u2, o2) * 0.30;
+  const d2 = calculateHexagonalLetterDistance(u2, o2) * 0.3;
   const d3 = calculateHexagonalLetterDistance(u3, o3) * 0.15;
 
   return Math.min(99, Math.max(30, Math.round(d1 + d2 + d3)));
+}
+
+/**
+ * Computes full 5-factor Big Five trait weights dynamically aligned with an occupation's Holland RIASEC profile
+ */
+function calculateOccupationPersonalityFit(
+  results: AssessmentResultRecord,
+  occupationCode: string
+): number {
+  const o = results.bigFive.openness.percentile;
+  const c = results.bigFive.conscientiousness.percentile;
+  const e = results.bigFive.extraversion.percentile;
+  const a = results.bigFive.agreeableness.percentile;
+  const es = results.bigFive.emotionalStability.percentile;
+
+  const primary = occupationCode[0] || 'I';
+  const secondary = occupationCode[1] || 'R';
+  const codePair = `${primary}${secondary}`;
+
+  let weights = { o: 0.25, c: 0.3, e: 0.15, a: 0.15, es: 0.15 };
+
+  if (codePair.includes('I') || codePair.includes('A')) {
+    weights = { o: 0.35, c: 0.25, e: 0.1, a: 0.12, es: 0.18 };
+  } else if (codePair.includes('E') || codePair.includes('S')) {
+    weights = { o: 0.15, c: 0.22, e: 0.25, a: 0.2, es: 0.18 };
+  } else if (codePair.includes('C') || codePair.includes('R')) {
+    weights = { o: 0.15, c: 0.38, e: 0.1, a: 0.15, es: 0.22 };
+  }
+
+  const baseFit =
+    o * weights.o + c * weights.c + e * weights.e + a * weights.a + es * weights.es;
+
+  // Modulate slightly by Emotional Intelligence if module 6 was completed
+  const eqMod = results.emotionalCompetencies
+    ? (results.emotionalCompetencies.overallPct - 50) * 0.08
+    : 0;
+
+  return Math.min(98, Math.max(35, Math.round(baseFit + eqMod)));
+}
+
+/**
+ * Computes cognitive suitability using tiered occupation cognitive demand baselines
+ * rather than a single hardcoded 85th-percentile threshold.
+ */
+function calculateCognitiveSuitability(
+  userCognitivePercentile: number,
+  occ: CareerMatch
+): number {
+  let baselineDemand = 65;
+  if (occ.demandTier === 'Exponential Growth' || occ.demandTier === 'Transformational') {
+    baselineDemand = 76;
+  } else if (occ.demandTier === 'High National Demand') {
+    baselineDemand = 68;
+  } else {
+    baselineDemand = 58;
+  }
+
+  if (occ.transitionDifficulty === 'Specialized Degree Required') {
+    baselineDemand += 6;
+  } else if (occ.transitionDifficulty === 'Entry / Direct') {
+    baselineDemand -= 6;
+  }
+
+  const delta = userCognitivePercentile - baselineDemand;
+  // Exceeding the cognitive baseline boosts/maintains suitability without over-penalizing;
+  // falling below reduces suitability proportionally.
+  if (delta >= 0) {
+    return Math.min(99, Math.round(84 + Math.min(15, delta * 0.5)));
+  }
+  return Math.max(32, Math.round(84 + delta * 0.95));
+}
+
+/**
+ * Computes readiness from measured workplace skills + verified extracted CV/transcript skills + target industry match
+ */
+function calculateSkillsReadiness(
+  results: AssessmentResultRecord,
+  occ: CareerMatch,
+  userProfile?: UserProfile
+): { skillsReadinessPct: number; hasIndustryMatch: boolean } {
+  const avgSkill =
+    results.skills.length > 0
+      ? results.skills.reduce((sum, s) => sum + s.level, 0) / results.skills.length
+      : 55;
+
+  const extracted = (userProfile?.extractedSkills || []).map((s) => s.toLowerCase().trim());
+  const essential = (occ.essentialSkills || []).map((s) => s.toLowerCase());
+
+  let cvSkillOverlapBonus = 0;
+  if (extracted.length > 0 && essential.length > 0) {
+    let matchedCount = 0;
+    for (const reqSkill of essential) {
+      const tokens = reqSkill.split(/[\s,/()-]+/).filter((t) => t.length > 2);
+      if (
+        extracted.some(
+          (cvSkill) =>
+            cvSkill.includes(reqSkill) ||
+            reqSkill.includes(cvSkill) ||
+            tokens.some((tok) => cvSkill.includes(tok))
+        )
+      ) {
+        matchedCount += 1;
+      }
+    }
+    const overlapRatio = matchedCount / essential.length;
+    cvSkillOverlapBonus = Math.round(overlapRatio * 18);
+  }
+
+  const hasIndustryMatch =
+    Boolean(userProfile?.targetIndustries?.length) &&
+    Boolean(
+      userProfile?.targetIndustries.some(
+        (ind) =>
+          occ.industry.toLowerCase().includes(ind.toLowerCase().split(' ')[0]) ||
+          ind.toLowerCase().includes(occ.industry.toLowerCase().split(' ')[0])
+      )
+    );
+
+  const rawReadiness = Math.round(avgSkill * 0.65 + 22 + cvSkillOverlapBonus + (hasIndustryMatch ? 5 : 0));
+  return {
+    skillsReadinessPct: Math.min(99, Math.max(35, rawReadiness)),
+    hasIndustryMatch,
+  };
 }
 
 /**
@@ -52,110 +174,118 @@ function calculateRiasecCongruence(userCode: string, occupationCode: string): nu
  */
 export function generateCareerRecommendations(
   results: AssessmentResultRecord,
-  userProfile?: UserProfile
+  userProfile?: UserProfile,
+  occupationsDatabase: CareerMatch[] = OCCUPATIONAL_DATABASE
 ): CareerMatch[] {
+  if (!occupationsDatabase || occupationsDatabase.length === 0) {
+    return [];
+  }
+
   const userHolland = results.riasec.hollandCode;
   const userCognitivePercentile = results.cognitive.overallPercentile;
-  const userConscientiousness = results.bigFive.conscientiousness.percentile;
-  const userOpenness = results.bigFive.openness.percentile;
 
-  // Generate predictive profile
   const harmonicProfile =
     results.harmonicForecast || generateHarmonicPredictiveProfile(results, userProfile);
 
-  return OCCUPATIONAL_DATABASE.map((occ) => {
-    // 1. RIASEC Congruence
-    const riasecCongruence = calculateRiasecCongruence(userHolland, occ.riasecCode);
+  return occupationsDatabase
+    .map((occ) => {
+      const riasecCongruence = calculateRiasecCongruence(userHolland, occ.riasecCode);
+      const personalityFitPct = calculateOccupationPersonalityFit(results, occ.riasecCode);
+      const cognitiveSuitabilityPct = calculateCognitiveSuitability(userCognitivePercentile, occ);
+      const { skillsReadinessPct, hasIndustryMatch } = calculateSkillsReadiness(
+        results,
+        occ,
+        userProfile
+      );
 
-    // 2. Personality Fit
-    // Blend openness and conscientiousness based on industry
-    const basePersonalityFit = Math.round(userConscientiousness * 0.5 + userOpenness * 0.5);
-    const personalityFitPct = Math.min(98, Math.max(45, basePersonalityFit));
+      const industryBonus = hasIndustryMatch ? 3 : 0;
+      const overallMatchScore = Math.min(
+        99,
+        Math.round(
+          riasecCongruence * 0.4 +
+            personalityFitPct * 0.25 +
+            cognitiveSuitabilityPct * 0.2 +
+            skillsReadinessPct * 0.15 +
+            industryBonus
+        )
+      );
 
-    // 3. Cognitive Suitability
-    const cogDiff = Math.abs(userCognitivePercentile - 85);
-    const cognitiveSuitabilityPct = Math.max(40, 100 - cogDiff);
+      const baseCareerMatch: CareerMatch = {
+        ...occ,
+        overallMatchScore,
+        riasecCongruencePct: riasecCongruence,
+        personalityFitPct,
+        cognitiveSuitabilityPct,
+        skillsReadinessPct,
+      };
 
-    // 4. Skills Readiness
-    const skillsReadinessPct = Math.min(96, Math.max(50, Math.round((results.skills[0]?.level || 80) * 0.6 + 35)));
+      const predictiveForecast = calculateCareerPredictiveForecast(
+        baseCareerMatch,
+        harmonicProfile,
+        results
+      );
 
-    // Combined multi-attribute utility score
-    const overallMatchScore = Math.round(
-      riasecCongruence * 0.40 +
-      personalityFitPct * 0.25 +
-      cognitiveSuitabilityPct * 0.20 +
-      skillsReadinessPct * 0.15
-    );
-
-    const baseCareerMatch: CareerMatch = {
-      ...occ,
-      overallMatchScore,
-      riasecCongruencePct: riasecCongruence,
-      personalityFitPct,
-      cognitiveSuitabilityPct,
-      skillsReadinessPct,
-    };
-
-    // Attach career-specific predictive forecast (educational & career trajectory)
-    const predictiveForecast = calculateCareerPredictiveForecast(baseCareerMatch, harmonicProfile, results);
-
-    return {
-      ...baseCareerMatch,
-      predictiveForecast,
-    };
-  }).sort((a, b) => b.overallMatchScore - a.overallMatchScore);
+      return {
+        ...baseCareerMatch,
+        predictiveForecast,
+      };
+    })
+    .sort((a, b) => b.overallMatchScore - a.overallMatchScore);
 }
 
 /**
- * Fetch Deep AI Career Intelligence from server backend
+ * Fetch Deep AI Career Intelligence from server backend (fails cleanly if AI service is unavailable)
  */
 export async function fetchAiCareerIntelligence(
   targetCareer: string,
   results: AssessmentResultRecord,
   profile?: UserProfile
 ) {
-  try {
-    const res = await fetch('/api/ai/career-analysis', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        targetCareer,
-        profile,
-        assessmentScores: {
-          riasec: results.riasec,
-          primaryHollandCode: results.riasec.hollandCode,
-          bigFive: results.bigFive,
-          cognitivePercentile: results.cognitive.overallPercentile,
-          careerValues: results.careerValues,
-        },
-      }),
-    });
-
-    if (!res.ok) {
-      throw new Error(`Server returned HTTP ${res.status}`);
-    }
-
-    const data = await res.json();
-    return data;
-  } catch (err) {
-    console.warn('AI analysis endpoint error, employing verified local intelligence fallback:', err);
-    return {
-      traceableFitExplanation: `Your ${results.riasec.hollandCode} Holland interest configuration demonstrates strong structural synergy with ${targetCareer}. Your high Cognitive Aptitude (${results.cognitive.overallPercentile}th percentile) provides the fluid reasoning capacity for complex analytical problem solving.`,
-      psychometricCongruency: {
-        riasecAlignment: 'High Congruence (Primary & Secondary match)',
-        traitCompatibility: `High conscientiousness (${results.bigFive.conscientiousness.percentile}th percentile) directly supports project execution discipline.`,
-        cognitiveSuitability: `Aptitude band exceeds baseline requirement for complex computational reasoning.`,
+  const res = await fetch('/api/ai/career-analysis', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      targetCareer,
+      profile,
+      assessmentScores: {
+        riasec: results.riasec,
+        primaryHollandCode: results.riasec.hollandCode,
+        bigFive: results.bigFive,
+        cognitivePercentile: results.cognitive.overallPercentile,
+        careerValues: results.careerValues,
+        emotionalCompetencies: results.emotionalCompetencies,
       },
-      africanMarketOutlook: {
-        growthTier: 'High Growth across Sub-Saharan hubs',
-        topHubs: ['Nairobi, Kenya', 'Johannesburg, South Africa', 'Lagos, Nigeria', 'Kigali, Rwanda'],
-        economicDrivers: 'AfCFTA regional market integration, financial inclusion switch modernization, and renewable distributed microgrids.',
-      },
-      actionableRoadmap: [
-        { phase: '0-3 Months', milestone: 'Core certification completion & portfolio project build', keySkills: ['Cloud Infrastructure', 'Quantitative Modeling'] },
-        { phase: '3-12 Months', milestone: 'Industry residency, junior technical role or accredited fellowship', keySkills: ['Distributed Systems', 'Agile Product Delivery'] },
-      ],
-      disclaimer: 'This evaluation derives from validated psychometric instruments and African labor statistics. It serves developmental guidance and is not a sole hiring criterion.',
-    };
+    }),
+  });
+
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(payload?.error || `AI analysis service returned HTTP ${res.status}`);
   }
+
+  return payload;
+}
+
+/**
+ * Extract structured skills & qualification insights from candidate CV/transcript text via Gemini AI
+ */
+export async function extractSkillsFromDocumentText(
+  documentText: string
+): Promise<{
+  extractedSkills: string[];
+  qualificationSummary: string;
+  suggestedIndustries: string[];
+}> {
+  const res = await fetch('/api/ai/extract-skills', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ documentText }),
+  });
+
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(payload?.error || `Skill extraction returned HTTP ${res.status}`);
+  }
+
+  return payload;
 }

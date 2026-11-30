@@ -25,12 +25,16 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
   const [candidateScale, setCandidateScale] = useState<'1000' | '2500' | '5000'>('1000');
   const [isProcessing, setIsProcessing] = useState(false);
   const [paymentCompleted, setPaymentCompleted] = useState(false);
+  const [transactionId, setTransactionId] = useState<string>('');
+  const [invoiceRecord, setInvoiceRecord] = useState<any>(null);
+  const [settlementRef, setSettlementRef] = useState('');
+  const [verificationStatus, setVerificationStatus] = useState<string | null>(null);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
 
   // Form details
-  const [institutionName, setInstitutionName] = useState('University of Nairobi Faculty of Science');
-  const [billingContact, setBillingContact] = useState('Dr. J. Mwangi');
-  const [billingEmail, setBillingEmail] = useState('procurement@uonbi.ac.ke');
-  const [mpesaPhone, setMpesaPhone] = useState('+254 712 345 678');
+  const [institutionName, setInstitutionName] = useState('');
+  const [billingEmail, setBillingEmail] = useState('');
+  const [mpesaPhone, setMpesaPhone] = useState('');
   const [bankReference, setBankReference] = useState('');
 
   // Currency pricing calculations
@@ -45,23 +49,70 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
   const calculatedAmount = Math.round(basePriceUsd * currencyRates[currency].rate);
   const formattedPrice = `${currencyRates[currency].symbol} ${calculatedAmount.toLocaleString()}`;
 
-  const handlePay = (e: React.FormEvent) => {
+  const handlePay = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsProcessing(true);
+    setPaymentError(null);
 
-    setTimeout(() => {
-      setIsProcessing(false);
+    try {
+      const res = await fetch('/api/commercial/institutional-checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          institutionName: institutionName.trim(),
+          billingEmail: billingEmail.trim(),
+          method: selectedMethod,
+          currency,
+          amount: calculatedAmount,
+          candidateScale: Number(candidateScale),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setPaymentError(data?.error || 'Unable to process checkout verification. Please verify your billing details.');
+        return;
+      }
+      setTransactionId(data.transactionId || `VTG-TX-${Date.now().toString().slice(-8)}`);
+      setInvoiceRecord(data.invoice || null);
+      setSettlementRef(bankReference || mpesaPhone || '');
       setPaymentCompleted(true);
       if (onPaymentSuccess) {
         onPaymentSuccess();
       }
-    }, 1800);
+    } catch {
+      setPaymentError('Network error while connecting to payment settlement server.');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleVerifySettlement = async () => {
+    if (!transactionId) return;
+    setVerificationStatus('verifying');
+    try {
+      const res = await fetch('/api/commercial/payment-verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          transactionId,
+          settlementReference: settlementRef.trim() || transactionId,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.verified) {
+        setVerificationStatus('settled');
+      } else {
+        setVerificationStatus(data?.error || 'Verification failed');
+      }
+    } catch {
+      setVerificationStatus('Network error during verification');
+    }
   };
 
   return (
     <div className="w-full px-6 sm:px-10 lg:px-16 py-12 max-w-6xl mx-auto space-y-10 text-slate-100">
       {/* Top Breadcrumb */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between print:hidden">
         <button
           onClick={() => onNavigate('commercial_b2b')}
           className="text-xs text-slate-400 hover:text-white flex items-center gap-1.5 transition-colors"
@@ -74,7 +125,7 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
       </div>
 
       {/* Page Title */}
-      <div className="space-y-3 text-left">
+      <div className="space-y-3 text-left print:hidden">
         <h1 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">
           Deploy Institutional License
         </h1>
@@ -84,29 +135,33 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
       </div>
 
       {paymentCompleted ? (
-        <div className="bg-slate-900 rounded-3xl p-10 sm:p-14 shadow-2xl text-center space-y-6 max-w-2xl mx-auto">
-          <div className="w-16 h-16 rounded-full bg-teal-400/20 text-teal-300 text-3xl font-bold flex items-center justify-center mx-auto">
-            ✓
-          </div>
-          <div className="space-y-2">
-            <h2 className="text-2xl font-bold text-white">License Successfully Provisioned!</h2>
+        <div className="bg-slate-900 rounded-3xl p-8 sm:p-12 shadow-2xl space-y-6 max-w-3xl mx-auto">
+          <div className="text-center space-y-2">
+            <div className="w-16 h-16 rounded-full bg-teal-400/20 text-teal-300 text-3xl font-bold flex items-center justify-center mx-auto">
+              ✓
+            </div>
+            <h2 className="text-2xl font-bold text-white">License &amp; Tax Invoice Issued</h2>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Your institutional access credentials and tax invoice have been dispatched to <strong className="text-white">{billingEmail}</strong>.
+              Your institutional workspace for <strong className="text-white">{institutionName}</strong> and statutory tax invoice have been logged for <strong className="text-white">{billingEmail}</strong>.
             </p>
           </div>
 
-          <div className="p-4 bg-slate-950/80 rounded-2xl text-xs font-mono text-left text-slate-300 space-y-1.5">
+          <div className="p-5 bg-slate-950/90 rounded-2xl text-xs font-mono text-left text-slate-300 space-y-2">
+            <div className="flex justify-between pb-2 mb-2 text-teal-400 font-bold">
+              <span>OFFICIAL TAX INVOICE SUMMARY</span>
+              <span>{invoiceRecord?.invoiceNumber || `INV-${transactionId}`}</span>
+            </div>
             <div className="flex justify-between">
               <span className="text-slate-500">Institution:</span>
               <span className="text-white">{institutionName}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-500">Tier:</span>
-              <span className="text-teal-400">{candidateScale} Candidate Assessment Pool</span>
+              <span className="text-slate-500">Candidate Pool:</span>
+              <span className="text-teal-400">{candidateScale} Candidate Assessment Seats</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-500">Amount Paid:</span>
-              <span className="text-white font-bold">{formattedPrice}</span>
+              <span className="text-slate-500">Settlement Amount:</span>
+              <span className="text-white font-bold">{formattedPrice} ({currency})</span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500">Payment Channel:</span>
@@ -114,20 +169,64 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500">Transaction ID:</span>
-              <span className="text-slate-400">VTG-TX-{Date.now().toString().slice(-8)}</span>
+              <span className="text-slate-400">{transactionId}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Issued At:</span>
+              <span className="text-slate-400">
+                {invoiceRecord?.issuedAt ? new Date(invoiceRecord.issuedAt).toLocaleString() : new Date().toLocaleString()}
+              </span>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-4 pt-4">
+          {/* Settlement Reference Verification Box */}
+          <div className="p-4 bg-slate-950/60 rounded-2xl space-y-3 text-left print:hidden">
+            <span className="text-xs font-semibold text-white block">
+              Confirm / Attach Bank Wire or MPESA Receipt Reference
+            </span>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={settlementRef}
+                onChange={(e) => setSettlementRef(e.target.value)}
+                placeholder="Enter MPESA / SWIFT / EFT receipt reference..."
+                className="flex-1 bg-slate-900 rounded-xl px-3.5 py-2 text-xs text-white font-mono focus:outline-none focus:ring-1 focus:ring-teal-400"
+              />
+              <button
+                type="button"
+                onClick={handleVerifySettlement}
+                disabled={verificationStatus === 'verifying' || verificationStatus === 'settled'}
+                className="px-4 py-2 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 disabled:opacity-60 rounded-xl transition-colors whitespace-nowrap"
+              >
+                {verificationStatus === 'settled'
+                  ? '✓ Settlement Verified'
+                  : verificationStatus === 'verifying'
+                  ? 'Verifying...'
+                  : 'Verify Settlement Reference'}
+              </button>
+            </div>
+            {verificationStatus && verificationStatus !== 'settled' && verificationStatus !== 'verifying' && (
+              <p className="text-xs text-rose-400">{verificationStatus}</p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2 print:hidden">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="px-5 py-3 text-xs font-semibold text-slate-200 hover:text-white bg-slate-800 rounded-xl transition-colors"
+            >
+              Print Tax Invoice (PDF)
+            </button>
             <button
               onClick={() => onNavigate('institutional')}
-              className="px-8 py-3.5 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-all shadow-md"
+              className="px-7 py-3 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-all shadow-md"
             >
               Enter Institutional Console Now →
             </button>
             <button
               onClick={() => onNavigate('landing')}
-              className="px-6 py-3.5 text-xs font-semibold text-slate-300 hover:text-white bg-slate-800 rounded-xl transition-colors"
+              className="px-5 py-3 text-xs font-semibold text-slate-300 hover:text-white bg-slate-800 rounded-xl transition-colors"
             >
               Back to Home
             </button>
@@ -256,6 +355,7 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
                     required
                     value={institutionName}
                     onChange={(e) => setInstitutionName(e.target.value)}
+                    placeholder="Institution or Enterprise Name"
                     className="w-full bg-slate-950 text-white rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-teal-400"
                   />
                 </div>
@@ -266,6 +366,7 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
                     required
                     value={billingEmail}
                     onChange={(e) => setBillingEmail(e.target.value)}
+                    placeholder="billing@institution.org"
                     className="w-full bg-slate-950 text-white rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-teal-400"
                   />
                 </div>
@@ -291,7 +392,7 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
                       required
                       value={mpesaPhone}
                       onChange={(e) => setMpesaPhone(e.target.value)}
-                      placeholder="+254 712 345 678"
+                      placeholder="+254 700 000 000"
                       className="w-full bg-slate-950 text-white font-mono rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-400"
                     />
                     <p className="text-[11px] text-slate-400 mt-1">
@@ -380,6 +481,12 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
                   <p className="text-xs text-slate-300">
                     One-touch encrypted biometric payment using your Google Enterprise account or corporate card on file.
                   </p>
+                </div>
+              )}
+
+              {paymentError && (
+                <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 text-xs">
+                  {paymentError}
                 </div>
               )}
 

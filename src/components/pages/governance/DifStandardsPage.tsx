@@ -6,51 +6,14 @@
  */
 
 import React from 'react';
-import { ASSESSMENT_METADATA_LIST } from '../../../data/assessments';
+import { DifCalibrationAuditRecord } from '../../../types';
 
 interface DifStandardsPageProps {
   onNavigate: (view: string) => void;
+  difAudits?: DifCalibrationAuditRecord[];
 }
 
-export const DifStandardsPage: React.FC<DifStandardsPageProps> = ({ onNavigate }) => {
-  const difMetrics = [
-    {
-      subgroupPair: 'Anglophone vs. Francophone African Cohorts',
-      instrument: 'GCAT Verbal Syllogisms Battery',
-      itemsTested: 42,
-      difDetected: 0,
-      mhDeltaAvg: 0.18,
-      invarianceStatus: 'Scalar Invariance Confirmed (ΔCFI = 0.004)',
-      action: 'Valid for Joint Calibration',
-    },
-    {
-      subgroupPair: 'Urban Tertiary vs. Rural TVET Learners',
-      instrument: 'GCAT Numerical & Financial Reasoning',
-      itemsTested: 36,
-      difDetected: 1,
-      mhDeltaAvg: 0.32,
-      invarianceStatus: 'Metric Invariance Confirmed',
-      action: 'Item #14 Vocabulary Localized',
-    },
-    {
-      subgroupPair: 'Gender (Female vs. Male Candidates)',
-      instrument: 'Costa & McCrae Five-Factor Personality',
-      itemsTested: 50,
-      difDetected: 0,
-      mhDeltaAvg: 0.09,
-      invarianceStatus: 'Strict Factor Invariance (ΔCFI = 0.002)',
-      action: 'Zero Bias Adjudicated',
-    },
-    {
-      subgroupPair: 'East Africa (Kenya/Tanzania) vs. West Africa (Ghana/Nigeria)',
-      instrument: 'Holland RIASEC Vocational Battery',
-      itemsTested: 48,
-      difDetected: 0,
-      mhDeltaAvg: 0.14,
-      invarianceStatus: 'Scalar Invariance Confirmed',
-      action: 'Valid for Cross-Regional Matching',
-    },
-  ];
+export const DifStandardsPage: React.FC<DifStandardsPageProps> = ({ onNavigate, difAudits = [] }) => {
 
   return (
     <div className="w-full px-6 sm:px-10 lg:px-16 py-12 space-y-12">
@@ -112,51 +75,53 @@ export const DifStandardsPage: React.FC<DifStandardsPageProps> = ({ onNavigate }
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h2 className="text-base sm:text-lg font-bold text-white">
-              Sub-Saharan Cross-Cohort Invariance Audit Log
+              Cross-Cohort Invariance Audit Log
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Continuously audited across regional demographic splits (Sample N ≥ 25,000 per stratum)
+              Live Differential Item Functioning records published by psychometric governance administrators
             </p>
           </div>
           <span className="text-xs font-mono text-teal-400 bg-slate-950/60 px-3 py-1.5 rounded-lg">
-            Status: Fully Invariant (Active)
+            Audits Logged: {difAudits.length}
           </span>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left">
-            <thead>
-              <tr className="text-slate-400 bg-slate-950/40">
-                <th className="py-3 px-3 font-medium rounded-l-lg">Demographic Comparison Strata</th>
-                <th className="py-3 px-3 font-medium">Assessment Battery</th>
-                <th className="py-3 px-3 font-medium text-right">Items Tested</th>
-                <th className="py-3 px-3 font-medium text-right">DIF Flagged</th>
-                <th className="py-3 px-3 font-medium text-right">Mean MH Delta</th>
-                <th className="py-3 px-3 font-medium">Invariance Adjudication</th>
-                <th className="py-3 px-3 font-medium rounded-r-lg">Scientific Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {difMetrics.map((item) => (
-                <tr key={item.subgroupPair} className="hover:bg-slate-850/60 transition-colors">
-                  <td className="py-3.5 px-3 font-semibold text-white">{item.subgroupPair}</td>
-                  <td className="py-3.5 px-3 text-slate-300">{item.instrument}</td>
-                  <td className="py-3.5 px-3 font-mono text-right text-slate-300 tabular-nums">{item.itemsTested}</td>
-                  <td className="py-3.5 px-3 font-mono text-right text-emerald-400 tabular-nums font-semibold">
-                    {item.difDetected}
-                  </td>
-                  <td className="py-3.5 px-3 font-mono text-right text-teal-400 tabular-nums">{item.mhDeltaAvg}</td>
-                  <td className="py-3.5 px-3 text-slate-300">{item.invarianceStatus}</td>
-                  <td className="py-3.5 px-3">
-                    <span className="text-teal-300 bg-teal-950/50 px-2 py-0.5 rounded text-[11px] font-medium">
-                      {item.action}
-                    </span>
-                  </td>
+        {difAudits.length === 0 ? (
+          <div className="p-8 bg-slate-950/60 rounded-xl text-center text-xs text-slate-400">
+            No Differential Item Functioning audits logged yet. Empirical DIF audits published from the Governance Admin Console will appear here.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead>
+                <tr className="text-slate-400 bg-slate-950/40">
+                  <th className="py-3 px-3 font-medium rounded-l-lg">Item ID</th>
+                  <th className="py-3 px-3 font-medium">Reference vs. Focal Group</th>
+                  <th className="py-3 px-3 font-medium text-right">MH Chi-Sq</th>
+                  <th className="py-3 px-3 font-medium text-right">Delta DIF</th>
+                  <th className="py-3 px-3 font-medium">Classification</th>
+                  <th className="py-3 px-3 font-medium rounded-r-lg">Invariance</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {difAudits.map((audit) => (
+                  <tr key={audit.id} className="hover:bg-slate-850/60 transition-colors">
+                    <td className="py-3.5 px-3 font-mono font-semibold text-white">{audit.itemId}</td>
+                    <td className="py-3.5 px-3 text-slate-300">{audit.referenceGroup} vs. {audit.focalGroup}</td>
+                    <td className="py-3.5 px-3 font-mono text-right text-slate-300 tabular-nums">{audit.mantelHaenszelChiSq}</td>
+                    <td className="py-3.5 px-3 font-mono text-right text-teal-400 tabular-nums">{audit.deltaDifMetric}</td>
+                    <td className="py-3.5 px-3 text-slate-300">{audit.classification}</td>
+                    <td className="py-3.5 px-3">
+                      <span className="text-teal-300 bg-teal-950/50 px-2 py-0.5 rounded text-[11px] font-medium">
+                        {audit.invarianceConfirmed ? 'Invariant' : 'Flagged'}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Item Quarantine Protocol */}

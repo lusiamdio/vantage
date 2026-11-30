@@ -22,7 +22,7 @@ export const Footer: React.FC<FooterProps> = ({
 }) => {
   const t = TRANSLATIONS[currentLanguage] || TRANSLATIONS.en;
   return (
-    <footer className="bg-slate-950 py-16 text-slate-400 text-xs">
+    <footer className="bg-[#0B1026] py-16 text-slate-400 text-xs">
       <div className="w-full px-6 sm:px-10 lg:px-16">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8 mb-12">
           {/* Brand Info & Social Media Links */}
@@ -41,13 +41,11 @@ export const Footer: React.FC<FooterProps> = ({
                 Enterprise-grade psychometric assessment, career intelligence, and workforce analytics infrastructure with an Africa-first strategy.
               </p>
               <div className="flex items-center gap-2 text-slate-500 text-[11px]">
-                <span>Nairobi</span>
+                <span>Psychometric Science</span>
                 <span aria-hidden="true">·</span>
-                <span>Johannesburg</span>
+                <span>Career Intelligence</span>
                 <span aria-hidden="true">·</span>
-                <span>Lagos</span>
-                <span aria-hidden="true">·</span>
-                <span>Kigali</span>
+                <span>Sovereign Infrastructure</span>
               </div>
             </div>
 

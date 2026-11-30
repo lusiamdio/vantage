@@ -143,6 +143,8 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   educational_background TEXT DEFAULT 'BSc Undergraduate',
   target_industries TEXT[] DEFAULT ARRAY['Technology & Cloud Infrastructure'],
   preferred_languages TEXT[] DEFAULT ARRAY['en'],
+  extracted_skills TEXT[] DEFAULT ARRAY[]::TEXT[],
+  settings JSONB DEFAULT '{}'::JSONB,
   organization_id UUID REFERENCES public.organizations(id) ON DELETE SET NULL,
   consent_accepted BOOLEAN NOT NULL DEFAULT TRUE,
   consent_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -392,6 +394,30 @@ CREATE TABLE IF NOT EXISTS public.security_audit_logs (
   statutory_basis TEXT DEFAULT 'POPIA Section 11 & GDPR Article 22',
   status TEXT NOT NULL DEFAULT 'SUCCESS',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- -----------------------------------------------------------------------------
+-- 13B. COMMERCIAL INTAKE, INVOICES & ERASURE QUEUE
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.commercial_intake_requests (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  intake_type TEXT NOT NULL, -- 'b2b_rfp', 'b2g_consultation', 'b2b_invoice', 'erasure_request'
+  reference_id TEXT UNIQUE NOT NULL,
+  title TEXT NOT NULL,
+  contact_name TEXT NOT NULL,
+  contact_email CITEXT NOT NULL,
+  organization_name TEXT NOT NULL,
+  country TEXT,
+  volume_or_tier TEXT,
+  amount NUMERIC(12,2),
+  currency TEXT,
+  payment_method TEXT,
+  payment_status TEXT DEFAULT 'pending',
+  status TEXT NOT NULL DEFAULT 'new',
+  user_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  notes TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- -----------------------------------------------------------------------------
@@ -882,136 +908,6 @@ VALUES
 )
 ON CONFLICT (id) DO NOTHING;
 
--- Seed Sample ISCO-08 Mapped Occupations
-INSERT INTO public.occupations (
-  id,
-  title,
-  isco_code,
-  industry,
-  riasec_code,
-  demand_tier,
-  salary_estimates,
-  job_description,
-  key_responsibilities,
-  essential_skills,
-  recommended_qualifications,
-  african_academic_hubs,
-  global_certifications,
-  psychometric_evidence_explanation,
-  growth_pathway,
-  transition_difficulty
-) VALUES
-(
-  'car_cloud_solutions_architect',
-  'Cloud Solutions Architect & Systems Engineer',
-  'ISCO-08 2511',
-  'Information & Communication Technology',
-  'IRC',
-  'Exponential Growth',
-  '{"usd": "$42,000 - $85,000", "zar": "R750,000 - R1,450,000", "kes": "KSh 3,200,000 - 6,800,000", "ngn": "₦32,000,000 - 68,000,000"}'::JSONB,
-  'Designs resilient, scalable multi-region cloud infrastructures across AWS, Azure, and private sovereign data centers for continental enterprises.',
-  ARRAY['Architect high-availability cloud migration strategies', 'Deploy automated infrastructure-as-code pipelines', 'Enforce zero-trust cybersecurity protocols'],
-  ARRAY['Terraform / OpenTofu', 'Distributed Systems', 'Kubernetes Orchestration', 'Linux Kernel Optimization'],
-  ARRAY['BSc Computer Science / Software Engineering', 'MSc Cloud Computing Architecture'],
-  ARRAY['Ashesi University (Ghana)', 'University of Cape Town (South Africa)', 'Carnegie Mellon University Africa (Rwanda)'],
-  ARRAY['AWS Certified Solutions Architect - Professional', 'Google Cloud Certified Professional Cloud Architect'],
-  'Exceptional Investigative and Conventional alignment paired with high Conscientiousness (Sten >= 8) and advanced numerical aptitude.',
-  'DevOps Specialist → Cloud Infrastructure Architect → VP of Enterprise Engineering',
-  'Specialized Degree Required'
-),
-(
-  'car_renewable_energy_engineer',
-  'Renewable Energy Systems & Microgrid Engineer',
-  'ISCO-08 2151',
-  'Clean Energy & Power Infrastructure',
-  'RIE',
-  'Exponential Growth',
-  '{"usd": "$34,000 - $68,000", "zar": "R620,000 - R1,180,000", "kes": "KSh 2,800,000 - 5,400,000", "ngn": "₦26,000,000 - 52,000,000"}'::JSONB,
-  'Plans, designs, and installs off-grid solar mini-grids, wind hybrid systems, and commercial battery storage infrastructures across underserved rural and industrial zones.',
-  ARRAY['Model solar irradiance and microgrid load capacities', 'Optimize battery energy storage system (BESS) lifecycles', 'Coordinate regulatory compliance with national grid authorities'],
-  ARRAY['PVsyst Simulation', 'SCADA Controls', 'High-Voltage Switchgear Engineering', 'Energy Economics'],
-  ARRAY['BSc Electrical & Power Engineering', 'BSc Renewable Energy Technologies'],
-  ARRAY['Kwame Nkrumah University of Science & Technology (Ghana)', 'Strathmore Energy Research Centre (Kenya)', 'Stellenbosch University (South Africa)'],
-  ARRAY['NABCEP Certified PV Installation Professional', 'CEM Certified Energy Manager'],
-  'High Realistic and Investigative congruence paired with superior abstract and numerical problem-solving indices.',
-  'Field Project Engineer → Mini-Grid Systems Architect → Chief Technical Director (Energy)',
-  'Specialized Degree Required'
-),
-(
-  'car_fintech_solutions_lead',
-  'FinTech Product Architect & Mobile Money Lead',
-  'ISCO-08 1219',
-  'Financial Technology & Digital Banking',
-  'EIC',
-  'High National Demand',
-  '{"usd": "$38,000 - $78,000", "zar": "R680,000 - R1,350,000", "kes": "KSh 3,000,000 - 6,200,000", "ngn": "₦30,000,000 - 64,000,000"}'::JSONB,
-  'Spearheads cross-border settlement protocols, agency banking APIs, and credit scoring algorithms for inclusive digital payments.',
-  ARRAY['Draft technical specifications for payment gateways', 'Manage statutory compliance with Central Bank sandbox frameworks', 'Lead multi-disciplinary squads of mobile and backend engineers'],
-  ARRAY['API Ecosystem Design', 'Mobile Money ISO 20022 Protocols', 'Product Analytics', 'Fraud Anomaly Detection'],
-  ARRAY['BSc Information Systems / Economics', 'MBA Technology Strategy'],
-  ARRAY['Lagos Business School (Nigeria)', 'University of Nairobi (Kenya)', 'Wits Business School (South Africa)'],
-  ARRAY['Certified Scrum Product Owner (CSPO)', 'Pragmatic Institute Certified (PMC)'],
-  'Strong Enterprising-Investigative profile combined with high Extraversion and Conscientiousness.',
-  'Associate Product Manager → FinTech Product Lead → Chief Product Officer',
-  'Moderate Bridge Needed'
-),
-(
-  'car_health_informatics_analyst',
-  'Health Informatics & Epidemic Surveillance Specialist',
-  'ISCO-08 2263',
-  'Public Health & Digital Healthcare',
-  'IRC',
-  'Transformational',
-  '{"usd": "$30,000 - $62,000", "zar": "R540,000 - R1,050,000", "kes": "KSh 2,400,000 - 4,900,000", "ngn": "₦22,000,000 - 48,000,000"}'::JSONB,
-  'Designs sovereign electronic health record (EHR) frameworks, geospatial epidemiology dashboards, and supply chain telemetry for ministries of health and clinical research bodies.',
-  ARRAY['Aggregate DHIS2 district epidemiological records', 'Construct predictive malaria and infectious vector transmission models', 'Enforce health data sovereignty and biometric privacy protocols'],
-  ARRAY['DHIS2 Architecture', 'Bio-statistics (R / Python)', 'HL7 FHIR Interoperability', 'GIS Spatial Epidemiology'],
-  ARRAY['BSc Health Informatics / Public Health', 'MSc Epidemiology & Biostatistics'],
-  ARRAY['Makerere University (Uganda)', 'University of the Witwatersrand (South Africa)', 'University of Ghana School of Public Health'],
-  ARRAY['CPHIMS Certified Professional in Healthcare Information & Management Systems', 'GISP Certified GIS Professional'],
-  'Investigative-Conventional dominance with elevated Agreeableness and meticulous Conscientiousness.',
-  'Data Surveillance Officer → Health Systems Architect → National Digital Health Advisor',
-  'Specialized Degree Required'
-)
-ON CONFLICT (id) DO NOTHING;
+-- Occupations and Government Workforce Indicators are intentionally unseeded at initialization
+-- so real institutional, governmental, and administrative records populate the schema cleanly.
 
--- Seed National Government Workforce Baseline Indicators
-INSERT INTO public.government_workforce_indicators (
-  country_code,
-  country_name,
-  reporting_year,
-  reporting_quarter,
-  active_labor_surveys,
-  total_youth_assessed,
-  regions,
-  critical_shortage_occupations,
-  youth_vs_market_demand
-) VALUES
-(
-  'kenya',
-  'Republic of Kenya (Ministry of Labour & TVET Authority)',
-  2026,
-  4,
-  18,
-  64500,
-  '[
-    {"regionName": "Nairobi Metropolitan", "assessedYouth": 28400, "youthUnemploymentPct": 13.8, "stemInterestPct": 42.1, "topEmergingNeed": "Cloud Computing & Cybersecurity", "priorityIntervention": "Scale Konza Technopolis TVET Apprenticeship Gating"},
-    {"regionName": "Coastal Hub (Mombasa/Kilifi)", "assessedYouth": 14200, "youthUnemploymentPct": 18.2, "stemInterestPct": 31.4, "topEmergingNeed": "Maritime Logistics & Cold Chain Tech", "priorityIntervention": "Bandari Maritime Academy Curriculum Expansion"},
-    {"regionName": "Western / Lake Basin (Kisumu)", "assessedYouth": 12100, "youthUnemploymentPct": 16.5, "stemInterestPct": 36.8, "topEmergingNeed": "AgTech & Irrigation Automation", "priorityIntervention": "Subsidized Mini-Grid Solar Installation Certification"},
-    {"regionName": "Rift Valley Regional Hub (Nakuru/Eldoret)", "assessedYouth": 9800, "youthUnemploymentPct": 14.1, "stemInterestPct": 38.5, "topEmergingNeed": "Geothermal & Food Processing Systems", "priorityIntervention": "Geothermal Development Company (GDC) Skills Pipeline"}
-  ]'::JSONB,
-  '[
-    {"title": "Renewable Microgrid Engineer", "sector": "Clean Energy", "nationalDeficitPct": 58, "recommendedCurriculumReform": "Mandate high-voltage DC battery storage units in diploma curriculums"},
-    {"title": "Cloud Systems & DevOps Architect", "sector": "ICT & Digital Economy", "nationalDeficitPct": 52, "recommendedCurriculumReform": "Transition university curricula from legacy desktop programming to containerized cloud architectures"},
-    {"title": "Biomedical Equipment Calibration Tech", "sector": "Public Health", "nationalDeficitPct": 46, "recommendedCurriculumReform": "Establish practical calibration laboratories in county referral hospitals"},
-    {"title": "Precision AgTech Logistics Operator", "sector": "Agriculture", "nationalDeficitPct": 41, "recommendedCurriculumReform": "Integrate drone telemetry and soil sensor diagnostics into TVET diploma pathways"}
-  ]'::JSONB,
-  '[
-    {"sector": "Technology & Cloud Computing", "youthInterestPct": 34, "marketOpeningsPct": 26},
-    {"sector": "Renewable Energy & Power Systems", "youthInterestPct": 14, "marketOpeningsPct": 24},
-    {"sector": "Agriculture & Climate Tech", "youthInterestPct": 11, "marketOpeningsPct": 28},
-    {"sector": "Financial Tech & Mobile Banking", "youthInterestPct": 22, "marketOpeningsPct": 14},
-    {"sector": "Public Health & Informatics", "youthInterestPct": 19, "marketOpeningsPct": 8}
-  ]'::JSONB
-)
-ON CONFLICT (country_code, reporting_year, reporting_quarter) DO NOTHING;

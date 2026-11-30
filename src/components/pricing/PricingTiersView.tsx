@@ -5,17 +5,27 @@
  * Multi-currency support across B2C, B2B Institutions, and B2G Government contracts.
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { PreferredCurrency } from '../../types';
 
 interface PricingTiersViewProps {
   onSelectPlan: (planName: string) => void;
   onNavigate?: (view: string) => void;
+  preferredCurrency?: PreferredCurrency;
 }
 
 type CurrencyCode = 'USD' | 'ZAR' | 'KES' | 'NGN' | 'EUR' | 'GBP';
 
-export const PricingTiersView: React.FC<PricingTiersViewProps> = ({ onSelectPlan, onNavigate }) => {
-  const [currency, setCurrency] = useState<CurrencyCode>('USD');
+export const PricingTiersView: React.FC<PricingTiersViewProps> = ({
+  onSelectPlan,
+  onNavigate,
+  preferredCurrency = 'USD',
+}) => {
+  const [currency, setCurrency] = useState<CurrencyCode>(preferredCurrency);
+
+  useEffect(() => {
+    setCurrency(preferredCurrency);
+  }, [preferredCurrency]);
 
   // Rates relative to USD base
   const priceMultipliers: Record<CurrencyCode, { symbol: string; rate: number }> = {

@@ -165,68 +165,96 @@ export const MicroAssessmentWidget: React.FC<MicroAssessmentWidgetProps> = ({
                 </div>
               </>
             ) : (
-              /* Live Instant Outcome Card */
-              <div className="space-y-5 text-left py-2">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <span className="text-[10px] font-mono text-teal-400 uppercase tracking-widest block font-bold">
-                      MICRO-CALIBRATION COMPLETE
-                    </span>
-                    <h3 className="text-lg font-bold text-white">Your Rapid Behavioral Vector</h3>
-                  </div>
-                  <button
-                    onClick={handleReset}
-                    className="text-xs text-slate-400 hover:text-teal-400 transition-colors font-mono"
-                  >
-                    ↺ Retake
-                  </button>
-                </div>
+                /* Live Calculated Outcome Card */
+                (() => {
+                  const chosenOptions = MICRO_QUESTIONS.map((q, idx) =>
+                    q.options.find((o) => o.id === selectedAnswers[idx])
+                  ).filter(Boolean) as { id: string; text: string; code: string; weight: number }[];
+                  const totalWeight = chosenOptions.reduce((sum, o) => sum + o.weight, 0);
+                  const maxPossible = 29;
+                  const estimatedPercentile = Math.min(99, Math.max(15, Math.round((totalWeight / maxPossible) * 95)));
+                  const counts: Record<string, number> = {};
+                  chosenOptions.forEach((o) => {
+                    counts[o.code] = (counts[o.code] || 0) + o.weight;
+                  });
+                  const sortedCodes = Object.entries(counts)
+                    .sort((a, b) => b[1] - a[1])
+                    .map(([code]) => code);
+                  const riasecCode = (sortedCodes.join('') + 'RICE').slice(0, 3);
+                  const domainNames: Record<string, string> = {
+                    R: 'Applied Engineering & Infrastructure Systems',
+                    I: 'Quantitative Research & Systems Architecture',
+                    A: 'Creative Design & Strategic Innovation',
+                    S: 'Social Impact, Education & Public Systems',
+                    E: 'Enterprise Leadership & Venture Strategy',
+                    C: 'Operations, Governance & Structured Analytics',
+                  };
+                  const primaryDomain = domainNames[riasecCode[0]] || 'Analytical & Technical Systems';
 
-                <div className="grid grid-cols-2 gap-3 p-4 bg-slate-900 rounded-xl text-xs">
-                  <div>
-                    <span className="text-[11px] text-slate-500 block">ESTIMATED COGNITIVE FLUIDITY</span>
-                    <strong className="text-white text-sm font-mono">88th Percentile</strong>
-                  </div>
-                  <div>
-                    <span className="text-[11px] text-slate-500 block">HOLLAND RIASEC TENDENCY</span>
-                    <strong className="text-teal-400 text-sm font-mono">IRC (Investigative-Realistic)</strong>
-                  </div>
-                </div>
+                  return (
+                    <div className="space-y-5 text-left py-2">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <span className="text-[10px] font-mono text-teal-400 uppercase tracking-widest block font-bold">
+                            MICRO-CALIBRATION COMPLETE
+                          </span>
+                          <h3 className="text-lg font-bold text-white">Your Rapid Behavioral Vector</h3>
+                        </div>
+                        <button
+                          onClick={handleReset}
+                          className="text-xs text-slate-400 hover:text-teal-400 transition-colors font-mono"
+                        >
+                          ↺ Retake
+                        </button>
+                      </div>
 
-                <div className="p-4 bg-teal-950/40 rounded-xl space-y-1">
-                  <span className="text-[10px] font-mono text-teal-400 uppercase font-semibold">
-                    TOP PRELIMINARY OCCUPATIONAL CONGRUENCE
-                  </span>
-                  <div className="flex items-center justify-between">
-                    <strong className="text-sm font-bold text-white">
-                      Cloud & Distributed Systems Architect
-                    </strong>
-                    <span className="text-teal-300 font-mono font-bold text-sm">94% Fit</span>
-                  </div>
-                  <p className="text-[11px] text-slate-400 leading-snug">
-                    Calibrated against African labor market growth corridors (Nairobi, Lagos, Johannesburg).
-                  </p>
-                </div>
+                      <div className="grid grid-cols-2 gap-3 p-4 bg-slate-900 rounded-xl text-xs">
+                        <div>
+                          <span className="text-[11px] text-slate-500 block">SAMPLE FLUIDITY ESTIMATE</span>
+                          <strong className="text-white text-sm font-mono">{estimatedPercentile}th Percentile</strong>
+                        </div>
+                        <div>
+                          <span className="text-[11px] text-slate-500 block">PRELIMINARY RIASEC CODE</span>
+                          <strong className="text-teal-400 text-sm font-mono">{riasecCode}</strong>
+                        </div>
+                      </div>
 
-                <div className="flex flex-col sm:flex-row items-center gap-3 pt-1">
-                  <button
-                    onClick={onStartFullAssessment}
-                    className="w-full py-3 px-4 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-all shadow-sm text-center"
-                  >
-                    Unlock Full 25-Minute Assessment →
-                  </button>
-                  <button
-                    onClick={onExploreCareers}
-                    className="w-full sm:w-auto whitespace-nowrap py-3 px-4 text-xs font-semibold text-slate-300 hover:text-white bg-slate-900 hover:bg-slate-850 rounded-xl transition-colors text-center"
-                  >
-                    Browse 120+ Careers
-                  </button>
-                </div>
-              </div>
-            )}
+                      <div className="p-4 bg-teal-950/40 rounded-xl space-y-1">
+                        <span className="text-[10px] font-mono text-teal-400 uppercase font-semibold">
+                          INDICATIVE VOCATIONAL ALIGNMENT
+                        </span>
+                        <div className="flex items-center justify-between gap-2">
+                          <strong className="text-sm font-bold text-white">
+                            {primaryDomain}
+                          </strong>
+                          <span className="text-teal-300 font-mono font-bold text-xs shrink-0">Live Sample</span>
+                        </div>
+                        <p className="text-[11px] text-slate-400 leading-snug">
+                          Complete the full 25-minute psychometric battery to receive scored ISCO-08 occupational matches.
+                        </p>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row items-center gap-3 pt-1">
+                        <button
+                          onClick={onStartFullAssessment}
+                          className="w-full py-3 px-4 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-all shadow-sm text-center"
+                        >
+                          Unlock Full 25-Minute Assessment →
+                        </button>
+                        <button
+                          onClick={onExploreCareers}
+                          className="w-full sm:w-auto whitespace-nowrap py-3 px-4 text-xs font-semibold text-slate-300 hover:text-white bg-slate-900 hover:bg-slate-850 rounded-xl transition-colors text-center"
+                        >
+                          Explore Career Engine
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()
+              )}
+            </div>
           </div>
         </div>
-      </div>
-    </section>
-  );
-};
+      </section>
+    );
+  };

@@ -149,9 +149,9 @@ export const EthicalAiGovernancePage: React.FC<EthicalAiGovernancePageProps> = (
             The Vantage Scientific Governance Board convenes quarterly to audit item discrimination, inspect DIF indices across newly sampled demographics, and adjudicate candidate dispute escalations. The board operates independently of commercial sales teams to maintain unconditional psychometric integrity.
           </p>
           <div className="flex flex-wrap gap-4 pt-2 text-xs text-slate-400">
-            <span className="p-3 bg-slate-950/60 rounded-lg">Prof. T. Adebayo, PhD (Psychometrics)</span>
-            <span className="p-3 bg-slate-950/60 rounded-lg">Dr. Amina Diallo, C.Psychol (Occupational Psychology)</span>
-            <span className="p-3 bg-slate-950/60 rounded-lg">Adv. Tendai Mokoena (Data Privacy Jurisprudence)</span>
+            <span className="p-3 bg-slate-950/60 rounded-lg">Chief Psychometrician &amp; ITC Compliance Lead</span>
+            <span className="p-3 bg-slate-950/60 rounded-lg">Chartered Occupational Psychology Reviewer</span>
+            <span className="p-3 bg-slate-950/60 rounded-lg">Statutory Data Protection &amp; Compliance Counsel</span>
           </div>
         </div>
 

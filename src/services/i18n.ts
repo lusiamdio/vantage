@@ -40,11 +40,36 @@ export interface TranslationDictionary {
   commercialPlans: string;
   assessments: string;
   careers: string;
+  roadmap: string;
+  results: string;
   institutional: string;
   government: string;
   normGroup: string;
   allRightsReserved: string;
   commandKHint: string;
+  signIn: string;
+  createAccount: string;
+  home: string;
+  overview: string;
+  institutionPortal: string;
+  govPortal: string;
+  institutionTitle: string;
+  institutionSubtitle: string;
+  govTitle: string;
+  govSubtitle: string;
+  assessedCandidates: string;
+  verifiedOrganizations: string;
+  indexedOccupations: string;
+  privacyGovernance: string;
+  startFullBattery: string;
+  resumeSession: string;
+  startFresh: string;
+  submitAssessment: string;
+  saveAndContinue: string;
+  backLabel: string;
+  exportCsv: string;
+  printReport: string;
+  inviteCandidates: string;
 }
 
 export const TRANSLATIONS: Record<SupportedLanguage, TranslationDictionary> = {
@@ -65,11 +90,36 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationDictionary> = {
     commercialPlans: 'Commercial Plans',
     assessments: 'Psychometric Battery',
     careers: 'Occupational Matching',
+    roadmap: 'Career Roadmap',
+    results: 'My Dossier',
     institutional: 'Institutional Talent Console',
     government: 'National Workforce Intelligence',
     normGroup: 'Normative Reference Group',
     allRightsReserved: 'All rights reserved. Calibrated for Pan-African workforce development.',
     commandKHint: 'Quick Search',
+    signIn: 'Sign In',
+    createAccount: 'Create Account',
+    home: 'Home',
+    overview: 'Overview',
+    institutionPortal: 'Institution Portal',
+    govPortal: 'Ministry Telemetry',
+    institutionTitle: 'Institutional Talent & Cohort Intelligence',
+    institutionSubtitle: 'Aggregated psychometric benchmarking, cohort assessment tracking, and recruitment assessment campaigns.',
+    govTitle: 'National Workforce & Skills-Gap Intelligence Console',
+    govSubtitle: 'Real-time demographic psychometric mapping, regional talent supply/demand balancing, and evidence-based TVET/university curriculum intervention guidance.',
+    assessedCandidates: 'Assessed Candidates',
+    verifiedOrganizations: 'Verified Organizations',
+    indexedOccupations: 'Indexed Occupations',
+    privacyGovernance: 'Privacy & Ethics',
+    startFullBattery: 'Launch Complete Battery (All 6 Modules)',
+    resumeSession: 'Resume Saved Session',
+    startFresh: 'Start Fresh Session',
+    submitAssessment: 'Submit Assessment',
+    saveAndContinue: 'Save & Continue',
+    backLabel: 'Back',
+    exportCsv: 'Export CSV',
+    printReport: 'Download Official Report',
+    inviteCandidates: 'Invite Cohort Candidates',
   },
   fr: {
     tagline: 'Comprenez votre potentiel. Découvrez votre voie. Bâtissez votre avenir.',
@@ -83,16 +133,41 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationDictionary> = {
     searchPlaceholder: 'Rechercher métiers, modules ou chartes (Cmd+K)...',
     quickTestPrompt: 'Essai micro-évaluation 60s',
     profileEdit: 'Modifier mon profil',
-    settings: 'Paramètres et export de données',
+    settings: 'Paramètres et export',
     logout: 'Se déconnecter',
     commercialPlans: 'Offres Commerciales',
     assessments: 'Batterie Psychométrique',
     careers: 'Moteur de Correspondance',
+    roadmap: 'Feuille de Route',
+    results: 'Mon Dossier',
     institutional: 'Console Universitaire & RH',
     government: 'Intelligence Nationale de l’Emploi',
     normGroup: 'Groupe Normatif de Référence',
     allRightsReserved: 'Tous droits réservés. Étalonné pour le développement des talents africains.',
     commandKHint: 'Recherche Rapide',
+    signIn: 'Connexion',
+    createAccount: 'Créer un compte',
+    home: 'Accueil',
+    overview: 'Aperçu',
+    institutionPortal: 'Portail Institutionnel',
+    govPortal: 'Télémétrie Ministérielle',
+    institutionTitle: 'Intelligence Institutionnelle & Cohortes',
+    institutionSubtitle: 'Benchmarking psychométrique agrégé, suivi des cohortes et campagnes d’évaluation de recrutement.',
+    govTitle: 'Console Nationale d’Emploi & Déficits de Compétences',
+    govSubtitle: 'Cartographie psychométrique démographique en temps réel, équilibre offre/demande régionale et réforme des programmes EFTP/universitaires.',
+    assessedCandidates: 'Candidats Évalués',
+    verifiedOrganizations: 'Organisations Vérifiées',
+    indexedOccupations: 'Métiers Indexés',
+    privacyGovernance: 'Éthique & Confidentialité',
+    startFullBattery: 'Lancer la batterie complète (6 modules)',
+    resumeSession: 'Reprendre la session sauvegardée',
+    startFresh: 'Nouvelle session',
+    submitAssessment: 'Soumettre l’évaluation',
+    saveAndContinue: 'Enregistrer',
+    backLabel: 'Retour',
+    exportCsv: 'Exporter CSV',
+    printReport: 'Télécharger le rapport officiel',
+    inviteCandidates: 'Inviter des candidats',
   },
   sw: {
     tagline: 'Elewa uwezo wako. Tambua mwelekeo wako. Jenga mustakabali wako.',
@@ -111,11 +186,36 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationDictionary> = {
     commercialPlans: 'Vifurushi vya Biashara',
     assessments: 'Vipimo vya Saikometriki',
     careers: 'Ulinganifu wa Kazi',
+    roadmap: 'Ramani ya Taaluma',
+    results: 'Matokeo Yangu',
     institutional: 'Dashibodi ya Vyuo & HR',
     government: 'Uchambuzi wa Nguvukazi ya Taifa',
     normGroup: 'Kundi Sanifu la Marejeleo',
     allRightsReserved: 'Haki zote zimehifadhiwa. Imeundwa kwa ajili ya maendeleo ya Afrika.',
     commandKHint: 'Tafuta Haraka',
+    signIn: 'Ingia',
+    createAccount: 'Fungua Akaunti',
+    home: 'Nyumbani',
+    overview: 'Muhtasari',
+    institutionPortal: 'Tovuti ya Taasisi',
+    govPortal: 'Takwimu za Wizara',
+    institutionTitle: 'Uchambuzi wa Vipaji vya Taasisi',
+    institutionSubtitle: 'Ulinganifu wa saikometriki, ufuatiliaji wa makundi ya wanafunzi na kampeni za ajira.',
+    govTitle: 'Dashibodi ya Nguvukazi na Pengo la Ujuzi la Taifa',
+    govSubtitle: 'Ramani ya saikometriki ya kijamii kwa wakati halisi, usawazishaji wa mahitaji ya ajira kikanda, na mageuzi ya mitaala ya VETA/vyuo.',
+    assessedCandidates: 'Watahiniwa Waliopimwa',
+    verifiedOrganizations: 'Taasisi Zilizothibitishwa',
+    indexedOccupations: 'Taaluma Zilizosajiliwa',
+    privacyGovernance: 'Faragha na Maadili',
+    startFullBattery: 'Anza Vipimo Vyote (Moduli 6)',
+    resumeSession: 'Endelea na Kikao Kilichohifadhiwa',
+    startFresh: 'Anza Upya',
+    submitAssessment: 'Wasilisha Tathmini',
+    saveAndContinue: 'Hifadhi',
+    backLabel: 'Rudi',
+    exportCsv: 'Hamisha CSV',
+    printReport: 'Pakua Ripoti Rasmi',
+    inviteCandidates: 'Alika Watahiniwa',
   },
   pt: {
     tagline: 'Compreenda o seu potencial. Descubra a sua direção. Construa o seu futuro.',
@@ -134,11 +234,36 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationDictionary> = {
     commercialPlans: 'Planos Comerciais',
     assessments: 'Bateria Psicométrica',
     careers: 'Motor de Correspondência',
+    roadmap: 'Roteiro de Carreira',
+    results: 'O Meu Dossiê',
     institutional: 'Painel Institucional e RH',
     government: 'Inteligência Nacional de Emprego',
     normGroup: 'Grupo Normativo de Referência',
     allRightsReserved: 'Todos os direitos reservados. Calibrado para o desenvolvimento de talentos em África.',
     commandKHint: 'Pesquisa Rápida',
+    signIn: 'Entrar',
+    createAccount: 'Criar Conta',
+    home: 'Início',
+    overview: 'Visão Geral',
+    institutionPortal: 'Portal Institucional',
+    govPortal: 'Telemetria Ministerial',
+    institutionTitle: 'Inteligência Institucional e Coortes',
+    institutionSubtitle: 'Referenciação psicométrica agregada, acompanhamento de coortes e campanhas de recrutamento.',
+    govTitle: 'Consola Nacional de Emprego e Défice de Competências',
+    govSubtitle: 'Mapeamento psicométrico demográfico em tempo real, equilíbrio regional entre oferta e procura e reforma curricular universitária/TVET.',
+    assessedCandidates: 'Candidatos Avaliados',
+    verifiedOrganizations: 'Organizações Verificadas',
+    indexedOccupations: 'Profissões Indexadas',
+    privacyGovernance: 'Privacidade e Ética',
+    startFullBattery: 'Iniciar Bateria Completa (6 Módulos)',
+    resumeSession: 'Retomar Sessão Guardada',
+    startFresh: 'Nova Sessão',
+    submitAssessment: 'Submeter Avaliação',
+    saveAndContinue: 'Guardar',
+    backLabel: 'Voltar',
+    exportCsv: 'Exportar CSV',
+    printReport: 'Descarregar Relatório Oficial',
+    inviteCandidates: 'Convidar Candidatos',
   },
   ar: {
     tagline: 'افهم إمكاناتك. اكتشف مسارك. ابنِ مستقبلك.',
@@ -157,10 +282,39 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationDictionary> = {
     commercialPlans: 'الخطط والاشتراكات',
     assessments: 'مصفوفة التقييم السيكومتري',
     careers: 'محرك المطابقة المهنية',
+    roadmap: 'خارطة الطريق المهنية',
+    results: 'ملفي السيكومتري',
     institutional: 'منصة الجامعات والموارد البشرية',
     government: 'ذكاء سوق العمل والتخطيط الوطني',
     normGroup: 'المجموعة المعيارية المرجعية',
     allRightsReserved: 'جميع الحقوق محفوظة. مُعاير لتنمية رأس المال البشري الأفريقي.',
     commandKHint: 'بحث سريع',
+    signIn: 'تسجيل الدخول',
+    createAccount: 'إنشاء حساب',
+    home: 'الرئيسية',
+    overview: 'نظرة عامة',
+    institutionPortal: 'بوابة المؤسسات',
+    govPortal: 'مؤشرات الوزارة',
+    institutionTitle: 'ذكاء المواهب والمجموعات المؤسسية',
+    institutionSubtitle: 'المقارنة المرجعية السيكومترية المجمعة، ومتابعة مجموعات الطلاب وحملات التوظيف.',
+    govTitle: 'لوحة معلومات القوى العاملة الوطنية وفجوة المهارات',
+    govSubtitle: 'تخطيط سيكومتري ديموغرافي فوري، وموازنة العرض والطلب الإقليمي، وتوجيه إصلاح المناهج الجامعية والتقنية.',
+    assessedCandidates: 'المرشحون المُقيّمون',
+    verifiedOrganizations: 'المؤسسات المعتمدة',
+    indexedOccupations: 'المهن المفهرسة',
+    privacyGovernance: 'الخصوصية والحوكمة',
+    startFullBattery: 'بدء التقييم الكامل (6 وحدات)',
+    resumeSession: 'استئناف الجلسة المحفوظة',
+    startFresh: 'بدء جلسة جديدة',
+    submitAssessment: 'إرسال التقييم',
+    saveAndContinue: 'حفظ ومتابعة',
+    backLabel: 'رجوع',
+    exportCsv: 'تصدير CSV',
+    printReport: 'تحميل التقرير الرسمي',
+    inviteCandidates: 'دعوة المرشحين',
   },
 };
+
+export function getTranslator(lang: SupportedLanguage = 'en'): TranslationDictionary {
+  return TRANSLATIONS[lang] || TRANSLATIONS.en;
+}

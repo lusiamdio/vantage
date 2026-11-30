@@ -5,43 +5,76 @@
  * Master Orchestrator Component
  */
 
-import React, { useState, useEffect } from 'react';
-import { UserProfile, UserRole, AssessmentResultRecord, CareerMatch, AssessmentCategory } from './types';
-import { FULL_ASSESSMENT_SECTIONS } from './data/assessments';
-import { OCCUPATIONAL_DATABASE } from './data/occupations';
-import { calculatePsychometricScores } from './services/scoringEngine';
-import { generateCareerRecommendations } from './services/recommendationEngine';
-import { SupportedLanguage } from './services/i18n';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { MotionConfig } from 'motion/react';
 import {
+  UserProfile,
+  UserRole,
+  UserPlatformSettings,
+  AssessmentResultRecord,
+  CareerMatch,
+  AssessmentCategory,
+  AssessmentSection,
+  EnterpriseCampaignRecord,
+  GovernmentWorkforceMetrics,
+  AdminUserRecord,
+  DifCalibrationAuditRecord,
+  AssessmentSessionSummary,
+  RoadmapMilestone,
+} from './types';
+import { FULL_ASSESSMENT_SECTIONS } from './data/assessments';
+import { BlogArticle } from './data/blogArticles';
+import { generateCareerRecommendations } from './services/recommendationEngine';
+import { generateHarmonicPredictiveProfile } from './services/predictiveEngine';
+import { applyNormGroupCalibration } from './services/scoringEngine';
+import {
+  supabase,
   getSupabaseCurrentUser,
+  restoreAdminServerSession,
+  logoutAdminServerSession,
   supabaseSignOut,
+  syncUserProfileToSupabase,
+  savePlatformUserSettings,
+  fetchPlatformUserSettings,
+  fetchPlatformUserProfile,
+  saveAdminServerProfile,
   saveAssessmentResultToSupabase,
   fetchAssessmentResultFromSupabase,
+  logSecurityAuditToSupabase,
+  PlatformLiveStats,
+  fetchPlatformBootstrap,
+  registerPlatformUser,
+  submitPlatformAssessment,
+  createPlatformCampaign,
+  verifyCampaignInvitationToken,
+  adminFetchServerState,
 } from './services/supabase';
 
-// Components
+// Core Components & Layout
 import { Navbar } from './components/layout/Navbar';
 import { Footer } from './components/layout/Footer';
 import { LandingView } from './components/landing/LandingView';
-import { AuthModal } from './components/auth/AuthModal';
+import { ArticleReaderPage } from './components/landing/ArticleReaderPage';
 import { AuthPage } from './components/auth/AuthPage';
-import { OnboardingModal } from './components/onboarding/OnboardingModal';
+import { EditProfilePage } from './components/onboarding/EditProfilePage';
 import { AssessmentCatalogue } from './components/assessment/AssessmentCatalogue';
 import { AssessmentSessionRunner } from './components/assessment/AssessmentSessionRunner';
 import { PsychometricResultsDashboard } from './components/results/PsychometricResultsDashboard';
+import { NormGroupSelectorPage } from './components/results/NormGroupSelectorPage';
 import { CareerRecommendationsView } from './components/career/CareerRecommendationsView';
+import { CareerDetailPage } from './components/career/CareerDetailPage';
+import { CareerComparisonPage } from './components/career/CareerComparisonPage';
 import { CareerRoadmapView } from './components/career/CareerRoadmapView';
-import { ProfessionalReportModal } from './components/report/ProfessionalReportModal';
+import { ProfessionalReportPage } from './components/report/ProfessionalReportPage';
 import { InstitutionalDashboard } from './components/institutional/InstitutionalDashboard';
 import { GovernmentWorkforceDashboard } from './components/government/GovernmentWorkforceDashboard';
 import { PlatformAdminDashboard } from './components/admin/PlatformAdminDashboard';
 import { PricingTiersView } from './components/pricing/PricingTiersView';
-import { EthicalGovernanceModal } from './components/governance/EthicalGovernanceModal';
-import { SettingsModal } from './components/profile/SettingsModal';
-import { CommandPaletteModal } from './components/common/CommandPaletteModal';
-import { SecurityAuditorModal } from './components/security/SecurityAuditorModal';
+import { SettingsPage } from './components/profile/SettingsPage';
+import { CommandPalettePage } from './components/common/CommandPalettePage';
+import { SecurityAuditorPage } from './components/security/SecurityAuditorPage';
 
-// Dedicated Full Webpages for Footer Links
+// Dedicated Full Webpages for Governance & Commercial Flows
 import { EthicalAiGovernancePage } from './components/pages/governance/EthicalAiGovernancePage';
 import { DifStandardsPage } from './components/pages/governance/DifStandardsPage';
 import { PrivacyFrameworkPage } from './components/pages/governance/PrivacyFrameworkPage';
@@ -52,130 +85,515 @@ import { B2GNationalDeploymentPage } from './components/pages/commercial/B2GNati
 import { InstitutionalPaymentPage } from './components/pages/commercial/InstitutionalPaymentPage';
 import { GovernmentConsultationPage } from './components/pages/commercial/GovernmentConsultationPage';
 
+const DEFAULT_USER_SETTINGS: UserPlatformSettings = {
+  language: 'en',
+  preferredCurrency: 'USD',
+  defaultNormGroupId: 'norm_tertiary_all',
+  emailAlerts: true,
+  careerTelemetrics: true,
+  researchAnonymization: true,
+  showPredictiveForecasts: true,
+  compactTables: false,
+  erasureRequestedAt: null,
+};
+
+const SECONDARY_SUBPAGES = new Set([
+  'edit_profile',
+  'settings',
+  'report',
+  'security_audit',
+  'search',
+  'norm_groups',
+  'career_detail',
+  'career_comparison',
+  'article',
+  'auth',
+]);
+
+function loadStoredSettings(): UserPlatformSettings {
+  try {
+    const raw = localStorage.getItem('vantage_user_settings');
+    if (!raw) return DEFAULT_USER_SETTINGS;
+    return { ...DEFAULT_USER_SETTINGS, ...JSON.parse(raw) };
+  } catch {
+    return DEFAULT_USER_SETTINGS;
+  }
+}
+
+function applyProfileOverrideIfMatching(profile: UserProfile): UserProfile {
+  try {
+    const raw = localStorage.getItem('vantage_user_profile_override');
+    if (!raw) return profile;
+    const override = JSON.parse(raw) as Partial<UserProfile>;
+    if (override.id === profile.id || override.email === profile.email) {
+      return { ...profile, ...override };
+    }
+    return profile;
+  } catch {
+    return profile;
+  }
+}
+
 export default function App() {
   // Navigation & Role State
   const [activeView, setActiveView] = useState<string>('landing');
+  const [previousView, setPreviousView] = useState<string>('landing');
   const [activeRole, setActiveRole] = useState<UserRole>('individual');
+
+  const activeViewRef = useRef(activeView);
+  const previousViewRef = useRef(previousView);
+  activeViewRef.current = activeView;
+  previousViewRef.current = previousView;
 
   // Candidate Profile State - Starts null so Landing Page appears first for unauthenticated visitors
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [authInitialMode, setAuthInitialMode] = useState<'signin' | 'signup'>('signin');
+  const [preferredAuthRole, setPreferredAuthRole] = useState<UserRole>('individual');
 
-  // Default Baseline Assessment Results (scientifically generated)
-  const defaultBaselineResults: AssessmentResultRecord = calculatePsychometricScores(
-    FULL_ASSESSMENT_SECTIONS,
-    [
-      { questionId: 'bf_o_1', category: 'personality_big_five', dimension: 'openness', selectedOptionId: '5', numericValue: 5, reactionTimeMs: 2400, timestamp: '2026-11-07T12:00:00Z' },
-      { questionId: 'bf_o_2', category: 'personality_big_five', dimension: 'openness', selectedOptionId: '4', numericValue: 4, reactionTimeMs: 2200, timestamp: '2026-11-07T12:00:10Z' },
-      { questionId: 'bf_c_1', category: 'personality_big_five', dimension: 'conscientiousness', selectedOptionId: '5', numericValue: 5, reactionTimeMs: 2100, timestamp: '2026-11-07T12:00:20Z' },
-      { questionId: 'bf_c_2', category: 'personality_big_five', dimension: 'conscientiousness', selectedOptionId: '5', numericValue: 5, reactionTimeMs: 1900, timestamp: '2026-11-07T12:00:30Z' },
-      { questionId: 'bf_e_1', category: 'personality_big_five', dimension: 'extraversion', selectedOptionId: '4', numericValue: 4, reactionTimeMs: 2000, timestamp: '2026-11-07T12:00:40Z' },
-      { questionId: 'bf_e_2', category: 'personality_big_five', dimension: 'extraversion', selectedOptionId: '4', numericValue: 4, reactionTimeMs: 2300, timestamp: '2026-11-07T12:00:50Z' },
-      { questionId: 'bf_a_1', category: 'personality_big_five', dimension: 'agreeableness', selectedOptionId: '4', numericValue: 4, reactionTimeMs: 2500, timestamp: '2026-11-07T12:01:00Z' },
-      { questionId: 'bf_es_1', category: 'personality_big_five', dimension: 'emotionalStability', selectedOptionId: '4', numericValue: 4, reactionTimeMs: 2100, timestamp: '2026-11-07T12:01:10Z' },
-      { questionId: 'bf_es_2_rev', category: 'personality_big_five', dimension: 'emotionalStability', selectedOptionId: '1', numericValue: 5, reactionTimeMs: 2600, timestamp: '2026-11-07T12:01:20Z' },
-      { questionId: 'ria_r_1', category: 'career_interests_riasec', dimension: 'realistic', selectedOptionId: '4', numericValue: 4, reactionTimeMs: 1800, timestamp: '2026-11-07T12:01:30Z' },
-      { questionId: 'ria_i_1', category: 'career_interests_riasec', dimension: 'investigative', selectedOptionId: '5', numericValue: 5, reactionTimeMs: 2000, timestamp: '2026-11-07T12:01:40Z' },
-      { questionId: 'ria_a_1', category: 'career_interests_riasec', dimension: 'artistic', selectedOptionId: '3', numericValue: 3, reactionTimeMs: 2200, timestamp: '2026-11-07T12:01:50Z' },
-      { questionId: 'ria_s_1', category: 'career_interests_riasec', dimension: 'social', selectedOptionId: '3', numericValue: 3, reactionTimeMs: 2100, timestamp: '2026-11-07T12:02:00Z' },
-      { questionId: 'ria_e_1', category: 'career_interests_riasec', dimension: 'enterprising', selectedOptionId: '4', numericValue: 4, reactionTimeMs: 2400, timestamp: '2026-11-07T12:02:10Z' },
-      { questionId: 'ria_c_1', category: 'career_interests_riasec', dimension: 'conventional', selectedOptionId: '4', numericValue: 4, reactionTimeMs: 2300, timestamp: '2026-11-07T12:02:20Z' },
-      { questionId: 'cog_num_1', category: 'cognitive_aptitude', dimension: 'numerical', selectedOptionId: 'opt2', numericValue: 1, reactionTimeMs: 5200, timestamp: '2026-11-07T12:02:30Z' },
-      { questionId: 'cog_verb_1', category: 'cognitive_aptitude', dimension: 'verbal', selectedOptionId: 'opt2', numericValue: 1, reactionTimeMs: 4800, timestamp: '2026-11-07T12:02:40Z' },
-      { questionId: 'cog_abs_1', category: 'cognitive_aptitude', dimension: 'abstractPattern', selectedOptionId: 'opt1', numericValue: 1, reactionTimeMs: 5100, timestamp: '2026-11-07T12:02:50Z' },
-      { questionId: 'cog_logic_1', category: 'cognitive_aptitude', dimension: 'logicalDeduction', selectedOptionId: 'opt2', numericValue: 1, reactionTimeMs: 6400, timestamp: '2026-11-07T12:03:00Z' },
-    ],
-    userProfile?.id || 'usr_candidate_baseline'
+  // Persistent Live User Settings (propagates immediately across the entire platform)
+  const [userSettings, setUserSettings] = useState<UserPlatformSettings>(loadStoredSettings);
+
+  // Pending assessment launch intent (for redirecting guests through Sign-Up first)
+  const [pendingAssessmentIntent, setPendingAssessmentIntent] = useState<
+    'full' | AssessmentCategory | null
+  >(null);
+
+  // Sub-page contextual selection state
+  const [selectedDetailCareer, setSelectedDetailCareer] = useState<CareerMatch | null>(null);
+  const [selectedComparisonIds, setSelectedComparisonIds] = useState<string[]>([]);
+  const [activeArticle, setActiveArticle] = useState<BlogArticle | null>(null);
+  const [aiSeedMilestones, setAiSeedMilestones] = useState<RoadmapMilestone[] | null>(null);
+
+  // Campaign Invite Token context from ?invite=TOKEN
+  const [activeInviteToken, setActiveInviteToken] = useState<string | null>(null);
+  const [inviteContext, setInviteContext] = useState<{
+    token: string;
+    campaignName?: string;
+    organizationName?: string;
+    organizationId?: string;
+  } | null>(null);
+
+  // Master platform datasets managed by PlatformAdminDashboard & synchronized across flows (starts completely empty)
+  const [masterSections, setMasterSections] = useState<AssessmentSection[]>(FULL_ASSESSMENT_SECTIONS);
+  const [masterOccupations, setMasterOccupations] = useState<CareerMatch[]>([]);
+  const [masterCampaigns, setMasterCampaigns] = useState<EnterpriseCampaignRecord[]>([]);
+  const [masterGovIndicators, setMasterGovIndicators] =
+    useState<Record<string, GovernmentWorkforceMetrics>>({});
+  const [masterDifAudits, setMasterDifAudits] = useState<DifCalibrationAuditRecord[]>([]);
+  const [masterSessionSummaries, setMasterSessionSummaries] = useState<AssessmentSessionSummary[]>([]);
+  const [platformStats, setPlatformStats] = useState<PlatformLiveStats>({
+    assessedCandidates: 0,
+    partnerOrganizations: 0,
+    verifiedOrganizations: 0,
+    indexedOccupations: 0,
+    totalUsers: 0,
+    activeCampaigns: 0,
+  });
+
+  // Admin role inspection state (allows platform_superadmin to inspect any role flow without losing Admin privilege)
+  const [inspectedUserLabel, setInspectedUserLabel] = useState<string | null>(null);
+
+  const [assessmentResults, setAssessmentResults] = useState<AssessmentResultRecord | null>(null);
+  const [shouldPlayResultsReveal, setShouldPlayResultsReveal] = useState(false);
+  const [activeSections, setActiveSections] = useState<AssessmentSection[]>(FULL_ASSESSMENT_SECTIONS);
+
+  // Recommendations and Target Career (reactive strictly to live assessmentResults and masterOccupations)
+  const careerMatches = assessmentResults
+    ? generateCareerRecommendations(assessmentResults, userProfile || undefined, masterOccupations)
+    : [];
+  const [targetCareer, setTargetCareer] = useState<CareerMatch | null>(null);
+
+  const navigateTo = useCallback((nextView: string) => {
+    if (nextView === 'auth_signup') {
+      if (!SECONDARY_SUBPAGES.has(activeViewRef.current)) {
+        setPreviousView(activeViewRef.current);
+      }
+      setAuthInitialMode('signup');
+      setActiveView('auth');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    if (!SECONDARY_SUBPAGES.has(activeViewRef.current) && activeViewRef.current !== nextView) {
+      setPreviousView(activeViewRef.current);
+    }
+    setActiveView(nextView);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const navigateBack = useCallback(() => {
+    const fallback =
+      activeRole === 'platform_superadmin'
+        ? 'admin'
+        : activeRole === 'institution_admin'
+          ? 'institutional'
+          : activeRole === 'government_analyst'
+            ? 'government'
+            : userProfile
+              ? 'results'
+              : 'landing';
+    const target =
+      previousViewRef.current && !SECONDARY_SUBPAGES.has(previousViewRef.current)
+        ? previousViewRef.current
+        : fallback;
+    setActiveView(target);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [activeRole, userProfile]);
+
+  // Sync HTML document language & RTL direction whenever userSettings.language changes
+  useEffect(() => {
+    document.documentElement.lang = userSettings.language;
+    document.documentElement.dir = userSettings.language === 'ar' ? 'rtl' : 'ltr';
+  }, [userSettings.language]);
+
+  const handleUpdateSettings = useCallback(
+    async (patch: Partial<UserPlatformSettings>) => {
+      let mergedSettings: UserPlatformSettings = DEFAULT_USER_SETTINGS;
+      setUserSettings((prev) => {
+        mergedSettings = { ...prev, ...patch };
+        try {
+          localStorage.setItem('vantage_user_settings', JSON.stringify(mergedSettings));
+        } catch {
+          // Ignore storage quota exceptions
+        }
+        return mergedSettings;
+      });
+
+      if (patch.defaultNormGroupId) {
+        const nextNormId = patch.defaultNormGroupId;
+        setAssessmentResults((prevResults) => {
+          if (!prevResults) return prevResults;
+          return applyNormGroupCalibration(prevResults, nextNormId);
+        });
+      }
+
+      if (userProfile) {
+        await savePlatformUserSettings({
+          userId: userProfile.id,
+          email: userProfile.email,
+          settings: mergedSettings,
+        });
+      }
+    },
+    [userProfile]
   );
 
-  const [assessmentResults, setAssessmentResults] = useState<AssessmentResultRecord>(defaultBaselineResults);
-  const [activeSections, setActiveSections] = useState(FULL_ASSESSMENT_SECTIONS);
+  const handleSaveProfile = useCallback(
+    async (prof: UserProfile) => {
+      setUserProfile(prof);
+      try {
+        localStorage.setItem('vantage_user_profile_override', JSON.stringify(prof));
+      } catch {
+        // Ignore storage quota exceptions
+      }
 
-  // Recommendations and Target Career
-  const careerMatches = generateCareerRecommendations(assessmentResults, userProfile || undefined);
-  const [targetCareer, setTargetCareer] = useState<CareerMatch>(careerMatches[0] || OCCUPATIONAL_DATABASE[0]);
+      // Immediately recompute predictive career/education forecast on active assessment results
+      setAssessmentResults((prevResults) => {
+        if (!prevResults) return prevResults;
+        return {
+          ...prevResults,
+          userId: prof.id || prevResults.userId,
+          harmonicForecast: generateHarmonicPredictiveProfile(prevResults, prof),
+        };
+      });
 
-  // Modal Visibility State
-  const [isAuthOpen, setIsAuthOpen] = useState(false);
-  const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
-  const [isReportModalOpen, setIsReportModalOpen] = useState(false);
-  const [isGovernanceModalOpen, setIsGovernanceModalOpen] = useState(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
-  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
-  const [currentLanguage, setCurrentLanguage] = useState<SupportedLanguage>('en');
+      // Sync to Supabase Auth metadata & public.profiles table
+      await syncUserProfileToSupabase(prof, activeRole);
 
-  // Global Cmd+K / Ctrl+K keyboard shortcut listener & Supabase Session Restoration
+      // Persist in server store across devices
+      if (activeRole === 'platform_superadmin') {
+        await saveAdminServerProfile(prof);
+      } else {
+        await registerPlatformUser({
+          id: prof.id,
+          role: activeRole,
+          fullName: prof.fullName,
+          email: prof.email,
+          country: prof.country,
+          city: prof.city,
+          ageBand: prof.ageBand,
+          currentStatus: prof.currentStatus,
+          educationalBackground: prof.educationalBackground,
+          targetIndustries: prof.targetIndustries,
+          preferredLanguages: prof.preferredLanguages,
+          extractedSkills: prof.extractedSkills,
+          organizationId: prof.organizationId,
+          consentAccepted: prof.consentAccepted,
+          consentDate: prof.consentDate,
+          settings: userSettings,
+          isProfileUpdate: true,
+        });
+      }
+    },
+    [activeRole, userSettings]
+  );
+
+  const refreshPlatformBootstrap = useCallback(async () => {
+    const boot = await fetchPlatformBootstrap();
+    if (boot) {
+      setPlatformStats(boot.stats);
+      setMasterOccupations(boot.occupations || []);
+      setMasterCampaigns(boot.campaigns || []);
+      setMasterGovIndicators(boot.govIndicators || {});
+      setMasterDifAudits(boot.difAudits || []);
+      if (boot.sections && boot.sections.length > 0) {
+        setMasterSections(boot.sections);
+        setActiveSections(boot.sections);
+      }
+    }
+    const adminStore = await adminFetchServerState();
+    if (adminStore) {
+      setMasterSessionSummaries(adminStore.sessionSummaries || []);
+    }
+  }, []);
+
+  // Global Cmd+K / Ctrl+K keyboard shortcut listener & Session Restoration (Admin HMAC + Supabase + Bootstrap)
   useEffect(() => {
+    let isMounted = true;
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setIsCommandPaletteOpen((prev) => !prev);
+        if (activeViewRef.current === 'search') {
+          navigateBack();
+        } else {
+          navigateTo('search');
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
 
-    // Restore active Supabase session if authenticated
-    getSupabaseCurrentUser().then(({ user, profile, role }) => {
-      if (user && profile) {
-        setUserProfile(profile);
-        setActiveRole(role);
-        fetchAssessmentResultFromSupabase(profile.id).then((savedResult) => {
-          if (savedResult) {
-            setAssessmentResults(savedResult);
-            const updated = generateCareerRecommendations(savedResult, profile);
-            if (updated.length > 0) setTargetCareer(updated[0]);
-          }
+    const hydrateSession = async () => {
+      const urlInvite = new URLSearchParams(window.location.search).get('invite');
+      if (urlInvite) {
+        const verified = await verifyCampaignInvitationToken(urlInvite);
+        if (isMounted && verified?.valid) {
+          setActiveInviteToken(urlInvite);
+          setInviteContext({
+            token: urlInvite,
+            campaignName: verified.campaignName,
+            organizationName: verified.organizationName,
+            organizationId: verified.organizationId,
+          });
+          setPendingAssessmentIntent('full');
+          setPreferredAuthRole('individual');
+          setAuthInitialMode('signup');
+          setActiveView('auth');
+        }
+      }
+
+      await refreshPlatformBootstrap();
+
+      // 1. Check authoritative server-signed Admin session first
+      const adminSession = await restoreAdminServerSession();
+      if (isMounted && adminSession.authenticated && adminSession.profile) {
+        const hydratedAdmin = applyProfileOverrideIfMatching(adminSession.profile);
+        setUserProfile(hydratedAdmin);
+        setActiveRole('platform_superadmin');
+
+        const remoteAdminSettings = await fetchPlatformUserSettings({
+          userId: hydratedAdmin.id,
+          email: hydratedAdmin.email,
         });
+        if (isMounted && remoteAdminSettings) {
+          const mergedSettings = { ...DEFAULT_USER_SETTINGS, ...remoteAdminSettings };
+          setUserSettings(mergedSettings);
+          try {
+            localStorage.setItem('vantage_user_settings', JSON.stringify(mergedSettings));
+          } catch {
+            // Ignore storage errors
+          }
+        }
+
+        await refreshPlatformBootstrap();
+        return;
+      }
+
+      // 2. Otherwise check Supabase Auth session
+      const { user, profile, role } = await getSupabaseCurrentUser();
+      if (isMounted && user && profile) {
+        const remoteProfile = await fetchPlatformUserProfile({
+          userId: profile.id,
+          email: profile.email,
+        });
+        const mergedProfile = applyProfileOverrideIfMatching(
+          remoteProfile ? { ...profile, ...(remoteProfile as Partial<UserProfile>) } : profile
+        );
+        setUserProfile(mergedProfile);
+        setActiveRole(role);
+
+        const remoteSettings = await fetchPlatformUserSettings({
+          userId: mergedProfile.id,
+          email: mergedProfile.email,
+        });
+        if (isMounted && remoteSettings) {
+          const mergedSettings = { ...DEFAULT_USER_SETTINGS, ...remoteSettings };
+          setUserSettings(mergedSettings);
+          try {
+            localStorage.setItem('vantage_user_settings', JSON.stringify(mergedSettings));
+          } catch {
+            // Ignore storage errors
+          }
+        }
+
+        const savedResult = await fetchAssessmentResultFromSupabase(profile.id);
+        if (isMounted && savedResult) {
+          setAssessmentResults({
+            ...savedResult,
+            harmonicForecast: generateHarmonicPredictiveProfile(savedResult, mergedProfile),
+          });
+        }
+      }
+    };
+
+    hydrateSession();
+
+    const { data: authListener } = supabase.auth.onAuthStateChange(async (event) => {
+      if (event === 'SIGNED_IN') {
+        const adminCheck = await restoreAdminServerSession();
+        if (adminCheck.authenticated) return;
+        const { user, profile, role } = await getSupabaseCurrentUser();
+        if (isMounted && user && profile) {
+          setUserProfile(applyProfileOverrideIfMatching(profile));
+          setActiveRole(role);
+        }
+      } else if (event === 'SIGNED_OUT') {
+        const adminCheck = await restoreAdminServerSession();
+        if (isMounted && !adminCheck.authenticated) {
+          setUserProfile(null);
+          setActiveRole('individual');
+        }
       }
     });
 
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      isMounted = false;
+      window.removeEventListener('keydown', handleKeyDown);
+      authListener.subscription.unsubscribe();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Handlers
   const handleStartFullAssessment = () => {
-    setActiveSections(FULL_ASSESSMENT_SECTIONS);
-    setActiveView('session');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (!userProfile) {
+      setPendingAssessmentIntent('full');
+      setPreferredAuthRole('individual');
+      setAuthInitialMode('signup');
+      navigateTo('auth');
+      return;
+    }
+    setActiveSections(masterSections);
+    navigateTo('session');
   };
 
   const handleStartSpecificBattery = (category: AssessmentCategory) => {
-    const matched = FULL_ASSESSMENT_SECTIONS.filter((s) => s.category === category);
+    if (!userProfile) {
+      setPendingAssessmentIntent(category);
+      setPreferredAuthRole('individual');
+      setAuthInitialMode('signup');
+      navigateTo('auth');
+      return;
+    }
+    const matched = masterSections.filter((s) => s.category === category);
     if (matched.length > 0) {
       setActiveSections(matched);
-      setActiveView('session');
     } else {
-      setActiveSections(FULL_ASSESSMENT_SECTIONS);
-      setActiveView('session');
+      setActiveSections(masterSections);
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    navigateTo('session');
   };
 
-  const handleAssessmentComplete = (newResults: AssessmentResultRecord) => {
-    setAssessmentResults(newResults);
-    const updatedCareers = generateCareerRecommendations(newResults, userProfile || undefined);
+  const handleAssessmentComplete = async (newResults: AssessmentResultRecord) => {
+    const calibratedResults = applyNormGroupCalibration(
+      {
+        ...newResults,
+        userId: userProfile?.id || newResults.userId,
+      },
+      newResults.normGroupId || userSettings.defaultNormGroupId
+    );
+    const boundResults: AssessmentResultRecord = {
+      ...calibratedResults,
+      harmonicForecast: generateHarmonicPredictiveProfile(
+        calibratedResults,
+        userProfile || undefined
+      ),
+    };
+    setAssessmentResults(boundResults);
+    const updatedCareers = generateCareerRecommendations(
+      boundResults,
+      userProfile || undefined,
+      masterOccupations
+    );
     if (updatedCareers.length > 0) {
       setTargetCareer(updatedCareers[0]);
     }
-    // Asynchronously persist to Supabase database
-    saveAssessmentResultToSupabase(newResults);
+    saveAssessmentResultToSupabase(boundResults);
+    await submitPlatformAssessment({
+      result: boundResults,
+      userProfile,
+      organizationId: inviteContext?.organizationId || userProfile?.organizationId,
+      invitationToken: activeInviteToken || undefined,
+    });
+    if (activeInviteToken) {
+      setActiveInviteToken(null);
+      setInviteContext(null);
+    }
+    await refreshPlatformBootstrap();
 
-    setActiveView('results');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setShouldPlayResultsReveal(true);
+    navigateTo('results');
   };
 
   const handleSelectRole = (role: UserRole, view: string) => {
-    setActiveRole(role);
-    setActiveView(view);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (role !== 'platform_superadmin') {
+      setPreferredAuthRole(role);
+    }
+    navigateTo(view);
   };
 
-  const handleAuthenticate = (role: UserRole, profile: UserProfile) => {
+  const handleAuthenticate = async (role: UserRole, profile: UserProfile) => {
+    const remoteProfile =
+      role !== 'platform_superadmin'
+        ? await fetchPlatformUserProfile({ userId: profile.id, email: profile.email })
+        : null;
+    const mergedProfile = applyProfileOverrideIfMatching(
+      remoteProfile ? { ...profile, ...(remoteProfile as Partial<UserProfile>) } : profile
+    );
     setActiveRole(role);
-    setUserProfile(profile);
+    setUserProfile(mergedProfile);
+    setInspectedUserLabel(null);
+    refreshPlatformBootstrap();
 
-    // Route to the appropriate workspace console based on role
+    const remoteSettings = await fetchPlatformUserSettings({
+      userId: mergedProfile.id,
+      email: mergedProfile.email,
+    });
+    if (remoteSettings) {
+      const mergedSettings = { ...DEFAULT_USER_SETTINGS, ...remoteSettings };
+      setUserSettings(mergedSettings);
+      try {
+        localStorage.setItem('vantage_user_settings', JSON.stringify(mergedSettings));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+
+    if (pendingAssessmentIntent && (role === 'individual' || role === 'platform_superadmin')) {
+      const intent = pendingAssessmentIntent;
+      setPendingAssessmentIntent(null);
+      if (intent === 'full') {
+        setActiveSections(masterSections);
+      } else {
+        const matched = masterSections.filter((s) => s.category === intent);
+        setActiveSections(matched.length > 0 ? matched : masterSections);
+      }
+      setActiveView('session');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    setPendingAssessmentIntent(null);
     switch (role) {
       case 'institution_admin':
         setActiveView('institutional');
@@ -193,79 +611,203 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Dedicated Full-Page Branded Authentication Page (CodeRabbit / Linear Style)
+  // Dedicated Full-Page Unified Sign-In & Admin Command Portal
   if (activeView === 'auth') {
     return (
-      <AuthPage
-        initialMode={authInitialMode}
-        activeRole={activeRole}
-        onAuthenticate={handleAuthenticate}
-        onNavigateHome={() => {
-          setActiveView('landing');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-        onNavigateToPolicy={(pol) => {
-          setActiveView(pol);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-      />
+      <MotionConfig reducedMotion="user">
+        <AuthPage
+          initialMode={authInitialMode}
+          activeRole={preferredAuthRole}
+          onAuthenticate={handleAuthenticate}
+          platformStats={platformStats}
+          inviteContext={inviteContext}
+          onNavigateHome={() => {
+            setActiveView('landing');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onNavigateToPolicy={(pol) => {
+            navigateTo(pol);
+          }}
+        />
+      </MotionConfig>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
+    <MotionConfig reducedMotion="user">
+      <div className="min-h-screen bg-[#0B1026] text-slate-100 flex flex-col font-sans">
       {/* Strict Minimal Top Bar */}
       <Navbar
         activeView={activeView}
-        setActiveView={(v) => {
-          setActiveView(v);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
+        setActiveView={navigateTo}
         userProfile={userProfile}
         activeRole={activeRole}
-        currentLanguage={currentLanguage}
-        onSelectLanguage={setCurrentLanguage}
-        onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
+        currentLanguage={userSettings.language}
+        onSelectLanguage={(lang) => handleUpdateSettings({ language: lang })}
+        onOpenCommandPalette={() => navigateTo('search')}
         onOpenAuth={(mode?: 'signin' | 'signup') => {
           setAuthInitialMode(mode || 'signin');
-          setActiveView('auth');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          navigateTo('auth');
         }}
-        onEditProfile={() => setIsOnboardingOpen(true)}
-        onOpenSettings={() => setIsSettingsOpen(true)}
-        onLogout={() => {
-          supabaseSignOut();
+        onEditProfile={() => navigateTo('edit_profile')}
+        onOpenSettings={() => navigateTo('settings')}
+        onLogout={async () => {
+          await logoutAdminServerSession();
+          await supabaseSignOut();
+          try {
+            localStorage.removeItem('vantage_user_profile_override');
+          } catch {
+            // Ignore storage errors
+          }
+          setInspectedUserLabel(null);
           setUserProfile(null);
+          setAssessmentResults(null);
+          setTargetCareer(null);
+          setSelectedDetailCareer(null);
           setActiveRole('individual');
           setActiveView('landing');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
       />
 
-      {/* Main Content Router */}
+      {/* Superadmin Cross-Role Inspection Banner */}
+      {userProfile && activeRole === 'platform_superadmin' && activeView !== 'admin' && (
+        <div className="bg-slate-900 px-6 sm:px-8 lg:px-12 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 text-slate-300">
+            <span className="font-mono text-cyan-400 font-semibold">SUPERADMIN OVERSIGHT</span>
+            <span>·</span>
+            <span>
+              Viewing <strong className="text-white">{activeView}</strong> workspace
+              {inspectedUserLabel ? ` (${inspectedUserLabel})` : ''}
+            </span>
+          </div>
+          <button
+            onClick={() => {
+              setInspectedUserLabel(null);
+              setActiveView('admin');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className="px-3 py-1 rounded-lg bg-cyan-400 text-slate-950 font-semibold hover:bg-cyan-300 transition-colors"
+          >
+            Return to Admin Platform
+          </button>
+        </div>
+      )}
+
+      {/* Main Content Router (100% Full Webpages — Zero Floating Modals) */}
       <main className="flex-1">
         {/* Core View: Home Landing */}
         {activeView === 'landing' && (
           <LandingView
             onStartAssessment={handleStartFullAssessment}
-            onExploreCareers={() => {
-              setActiveView('careers');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+            onExploreCareers={() => navigateTo('careers')}
             onSelectRole={handleSelectRole}
-            onOpenGovernance={() => {
-              setActiveView('gov_ethical_ai');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+            onOpenGovernance={() => navigateTo('gov_ethical_ai')}
+            onNavigate={navigateTo}
+            onSelectArticle={(article) => {
+              setActiveArticle(article);
+              navigateTo('article');
             }}
-            onNavigate={(v) => {
-              if (v === 'auth_signup') {
-                setAuthInitialMode('signup');
-                setActiveView('auth');
-              } else {
-                setActiveView(v);
+            platformStats={platformStats}
+            latestResults={assessmentResults}
+            topCareer={targetCareer || careerMatches[0] || null}
+            preferredCurrency={userSettings.preferredCurrency}
+            language={userSettings.language}
+          />
+        )}
+
+        {/* Dedicated Webpage: Scientific Publication & Article Reader */}
+        {activeView === 'article' && (
+          <ArticleReaderPage
+            article={activeArticle}
+            onBack={navigateBack}
+            onNavigate={navigateTo}
+          />
+        )}
+
+        {/* Dedicated Webpage: Platform Directory & Quick Search */}
+        {activeView === 'search' && (
+          <CommandPalettePage
+            onBack={navigateBack}
+            onNavigate={navigateTo}
+            onSelectRole={handleSelectRole}
+            onSelectCareerForRoadmap={(car) => {
+              setTargetCareer(car);
+              navigateTo('roadmap');
+            }}
+            occupations={masterOccupations}
+          />
+        )}
+
+        {/* Dedicated Webpage: Edit Profile & Candidate Calibration */}
+        {activeView === 'edit_profile' && (
+          <EditProfilePage
+            initialProfile={userProfile}
+            activeRole={activeRole}
+            onSaveProfile={handleSaveProfile}
+            onBack={navigateBack}
+            onOpenSettings={() => navigateTo('settings')}
+            onViewDossier={() => navigateTo('results')}
+          />
+        )}
+
+        {/* Dedicated Webpage: Account Settings, Localization & Privacy Controls */}
+        {activeView === 'settings' && (
+          <SettingsPage
+            userProfile={userProfile}
+            activeRole={activeRole}
+            settings={userSettings}
+            assessmentResults={assessmentResults}
+            onUpdateSettings={handleUpdateSettings}
+            onBack={navigateBack}
+            onEditProfile={() => navigateTo('edit_profile')}
+            onOpenSecurityAudit={() => navigateTo('security_audit')}
+            onRequestErasure={async () => {
+              if (userProfile) {
+                await logSecurityAuditToSupabase(
+                  'RIGHT_TO_ERASURE',
+                  `profiles/${userProfile.id}`,
+                  'PURGE_QUEUED',
+                  userProfile.id
+                );
               }
-              window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
+          />
+        )}
+
+        {/* Dedicated Webpage: Cryptographic Integrity & Security Assurance */}
+        {activeView === 'security_audit' && (
+          <SecurityAuditorPage
+            onBack={navigateBack}
+            onOpenSettings={() => navigateTo('settings')}
+            results={assessmentResults}
+            settings={userSettings}
+          />
+        )}
+
+        {/* Dedicated Webpage: Printable Official Executive Assessment Report */}
+        {activeView === 'report' && (
+          <ProfessionalReportPage
+            onBack={navigateBack}
+            onStartAssessment={handleStartFullAssessment}
+            onEditProfile={() => navigateTo('edit_profile')}
+            results={assessmentResults}
+            targetCareer={targetCareer}
+            userProfile={userProfile}
+            settings={userSettings}
+          />
+        )}
+
+        {/* Dedicated Webpage: Psychometric Norm-Group Benchmark & Sten Curve */}
+        {activeView === 'norm_groups' && (
+          <NormGroupSelectorPage
+            results={assessmentResults}
+            defaultNormGroupId={userSettings.defaultNormGroupId}
+            onSetDefaultNormGroup={(normId) => {
+              handleUpdateSettings({ defaultNormGroupId: normId });
+            }}
+            onBack={() => navigateTo('results')}
+            onStartAssessment={handleStartFullAssessment}
           />
         )}
 
@@ -274,6 +816,7 @@ export default function App() {
           <AssessmentCatalogue
             onStartFullAssessment={handleStartFullAssessment}
             onStartSpecificBattery={handleStartSpecificBattery}
+            language={userSettings.language}
           />
         )}
 
@@ -281,8 +824,11 @@ export default function App() {
         {activeView === 'session' && (
           <AssessmentSessionRunner
             sections={activeSections}
+            userId={userProfile?.id || 'usr_current'}
+            normGroupId={userSettings.defaultNormGroupId}
+            language={userSettings.language}
             onComplete={handleAssessmentComplete}
-            onExit={() => setActiveView('assessments')}
+            onExit={() => navigateTo('assessments')}
           />
         )}
 
@@ -291,9 +837,16 @@ export default function App() {
           <PsychometricResultsDashboard
             results={assessmentResults}
             userProfile={userProfile}
-            onNavigateToCareers={() => setActiveView('careers')}
-            onNavigateToRoadmap={() => setActiveView('roadmap')}
-            onOpenReport={() => setIsReportModalOpen(true)}
+            settings={userSettings}
+            language={userSettings.language}
+            playRevealOnMount={shouldPlayResultsReveal}
+            onDismissReveal={() => setShouldPlayResultsReveal(false)}
+            onNavigateToCareers={() => navigateTo('careers')}
+            onNavigateToRoadmap={() => navigateTo('roadmap')}
+            onOpenReport={() => navigateTo('report')}
+            onOpenNormGroups={() => navigateTo('norm_groups')}
+            onEditProfile={() => navigateTo('edit_profile')}
+            onStartAssessment={handleStartFullAssessment}
           />
         )}
 
@@ -303,14 +856,55 @@ export default function App() {
             careers={careerMatches}
             results={assessmentResults}
             userProfile={userProfile}
+            settings={userSettings}
+            language={userSettings.language}
             onSelectCareerForRoadmap={(career) => {
               setTargetCareer(career);
-              setActiveView('roadmap');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              navigateTo('roadmap');
             }}
-            onNavigateToRoadmap={() => {
-              setActiveView('roadmap');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+            onNavigateToRoadmap={() => navigateTo('roadmap')}
+            onOpenCareerDetail={(career) => {
+              setSelectedDetailCareer(career);
+              navigateTo('career_detail');
+            }}
+            onOpenComparison={(ids) => {
+              setSelectedComparisonIds(ids);
+              navigateTo('career_comparison');
+            }}
+            onStartAssessment={handleStartFullAssessment}
+          />
+        )}
+
+        {/* Dedicated Webpage: Deep Career Intelligence Detail */}
+        {activeView === 'career_detail' && (
+          <CareerDetailPage
+            career={selectedDetailCareer}
+            onBack={() => navigateTo('careers')}
+            results={assessmentResults}
+            userProfile={userProfile}
+            preferredCurrency={userSettings.preferredCurrency}
+            onAddToRoadmap={(career) => {
+              setTargetCareer(career);
+              navigateTo('roadmap');
+            }}
+            onSaveAiMilestones={(career, milestones) => {
+              setTargetCareer(career);
+              setAiSeedMilestones(milestones);
+              navigateTo('roadmap');
+            }}
+          />
+        )}
+
+        {/* Dedicated Webpage: Side-by-Side Career Comparison Matrix */}
+        {activeView === 'career_comparison' && (
+          <CareerComparisonPage
+            availableCareers={careerMatches}
+            initialCareerIds={selectedComparisonIds}
+            preferredCurrency={userSettings.preferredCurrency}
+            onBack={() => navigateTo('careers')}
+            onSelectCareerForRoadmap={(career) => {
+              setTargetCareer(career);
+              navigateTo('roadmap');
             }}
           />
         )}
@@ -320,18 +914,31 @@ export default function App() {
           <CareerRoadmapView
             targetCareer={targetCareer}
             userProfile={userProfile}
-            onBrowseCareers={() => {
-              setActiveView('careers');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onOpenReport={() => setIsReportModalOpen(true)}
+            settings={userSettings}
+            language={userSettings.language}
+            aiSeedMilestones={aiSeedMilestones}
+            onBrowseCareers={() => navigateTo('careers')}
+            onOpenReport={() => navigateTo('report')}
           />
         )}
 
-        {/* Core Module 3: Institutional Talent Analytics (Role Separated) */}
+        {/* Core Module 3: Institutional Talent Analytics (Role Separated, Superadmin Accessible) */}
         {activeView === 'institutional' && (
-          userProfile && activeRole === 'institution_admin' ? (
-            <InstitutionalDashboard />
+          userProfile && (activeRole === 'institution_admin' || activeRole === 'platform_superadmin') ? (
+            <InstitutionalDashboard
+              campaigns={masterCampaigns}
+              onUpdateCampaigns={setMasterCampaigns}
+              sessionSummaries={masterSessionSummaries}
+              userProfile={userProfile}
+              isSuperadmin={activeRole === 'platform_superadmin'}
+              language={userSettings.language}
+              compactTables={userSettings.compactTables}
+              onCreateCampaign={async (camp) => {
+                const created = await createPlatformCampaign(camp);
+                await refreshPlatformBootstrap();
+                return created;
+              }}
+            />
           ) : (
             <div className="min-h-[75vh] flex items-center justify-center px-6 py-16 text-center">
               <div className="w-full max-w-lg bg-slate-900 rounded-3xl p-8 sm:p-10 shadow-2xl space-y-6 text-left border-none">
@@ -366,20 +973,16 @@ export default function App() {
                 <div className="flex flex-col sm:flex-row gap-3 pt-2">
                   <button
                     onClick={() => {
-                      setActiveRole('institution_admin');
+                      setPreferredAuthRole('institution_admin');
                       setAuthInitialMode('signin');
-                      setActiveView('auth');
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                      navigateTo('auth');
                     }}
                     className="flex-1 py-3 px-4 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors text-center"
                   >
                     Sign In as University / HR →
                   </button>
                   <button
-                    onClick={() => {
-                      setActiveView('landing');
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
+                    onClick={() => navigateTo('landing')}
                     className="py-3 px-4 text-xs font-semibold text-slate-300 hover:text-white bg-slate-950 rounded-xl transition-colors text-center"
                   >
                     Return Home
@@ -390,10 +993,14 @@ export default function App() {
           )
         )}
 
-        {/* Core Module 4: National Labor Market Intelligence (Role Separated) */}
+        {/* Core Module 4: National Labor Market Intelligence (Role Separated, Superadmin Accessible) */}
         {activeView === 'government' && (
-          userProfile && activeRole === 'government_analyst' ? (
-            <GovernmentWorkforceDashboard />
+          userProfile && (activeRole === 'government_analyst' || activeRole === 'platform_superadmin') ? (
+            <GovernmentWorkforceDashboard
+              govIndicators={masterGovIndicators}
+              compactTables={userSettings.compactTables}
+              language={userSettings.language}
+            />
           ) : (
             <div className="min-h-[75vh] flex items-center justify-center px-6 py-16 text-center">
               <div className="w-full max-w-lg bg-slate-900 rounded-3xl p-8 sm:p-10 shadow-2xl space-y-6 text-left border-none">
@@ -428,20 +1035,16 @@ export default function App() {
                 <div className="flex flex-col sm:flex-row gap-3 pt-2">
                   <button
                     onClick={() => {
-                      setActiveRole('government_analyst');
+                      setPreferredAuthRole('government_analyst');
                       setAuthInitialMode('signin');
-                      setActiveView('auth');
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                      navigateTo('auth');
                     }}
                     className="flex-1 py-3 px-4 text-xs font-bold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-xl transition-colors text-center"
                   >
                     Sign In as Ministry Analyst →
                   </button>
                   <button
-                    onClick={() => {
-                      setActiveView('landing');
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
+                    onClick={() => navigateTo('landing')}
                     className="py-3 px-4 text-xs font-semibold text-slate-300 hover:text-white bg-slate-950 rounded-xl transition-colors text-center"
                   >
                     Return Home
@@ -455,7 +1058,44 @@ export default function App() {
         {/* Governance & Psychometrics Superadmin (Role Separated) */}
         {activeView === 'admin' && (
           userProfile && activeRole === 'platform_superadmin' ? (
-            <PlatformAdminDashboard />
+            <PlatformAdminDashboard
+              sections={masterSections}
+              onUpdateSections={(updated) => {
+                setMasterSections(updated);
+                setActiveSections(updated);
+              }}
+              occupations={masterOccupations}
+              onUpdateOccupations={(updated) => {
+                setMasterOccupations(updated);
+                if (updated.length > 0 && targetCareer && !updated.find((o) => o.id === targetCareer.id)) {
+                  setTargetCareer(updated[0]);
+                } else if (updated.length === 0) {
+                  setTargetCareer(null);
+                }
+              }}
+              campaigns={masterCampaigns}
+              onUpdateCampaigns={setMasterCampaigns}
+              govIndicators={masterGovIndicators}
+              onUpdateGovIndicators={setMasterGovIndicators}
+              compactTables={userSettings.compactTables}
+              onInspectRoleWorkspace={(_targetRole, targetView, impersonatedUser?: AdminUserRecord) => {
+                setInspectedUserLabel(
+                  impersonatedUser ? `${impersonatedUser.fullName} · ${impersonatedUser.role}` : _targetRole
+                );
+                navigateTo(targetView);
+              }}
+              onPlatformCleared={() => {
+                setAssessmentResults(null);
+                setTargetCareer(null);
+                setSelectedDetailCareer(null);
+                setMasterOccupations([]);
+                setMasterCampaigns([]);
+                setMasterGovIndicators({});
+                setMasterDifAudits([]);
+                setMasterSessionSummaries([]);
+                refreshPlatformBootstrap();
+              }}
+            />
           ) : (
             <div className="min-h-[75vh] flex items-center justify-center px-6 py-16 text-center">
               <div className="w-full max-w-lg bg-slate-900 rounded-3xl p-8 sm:p-10 shadow-2xl space-y-6 text-left border-none">
@@ -490,20 +1130,15 @@ export default function App() {
                 <div className="flex flex-col sm:flex-row gap-3 pt-2">
                   <button
                     onClick={() => {
-                      setActiveRole('platform_superadmin');
                       setAuthInitialMode('signin');
-                      setActiveView('auth');
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                      navigateTo('auth');
                     }}
                     className="flex-1 py-3 px-4 text-xs font-bold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors text-center"
                   >
-                    Sign In as Governance Admin →
+                    Sign In via Unified Portal →
                   </button>
                   <button
-                    onClick={() => {
-                      setActiveView('landing');
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
+                    onClick={() => navigateTo('landing')}
                     className="py-3 px-4 text-xs font-semibold text-slate-300 hover:text-white bg-slate-950 rounded-xl transition-colors text-center"
                   >
                     Return Home
@@ -517,39 +1152,24 @@ export default function App() {
         {/* General Commercial Plans Overview */}
         {activeView === 'pricing' && (
           <PricingTiersView
+            preferredCurrency={userSettings.preferredCurrency}
             onSelectPlan={(plan) => {
               if (plan.includes('Individual')) {
-                setActiveView('commercial_b2c');
+                navigateTo('commercial_b2c');
               } else if (plan.includes('Institutional')) {
-                setActiveView('institutional_payment');
+                navigateTo('institutional_payment');
               } else {
-                setActiveView('government_consultation');
+                navigateTo('government_consultation');
               }
-              window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            onNavigate={(v) => {
-              if (v === 'auth_signup') {
-                setAuthInitialMode('signup');
-                setActiveView('auth');
-              } else {
-                setActiveView(v);
-              }
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+            onNavigate={navigateTo}
           />
         )}
-
-        {/* ─────────────────────────────────────────────────────────────
-            DEDICATED FULL WEBPAGES FOR FOOTER LINKS
-        ───────────────────────────────────────────────────────────── */}
 
         {/* Governance Link 1: Ethical AI & Psychometric Governance */}
         {activeView === 'gov_ethical_ai' && (
           <EthicalAiGovernancePage
-            onNavigate={(v) => {
-              setActiveView(v);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+            onNavigate={navigateTo}
             onStartAssessment={handleStartFullAssessment}
           />
         )}
@@ -557,45 +1177,25 @@ export default function App() {
         {/* Governance Link 2: Differential Item Functioning (DIF) Standards */}
         {activeView === 'gov_dif_standards' && (
           <DifStandardsPage
-            onNavigate={(v) => {
-              setActiveView(v);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+            difAudits={masterDifAudits}
+            onNavigate={navigateTo}
           />
         )}
 
         {/* Governance Link 3: POPIA, NDPA & GDPR Privacy Framework */}
         {activeView === 'gov_privacy_framework' && (
-          <PrivacyFrameworkPage
-            onNavigate={(v) => {
-              setActiveView(v);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
+          <PrivacyFrameworkPage onNavigate={navigateTo} />
         )}
 
         {/* Governance Link 4: Youth & Minor Safeguarding Policy */}
         {activeView === 'gov_youth_safeguarding' && (
-          <YouthSafeguardingPage
-            onNavigate={(v) => {
-              setActiveView(v);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
+          <YouthSafeguardingPage onNavigate={navigateTo} />
         )}
 
         {/* Commercial Link 1: B2C Individual Career Pass */}
         {activeView === 'commercial_b2c' && (
           <B2CIndividualPassPage
-            onNavigate={(v) => {
-              if (v === 'auth_signup') {
-                setAuthInitialMode('signup');
-                setActiveView('auth');
-              } else {
-                setActiveView(v);
-              }
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+            onNavigate={navigateTo}
             onStartAssessment={handleStartFullAssessment}
           />
         )}
@@ -603,14 +1203,10 @@ export default function App() {
         {/* Commercial Link 2: B2B University & Corporate Licensing */}
         {activeView === 'commercial_b2b' && (
           <B2BInstitutionalLicensingPage
-            onNavigate={(v) => {
-              setActiveView(v);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+            onNavigate={navigateTo}
             onOpenInstitutionalConsole={() => {
-              setActiveRole('institution_admin');
-              setActiveView('institutional');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              setPreferredAuthRole('institution_admin');
+              navigateTo('institutional');
             }}
           />
         )}
@@ -618,14 +1214,10 @@ export default function App() {
         {/* Commercial Link 3: B2G National Deployment Agreements */}
         {activeView === 'commercial_b2g' && (
           <B2GNationalDeploymentPage
-            onNavigate={(v) => {
-              setActiveView(v);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+            onNavigate={navigateTo}
             onOpenGovernmentConsole={() => {
-              setActiveRole('government_analyst');
-              setActiveView('government');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              setPreferredAuthRole('government_analyst');
+              navigateTo('government');
             }}
           />
         )}
@@ -633,12 +1225,17 @@ export default function App() {
         {/* Dedicated Institutional License Payment Checkout Page (MPESA, EFT, Bank Wire, Google Pay) */}
         {activeView === 'institutional_payment' && (
           <InstitutionalPaymentPage
-            onNavigate={(v) => {
-              setActiveView(v);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
             onPaymentSuccess={() => {
-              setActiveRole('institution_admin');
+              refreshPlatformBootstrap();
+            }}
+            onNavigate={(v) => {
+              if (v === 'institutional' && (!userProfile || (activeRole !== 'institution_admin' && activeRole !== 'platform_superadmin'))) {
+                setPreferredAuthRole('institution_admin');
+                setAuthInitialMode('signin');
+                navigateTo('auth');
+              } else {
+                navigateTo(v);
+              }
             }}
           />
         )}
@@ -646,98 +1243,23 @@ export default function App() {
         {/* Dedicated Government Consultation Proposal Request Page */}
         {activeView === 'government_consultation' && (
           <GovernmentConsultationPage
-            onNavigate={(v) => {
-              setActiveView(v);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+            onNavigate={navigateTo}
             onOpenGovernmentConsole={() => {
-              setActiveRole('government_analyst');
-              setActiveView('government');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              setPreferredAuthRole('government_analyst');
+              navigateTo('government');
             }}
           />
         )}
       </main>
 
-      {/* Editorial Footer with Direct Links to all 11 Full Webpages */}
+      {/* Editorial Footer */}
       <Footer
-        onOpenGovernance={() => {
-          setActiveView('gov_ethical_ai');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-        setActiveView={(v) => {
-          setActiveView(v);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-        currentLanguage={currentLanguage}
-        onSelectLanguage={setCurrentLanguage}
+        onOpenGovernance={() => navigateTo('gov_ethical_ai')}
+        setActiveView={navigateTo}
+        currentLanguage={userSettings.language}
+        onSelectLanguage={(lang) => handleUpdateSettings({ language: lang })}
       />
-
-      {/* Professional Authentication & Role Switcher Panel */}
-      <AuthModal
-        isOpen={isAuthOpen}
-        onClose={() => setIsAuthOpen(false)}
-        activeRole={activeRole}
-        onAuthenticate={handleAuthenticate}
-      />
-
-      {/* Candidate Onboarding Calibration Modal */}
-      <OnboardingModal
-        isOpen={isOnboardingOpen}
-        onClose={() => setIsOnboardingOpen(false)}
-        onSaveProfile={(prof) => setUserProfile(prof)}
-        initialProfile={userProfile}
-      />
-
-      {/* User Settings & Data Controls Modal */}
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        userProfile={userProfile}
-        activeRole={activeRole}
-        onOpenSecurityAudit={() => setIsSecurityModalOpen(true)}
-      />
-
-      {/* Official PDF / Printable Assessment Report */}
-      <ProfessionalReportModal
-        isOpen={isReportModalOpen}
-        onClose={() => setIsReportModalOpen(false)}
-        results={assessmentResults}
-        targetCareer={targetCareer}
-        userProfile={userProfile}
-      />
-
-      {/* Enterprise Security & Cryptographic Assurance Console */}
-      <SecurityAuditorModal
-        isOpen={isSecurityModalOpen}
-        onClose={() => setIsSecurityModalOpen(false)}
-        results={assessmentResults}
-      />
-
-      {/* Optional Ethical AI Charter Modal */}
-      <EthicalGovernanceModal
-        isOpen={isGovernanceModalOpen}
-        onClose={() => setIsGovernanceModalOpen(false)}
-      />
-
-      {/* Enterprise Command Palette (Cmd+K) */}
-      <CommandPaletteModal
-        isOpen={isCommandPaletteOpen}
-        onClose={() => setIsCommandPaletteOpen(false)}
-        onNavigate={(v) => {
-          setActiveView(v);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-        onSelectRole={handleSelectRole}
-        onOpenReport={() => setIsReportModalOpen(true)}
-        onOpenSettings={() => setIsSettingsOpen(true)}
-        onOpenSecurityAudit={() => setIsSecurityModalOpen(true)}
-        onSelectCareerForRoadmap={(car) => {
-          setTargetCareer(car);
-          setActiveView('roadmap');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-      />
-    </div>
+      </div>
+    </MotionConfig>
   );
 }
