@@ -14,6 +14,7 @@ import { AssessmentResultRecord, UserProfile } from '../../types';
 import { generateHarmonicPredictiveProfile } from '../../services/predictiveEngine';
 import { TabularCounter } from '../motion/KineticTypography';
 import { useI18n } from '../../services/i18nContext';
+import { VantageLogo } from '../common/VantageLogo';
 
 interface ResultsRevealSequenceProps {
   results: AssessmentResultRecord;
@@ -535,13 +536,35 @@ export const ShareableResultCard1080: React.FC<{
     ctx.fillStyle = g2;
     ctx.fillRect(0, 0, 1080, 1080);
 
+    // Draw Vantage Icon Emblem (transparent background) + Header
+    ctx.save();
+    ctx.shadowColor = 'rgba(255, 255, 255, 0.25)';
+    ctx.shadowBlur = 8;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 8.5;
+    ctx.strokeStyle = '#1B2559';
+    ctx.beginPath();
+    ctx.moveTo(91, 91);
+    ctx.lineTo(110, 121);
+    ctx.stroke();
+    ctx.strokeStyle = '#14A39A';
+    ctx.beginPath();
+    ctx.moveTo(110, 121);
+    ctx.lineTo(129, 91);
+    ctx.stroke();
+    ctx.fillStyle = '#F2A03D';
+    ctx.beginPath();
+    ctx.arc(110, 82.5, 5.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
     // Header
     ctx.fillStyle = '#2DD4BF';
     ctx.font = 'bold 26px monospace';
     ctx.fillText(
       tr('VANTAGE PSYCHOMETRIC PROFILE', 'PROFIL PSYCHOMÉTRIQUE VANTAGE', 'PERFIL PSICOMÉTRICO VANTAGE'),
-      84,
-      112
+      162,
+      110
     );
 
     ctx.fillStyle = '#94a3b8';
@@ -661,7 +684,10 @@ export const ShareableResultCard1080: React.FC<{
         />
 
         <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 relative z-10">
-          <span className="text-[#2DD4BF] font-bold">{tr('VANTAGE PROFILE', 'PROFIL VANTAGE', 'PERFIL VANTAGE')}</span>
+          <div className="flex items-center gap-2.5">
+            <VantageLogo size="sm" showWordmark={false} />
+            <span className="text-[#2DD4BF] font-bold">{tr('VANTAGE PROFILE', 'PROFIL VANTAGE', 'PERFIL VANTAGE')}</span>
+          </div>
           <span>{tr('Code', 'Code', 'Código')} {results.riasec.hollandCode}</span>
         </div>
 

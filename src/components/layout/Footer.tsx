@@ -9,6 +9,7 @@ import React from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { SupportedLanguage, SUPPORTED_LANGUAGES, TRANSLATIONS } from '../../services/i18n';
 import { useI18n } from '../../services/i18nContext';
+import { VantageLogo } from '../common/VantageLogo';
 
 interface FooterProps {
   setActiveView: (view: string) => void;
@@ -40,12 +41,12 @@ export const Footer: React.FC<FooterProps> = ({
                 whileHover={
                   prefersReduced
                     ? {}
-                    : { y: -3, scale: 1.06, transition: { type: 'spring', stiffness: 460, damping: 12 } }
+                    : { y: -3, scale: 1.05, transition: { type: 'spring', stiffness: 460, damping: 12 } }
                 }
-                whileTap={prefersReduced ? {} : { scale: 0.94 }}
-                className="text-white font-extrabold tracking-wider text-sm inline-block mb-2 text-left hover:text-teal-400 transition-colors"
+                whileTap={prefersReduced ? {} : { scale: 0.95 }}
+                className="inline-block mb-3 text-left group"
               >
-                VANTAGE
+                <VantageLogo size="sm" wordmarkClassName="group-hover:text-teal-400 transition-colors" />
               </motion.button>
               <p className="text-slate-400 leading-relaxed mb-3">
                 {tr(

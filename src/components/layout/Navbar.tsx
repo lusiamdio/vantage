@@ -10,6 +10,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import { UserProfile, UserRole } from '../../types';
 import { SupportedLanguage, TRANSLATIONS } from '../../services/i18n';
 import { useI18n } from '../../services/i18nContext';
+import { VantageLogo } from '../common/VantageLogo';
 
 interface NavbarProps {
   activeView: string;
@@ -146,41 +147,13 @@ export const Navbar: React.FC<NavbarProps> = ({
       <div className="w-full px-6 sm:px-8 lg:px-12 h-16 flex items-center justify-between gap-4">
         {/* Zone 1: Wordmark & Quick Search Trigger */}
         <div className="flex items-center gap-3 sm:gap-4">
-          <motion.button
+          <button
+            type="button"
             onClick={() => handleMobileNavigate('landing')}
-            initial={prefersReduced ? { opacity: 1, y: 0 } : { opacity: 0, y: -10, scale: 0.92 }}
-            animate={
-              prefersReduced
-                ? { opacity: 1, y: 0, scale: 1 }
-                : {
-                    opacity: 1,
-                    y: [0, -5, 0, -2, 0],
-                    scale: 1,
-                  }
-            }
-            transition={
-              prefersReduced
-                ? { duration: 0 }
-                : {
-                    opacity: { duration: 0.35 },
-                    scale: { type: 'spring', stiffness: 420, damping: 14 },
-                    y: { duration: 0.9, repeat: Infinity, repeatDelay: 4.5, ease: 'easeInOut' },
-                  }
-            }
-            whileHover={
-              prefersReduced
-                ? {}
-                : {
-                    y: -3,
-                    scale: 1.07,
-                    transition: { type: 'spring', stiffness: 480, damping: 12 },
-                  }
-            }
-            whileTap={prefersReduced ? {} : { scale: 0.94, y: 1 }}
-            className="text-left text-lg font-extrabold tracking-wider text-white whitespace-nowrap shrink-0 hover:text-teal-400 transition-colors cursor-pointer"
+            className="text-left whitespace-nowrap shrink-0 cursor-pointer focus:outline-none group"
           >
-            VANTAGE
-          </motion.button>
+            <VantageLogo animated wordmarkClassName="group-hover:text-teal-400 transition-colors" />
+          </button>
 
           {/* Desktop Quick Command Palette Button */}
           <button

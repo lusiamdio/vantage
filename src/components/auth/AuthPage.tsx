@@ -14,6 +14,7 @@ import { NeuralFieldCanvas } from '../motion/NeuralFieldCanvas';
 import { KineticHeadline, TabularCounter } from '../motion/KineticTypography';
 import { useI18n } from '../../services/i18nContext';
 import { SUPPORTED_LANGUAGES } from '../../services/i18n';
+import { VantageLogo } from '../common/VantageLogo';
 
 interface AuthPageProps {
   initialMode?: 'signin' | 'signup';
@@ -69,35 +70,13 @@ export const AuthPage: React.FC<AuthPageProps> = ({
 
       {/* Top Navigation Strip */}
       <header className="relative z-10 w-full px-6 sm:px-10 lg:px-16 py-6 flex items-center justify-between">
-        <motion.button
+        <button
+          type="button"
           onClick={onNavigateHome}
-          initial={prefersReduced ? { opacity: 1, y: 0 } : { opacity: 0, y: -10, scale: 0.92 }}
-          animate={
-            prefersReduced
-              ? { opacity: 1, y: 0, scale: 1 }
-              : { opacity: 1, y: [0, -5, 0, -2, 0], scale: 1 }
-          }
-          transition={
-            prefersReduced
-              ? { duration: 0 }
-              : {
-                  opacity: { duration: 0.35 },
-                  scale: { type: 'spring', stiffness: 420, damping: 14 },
-                  y: { duration: 0.9, repeat: Infinity, repeatDelay: 4.5, ease: 'easeInOut' },
-                }
-          }
-          whileHover={
-            prefersReduced
-              ? {}
-              : { y: -3, scale: 1.07, transition: { type: 'spring', stiffness: 480, damping: 12 } }
-          }
-          whileTap={prefersReduced ? {} : { scale: 0.94 }}
           className="flex items-center text-left group focus:outline-none whitespace-nowrap shrink-0 cursor-pointer"
         >
-          <span className="text-lg font-extrabold tracking-wider text-white group-hover:text-[#2DD4BF] transition-colors">
-            VANTAGE
-          </span>
-        </motion.button>
+          <VantageLogo animated wordmarkClassName="group-hover:text-[#2DD4BF] transition-colors" />
+        </button>
 
         <div className="flex items-center gap-4 shrink-0">
           <span className="hidden sm:inline text-xs text-slate-400">

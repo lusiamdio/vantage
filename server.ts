@@ -67,6 +67,7 @@ interface PlatformStore {
   sessionSummaries: any[];
   difAudits: any[];
   securityLogs: any[];
+  verifiedBadges: any[];
   customSections: any[] | null;
   adminProfileOverride?: Record<string, any> | null;
   adminSettings?: Record<string, any> | null;
@@ -89,6 +90,7 @@ function createEmptyStore(preserveAuth: boolean = false, prevStore?: PlatformSto
     sessionSummaries: [],
     difAudits: [],
     securityLogs: [],
+    verifiedBadges: [],
     customSections: null,
     adminProfileOverride: null,
     adminSettings: null,
@@ -136,6 +138,7 @@ function readStore(): PlatformStore {
       sessionSummaries: Array.isArray(parsed?.sessionSummaries) ? parsed.sessionSummaries : empty.sessionSummaries,
       difAudits: Array.isArray(parsed?.difAudits) ? parsed.difAudits : empty.difAudits,
       securityLogs: Array.isArray(parsed?.securityLogs) ? parsed.securityLogs : empty.securityLogs,
+      verifiedBadges: Array.isArray(parsed?.verifiedBadges) ? parsed.verifiedBadges : empty.verifiedBadges,
       customSections: Array.isArray(parsed?.customSections) ? parsed.customSections : null,
       adminProfileOverride:
         parsed?.adminProfileOverride && typeof parsed.adminProfileOverride === 'object'
@@ -1857,6 +1860,7 @@ app.post('/api/admin/clear', apiRateLimiter(15, 60000), requireAdminSession, (_r
 // ─────────────────────────────────────────────────────────────────────────────
 
 const geminiApiKey = process.env.GEMINI_API_KEY;
+const openaiApiKey = (process.env.OPENAI_API_KEY || '').trim();
 let ai: GoogleGenAI | null = null;
 if (geminiApiKey) {
   ai = new GoogleGenAI({
@@ -2312,6 +2316,324 @@ Only return valid raw JSON.`;
       timestamp: new Date().toISOString(),
     });
   }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// VANTAGE SUCCESS BADGE GENERATION (GEMINI + OPENAI) & VERIFICATION ENDPOINTS
+// ─────────────────────────────────────────────────────────────────────────────
+
+function resolveSafeVerificationOrigin(rawOrigin: unknown, req: express.Request): string {
+  const candidate = typeof rawOrigin === 'string' ? rawOrigin.trim() : '';
+  if (candidate) {
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return `${parsed.protocol}//${parsed.host}`;
+      }
+    } catch {
+      // fall through
+    }
+  }
+  const envUrl = (process.env.APP_URL || '').trim();
+  if (envUrl) {
+    try {
+      const parsed = new URL(envUrl);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return `${parsed.protocol}//${parsed.host}`;
+      }
+    } catch {
+      // fall through
+    }
+  }
+  const proto = req.headers['x-forwarded-proto'] === 'https' ? 'https' : req.protocol || 'https';
+  const host = req.get('host') || 'localhost:3000';
+  return `${proto}://${host}`;
+}
+
+interface GeneratedBadgeCopy {
+  successTitle: string;
+  successDescription: string;
+  socialPostCopy: string;
+  competencyHighlights: string[];
+}
+
+async function generateBadgeCopyWithOpenAI(promptText: string): Promise<GeneratedBadgeCopy | null> {
+  if (!openaiApiKey) return null;
+  const openAiModel = (process.env.OPENAI_MODEL || 'gpt-4o-mini').trim();
+  const res = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${openaiApiKey}`,
+    },
+    body: JSON.stringify({
+      model: openAiModel,
+      response_format: { type: 'json_object' },
+      messages: [
+        {
+          role: 'system',
+          content:
+            'You are a psychometric credentialing writer. Return valid JSON only with keys: successTitle (string), successDescription (string, 2 concise professional sentences), socialPostCopy (string, polished social announcement without hashtags overload), competencyHighlights (array of 3 concise skill phrases). Never mention AI or artificial intelligence.',
+        },
+        {
+          role: 'user',
+          content: promptText,
+        },
+      ],
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`OpenAI upstream error (${res.status}): ${errText.slice(0, 180)}`);
+  }
+
+  const data: any = await res.json();
+  const content = data?.choices?.[0]?.message?.content;
+  if (!content || typeof content !== 'string') return null;
+  const parsed = JSON.parse(content);
+  if (!parsed?.successTitle || !parsed?.successDescription || !parsed?.socialPostCopy) {
+    return null;
+  }
+  return {
+    successTitle: sanitizeText(parsed.successTitle, 120),
+    successDescription: sanitizeText(parsed.successDescription, 500),
+    socialPostCopy: sanitizeText(parsed.socialPostCopy, 600),
+    competencyHighlights: Array.isArray(parsed.competencyHighlights)
+      ? parsed.competencyHighlights.map((x: any) => sanitizeInput(x, 70)).filter(Boolean).slice(0, 4)
+      : [],
+  };
+}
+
+app.post('/api/badges/generate', apiRateLimiter(15, 60000), async (req, res) => {
+  try {
+    const body = req.body || {};
+    const assessedCategories = Array.isArray(body.assessedCategories)
+      ? body.assessedCategories.map((c: any) => sanitizeInput(c, 50)).filter(Boolean)
+      : [];
+
+    if (assessedCategories.length < 6) {
+      return res.status(400).json({
+        error: 'All 6 psychometric assessment modules must be completed before generating a Vantage Success Badge.',
+        code: 'INCOMPLETE_ASSESSMENT_BATTERY',
+      });
+    }
+
+    if (!ai && !openaiApiKey) {
+      return res.status(503).json({
+        error: 'Credential generation service requires GEMINI_API_KEY or OPENAI_API_KEY configured on the server.',
+        code: 'CREDENTIAL_SERVICE_UNCONFIGURED',
+      });
+    }
+
+    const candidateName = sanitizeInput(body.candidateName, 100) || 'Verified Candidate';
+    const country = sanitizeInput(body.country, 60);
+    const hollandCode = sanitizeInput(body.hollandCode, 10).toUpperCase() || 'ISA';
+    const expressionArchetype = sanitizeInput(body.expressionArchetype, 100) || 'Strategic Systems Architect';
+    const dominantTrait = sanitizeInput(body.dominantTrait, 60) || 'Conscientiousness';
+    const dominantSten = Math.min(10, Math.max(1, Number(body.dominantSten) || 8));
+    const cognitivePercentile = Math.min(99, Math.max(1, Number(body.cognitivePercentile) || 75));
+    const ipqScore = Math.min(100, Math.max(1, Number(body.ipqScore) || 78));
+    const emotionalPct = Math.min(100, Math.max(1, Number(body.emotionalPct) || 76));
+    const topCareerTitle = sanitizeInput(body.topCareerTitle, 100);
+    const rawLang = sanitizeInput(body.language, 10).toLowerCase();
+    const language: 'en' | 'fr' | 'pt' = rawLang === 'fr' ? 'fr' : rawLang === 'pt' ? 'pt' : 'en';
+
+    const languageName = language === 'fr' ? 'French' : language === 'pt' ? 'Portuguese' : 'English';
+    const verificationId = `VTG-BADGE-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    const issuedAt = new Date().toISOString();
+    const originBase = resolveSafeVerificationOrigin(body.origin, req);
+    const verificationUrl = `${originBase}/?verify=${encodeURIComponent(verificationId)}`;
+
+    const credentialBrief = `Write in ${languageName}. Generate an authoritative psychometric credential badge summary for a candidate who successfully completed the full 6-module Vantage Psychometric Battery (Five-Factor Personality, Holland RIASEC Interests, General Cognitive Aptitude, Workplace Skills, Career Values, and Emotional Competencies).
+
+Candidate Summary:
+- Candidate Name: ${candidateName}
+- Region: ${country || 'Global'}
+- Expression Archetype: ${expressionArchetype}
+- Holland Vocational Code: ${hollandCode}
+- Dominant Personality Trait: ${dominantTrait} (Sten ${dominantSten}/10)
+- Cognitive Aptitude Percentile: ${cognitivePercentile}th
+- Emotional Competency Index: ${emotionalPct}%
+- Inherent Potential Quotient (IPQ): ${ipqScore}/100
+${topCareerTitle ? `- Aligned Career Pathway: ${topCareerTitle}` : ''}
+
+Constraints:
+- Strictly write in ${languageName}.
+- Never mention "AI", "artificial intelligence", "Gemini", or "OpenAI" anywhere in the output.
+- successTitle: A crisp 4-7 word executive achievement title (e.g. "Verified Psychometric Excellence Credential").
+- successDescription: A compelling, human-centric 2-sentence professional summary suitable for employers, universities, and formal certification PDFs.
+- socialPostCopy: A first-person professional LinkedIn/social announcement (2-3 sentences) highlighting the achievement without including any URL (the verification URL will be appended cleanly in the UI).
+- competencyHighlights: Exactly 3 short 2-4 word verified strength phrases.`;
+
+    let badgeCopy: GeneratedBadgeCopy | null = null;
+    const enginesUsed: string[] = [];
+
+    // 1. Call Gemini API first if configured
+    if (ai) {
+      try {
+        const geminiRes = await ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: credentialBrief,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                successTitle: { type: Type.STRING },
+                successDescription: { type: Type.STRING },
+                socialPostCopy: { type: Type.STRING },
+                competencyHighlights: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                },
+              },
+              required: ['successTitle', 'successDescription', 'socialPostCopy', 'competencyHighlights'],
+            },
+          },
+        });
+        const rawJson = geminiRes.text?.trim() || '';
+        const parsed = JSON.parse(rawJson);
+        if (parsed?.successTitle && parsed?.successDescription && parsed?.socialPostCopy) {
+          badgeCopy = {
+            successTitle: sanitizeText(parsed.successTitle, 120),
+            successDescription: sanitizeText(parsed.successDescription, 500),
+            socialPostCopy: sanitizeText(parsed.socialPostCopy, 600),
+            competencyHighlights: Array.isArray(parsed.competencyHighlights)
+              ? parsed.competencyHighlights.map((x: any) => sanitizeInput(x, 70)).filter(Boolean).slice(0, 4)
+              : [],
+          };
+          enginesUsed.push('gemini');
+        }
+      } catch (geminiErr: any) {
+        console.warn('Gemini badge generation step failed:', geminiErr?.message || geminiErr);
+      }
+    }
+
+    // 2. Call OpenAI API to synthesize/refine credential copy if configured
+    if (openaiApiKey) {
+      try {
+        const openAiPrompt = badgeCopy
+          ? `${credentialBrief}\n\nRefine and elevate this initial credential draft into final publication quality JSON:\n${JSON.stringify(badgeCopy)}`
+          : credentialBrief;
+        const openAiCopy = await generateBadgeCopyWithOpenAI(openAiPrompt);
+        if (openAiCopy) {
+          badgeCopy = openAiCopy;
+          enginesUsed.push('openai');
+        }
+      } catch (openAiErr: any) {
+        console.warn('OpenAI badge generation step failed:', openAiErr?.message || openAiErr);
+      }
+    }
+
+    if (!badgeCopy) {
+      return res.status(502).json({
+        error: 'Unable to synthesize Vantage Success Badge from configured upstream language services.',
+        code: 'BADGE_UPSTREAM_FAILED',
+      });
+    }
+
+    const digestPayload = `${verificationId}|${candidateName}|${hollandCode}|${cognitivePercentile}|${ipqScore}|${issuedAt}`;
+    const digest = crypto
+      .createHmac('sha256', SESSION_SECRET)
+      .update(digestPayload)
+      .digest('hex')
+      .slice(0, 20)
+      .toUpperCase();
+
+    const badgeRecord = {
+      verificationId,
+      verificationUrl,
+      digest,
+      issuedAt,
+      language,
+      candidateName,
+      country: country || 'Global',
+      hollandCode,
+      expressionArchetype,
+      dominantTrait,
+      dominantSten,
+      cognitivePercentile,
+      ipqScore,
+      emotionalPct,
+      topCareerTitle: topCareerTitle || '',
+      completedModulesCount: assessedCategories.length,
+      successTitle: badgeCopy.successTitle,
+      successDescription: badgeCopy.successDescription,
+      socialPostCopy: badgeCopy.socialPostCopy,
+      competencyHighlights: badgeCopy.competencyHighlights,
+      enginesUsed,
+    };
+
+    const store = readStore();
+    store.verifiedBadges.unshift(badgeRecord);
+    if (store.verifiedBadges.length > 500) {
+      store.verifiedBadges = store.verifiedBadges.slice(0, 500);
+    }
+
+    appendSecurityLog(store, {
+      actor: candidateName,
+      eventType: 'VANTAGE_SUCCESS_BADGE_ISSUED',
+      targetEntity: `badges/${verificationId} (${hollandCode})`,
+      recordDigest: digest.slice(0, 16),
+      statutoryBasis: 'Cryptographic Credential Verification',
+      status: 'VERIFIED',
+    });
+    writeStore(store);
+
+    return res.json({ badge: badgeRecord });
+  } catch (error: any) {
+    console.error('Error issuing Vantage Success Badge:', error?.message || error);
+    return res.status(502).json({
+      error: error?.message || 'Failed to issue Vantage Success Badge.',
+      code: 'BADGE_GENERATION_ERROR',
+    });
+  }
+});
+
+app.get('/api/badges/verify/:verificationId', apiRateLimiter(60, 60000), (req, res) => {
+  const verificationId = sanitizeInput(req.params.verificationId, 60).toUpperCase();
+  if (!verificationId) {
+    return res.status(400).json({ verified: false, error: 'Verification ID is required.' });
+  }
+
+  const store = readStore();
+  const found = store.verifiedBadges.find(
+    (b: any) => String(b.verificationId).toUpperCase() === verificationId
+  );
+
+  if (!found) {
+    return res.status(404).json({
+      verified: false,
+      error: 'Credential verification record was not found.',
+    });
+  }
+
+  return res.json({
+    verified: true,
+    badge: {
+      verificationId: found.verificationId,
+      verificationUrl: found.verificationUrl,
+      digest: found.digest,
+      issuedAt: found.issuedAt,
+      language: found.language,
+      candidateName: found.candidateName,
+      country: found.country,
+      hollandCode: found.hollandCode,
+      expressionArchetype: found.expressionArchetype,
+      dominantTrait: found.dominantTrait,
+      dominantSten: found.dominantSten,
+      cognitivePercentile: found.cognitivePercentile,
+      ipqScore: found.ipqScore,
+      emotionalPct: found.emotionalPct,
+      topCareerTitle: found.topCareerTitle,
+      completedModulesCount: found.completedModulesCount,
+      successTitle: found.successTitle,
+      successDescription: found.successDescription,
+      socialPostCopy: found.socialPostCopy,
+      competencyHighlights: found.competencyHighlights,
+    },
+  });
 });
 
 // Start server

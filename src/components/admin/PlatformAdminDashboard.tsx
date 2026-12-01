@@ -8,6 +8,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useI18n } from '../../services/i18nContext';
+import { VantageLogo } from '../common/VantageLogo';
 import {
   AdminWorkspaceTab,
   AdminUserRecord,
@@ -484,14 +485,19 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
               isSidebarCollapsed ? 'justify-between lg:justify-center' : 'justify-between px-2'
             }`}
           >
-            {!isSidebarCollapsed && (
-              <div className="space-y-0.5 min-w-0">
-                <span className="text-[11px] font-mono uppercase tracking-wider text-teal-400 font-semibold block truncate">
-                  {tr('Platform Superadmin', 'Superadmin plateforme', 'Superadmin da plataforma')}
-                </span>
-                <h1 className="text-base font-bold text-white tracking-tight truncate">
-                  {tr('Governance Control', 'Contrôle gouvernance', 'Controle de governança')}
-                </h1>
+            {isSidebarCollapsed ? (
+              <VantageLogo size="sm" showWordmark={false} />
+            ) : (
+              <div className="space-y-1.5 min-w-0">
+                <VantageLogo size="sm" />
+                <div className="space-y-0.5 pt-0.5">
+                  <span className="text-[11px] font-mono uppercase tracking-wider text-teal-400 font-semibold block truncate">
+                    {tr('Platform Superadmin', 'Superadmin plateforme', 'Superadmin da plataforma')}
+                  </span>
+                  <h1 className="text-sm font-bold text-white tracking-tight truncate">
+                    {tr('Governance Control', 'Contrôle gouvernance', 'Controle de governança')}
+                  </h1>
+                </div>
               </div>
             )}
             <button

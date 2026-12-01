@@ -61,6 +61,7 @@ import { EditProfilePage } from './components/onboarding/EditProfilePage';
 import { AssessmentCatalogue } from './components/assessment/AssessmentCatalogue';
 import { AssessmentSessionRunner } from './components/assessment/AssessmentSessionRunner';
 import { PsychometricResultsDashboard } from './components/results/PsychometricResultsDashboard';
+import { BadgeVerificationPage } from './components/results/BadgeVerificationPage';
 import { NormGroupSelectorPage } from './components/results/NormGroupSelectorPage';
 import { CareerRecommendationsView } from './components/career/CareerRecommendationsView';
 import { CareerDetailPage } from './components/career/CareerDetailPage';
@@ -109,6 +110,7 @@ const SECONDARY_SUBPAGES = new Set([
   'career_comparison',
   'article',
   'auth',
+  'verify_badge',
 ]);
 
 function loadStoredSettings(): UserPlatformSettings {
@@ -164,6 +166,7 @@ export default function App() {
   const [selectedComparisonIds, setSelectedComparisonIds] = useState<string[]>([]);
   const [activeArticle, setActiveArticle] = useState<BlogArticle | null>(null);
   const [aiSeedMilestones, setAiSeedMilestones] = useState<RoadmapMilestone[] | null>(null);
+  const [verifyBadgeId, setVerifyBadgeId] = useState<string | null>(null);
 
   // Campaign Invite Token context from ?invite=TOKEN
   const [activeInviteToken, setActiveInviteToken] = useState<string | null>(null);
@@ -365,6 +368,12 @@ export default function App() {
     window.addEventListener('keydown', handleKeyDown);
 
     const hydrateSession = async () => {
+      const urlVerify = new URLSearchParams(window.location.search).get('verify');
+      if (urlVerify && isMounted) {
+        setVerifyBadgeId(urlVerify.trim().toUpperCase());
+        setActiveView('verify_badge');
+      }
+
       const urlInvite = new URLSearchParams(window.location.search).get('invite');
       if (urlInvite) {
         const verified = await verifyCampaignInvitationToken(urlInvite);
@@ -862,6 +871,7 @@ export default function App() {
             userProfile={userProfile}
             settings={userSettings}
             language={userSettings.language}
+            topCareerTitle={targetCareer?.title || careerMatches[0]?.title}
             playRevealOnMount={shouldPlayResultsReveal}
             onDismissReveal={() => setShouldPlayResultsReveal(false)}
             onNavigateToCareers={() => navigateTo('careers')}
@@ -869,6 +879,19 @@ export default function App() {
             onOpenReport={() => navigateTo('report')}
             onOpenNormGroups={() => navigateTo('norm_groups')}
             onEditProfile={() => navigateTo('edit_profile')}
+            onStartAssessment={handleStartFullAssessment}
+            onOpenVerification={(id) => {
+              setVerifyBadgeId(id);
+              navigateTo('verify_badge');
+            }}
+          />
+        )}
+
+        {/* Public Credential Verification Page (?verify=VTG-BADGE-...) */}
+        {activeView === 'verify_badge' && verifyBadgeId && (
+          <BadgeVerificationPage
+            verificationId={verifyBadgeId}
+            onBackHome={() => navigateTo(assessmentResults ? 'results' : 'landing')}
             onStartAssessment={handleStartFullAssessment}
           />
         )}

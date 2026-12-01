@@ -25,6 +25,7 @@ import {
 import { getTranslator, SupportedLanguage } from '../../services/i18n';
 import { useI18n } from '../../services/i18nContext';
 import { ResultsRevealSequence, ShareableResultCard1080 } from './ResultsRevealSequence';
+import { SuccessBadgeStudio } from './SuccessBadgeStudio';
 import { TabularCounter } from '../motion/KineticTypography';
 
 interface PsychometricResultsDashboardProps {
@@ -32,6 +33,7 @@ interface PsychometricResultsDashboardProps {
   userProfile?: UserProfile | null;
   settings?: UserPlatformSettings;
   language?: SupportedLanguage;
+  topCareerTitle?: string;
   playRevealOnMount?: boolean;
   onDismissReveal?: () => void;
   onNavigateToCareers: () => void;
@@ -40,6 +42,7 @@ interface PsychometricResultsDashboardProps {
   onOpenNormGroups: () => void;
   onEditProfile?: () => void;
   onStartAssessment?: () => void;
+  onOpenVerification?: (verificationId: string) => void;
 }
 
 const NORM_GROUP_LABELS: Record<string, string> = {
@@ -58,6 +61,7 @@ export const PsychometricResultsDashboard: React.FC<PsychometricResultsDashboard
   userProfile,
   settings,
   language: languageProp,
+  topCareerTitle,
   playRevealOnMount = false,
   onDismissReveal,
   onNavigateToCareers,
@@ -66,6 +70,7 @@ export const PsychometricResultsDashboard: React.FC<PsychometricResultsDashboard
   onOpenNormGroups,
   onEditProfile,
   onStartAssessment,
+  onOpenVerification,
 }) => {
   const { language: ctxLanguage, tr } = useI18n();
   const language = languageProp || ctxLanguage;
@@ -315,6 +320,16 @@ export const PsychometricResultsDashboard: React.FC<PsychometricResultsDashboard
             {t.roadmap}
           </button>
           <button
+            onClick={() => {
+              document
+                .getElementById('vantage-success-badge-section')
+                ?.scrollIntoView({ behavior: 'smooth' });
+            }}
+            className="px-4 py-2.5 text-xs font-bold text-[#0B1026] bg-[#F5B544] hover:bg-amber-300 rounded-xl transition-colors"
+          >
+            {tr('Success Badge ↓', 'Badge de Réussite ↓', 'Distintivo de Sucesso ↓')}
+          </button>
+          <button
             onClick={onOpenReport}
             className="px-4 py-2.5 text-xs font-semibold text-slate-200 hover:text-white bg-slate-800/80 hover:bg-slate-700 rounded-xl transition-colors"
           >
@@ -327,6 +342,16 @@ export const PsychometricResultsDashboard: React.FC<PsychometricResultsDashboard
       {showShareableCard && (
         <ShareableResultCard1080 results={results} userProfile={userProfile} />
       )}
+
+      {/* Official Vantage Success Badge Studio (PNG / PDF + Social Share + Verification Link) */}
+      <SuccessBadgeStudio
+        results={results}
+        userProfile={userProfile}
+        language={language}
+        topCareerTitle={topCareerTitle}
+        onStartAssessment={onStartAssessment}
+        onOpenVerification={(verificationId) => onOpenVerification?.(verificationId)}
+      />
 
       {/* Validity & Psychometric Calibration Telemetry */}
       <div className="vantage-glass rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">

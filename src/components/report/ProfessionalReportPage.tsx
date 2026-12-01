@@ -14,6 +14,7 @@ import {
 } from '../../types';
 import { generateHarmonicPredictiveProfile } from '../../services/predictiveEngine';
 import { useI18n } from '../../services/i18nContext';
+import { VantageLogo } from '../common/VantageLogo';
 
 interface ProfessionalReportPageProps {
   onBack: () => void;
@@ -139,8 +140,11 @@ export const ProfessionalReportPage: React.FC<ProfessionalReportPageProps> = ({
         <div className="pb-6 mb-6">
           <div className="flex flex-col sm:flex-row justify-between items-start gap-4">
             <div>
-              <div className="text-xs font-mono uppercase tracking-widest text-slate-500 mb-1">
-                {tr('Vantage Career Intelligence Ecosystem', 'Écosystème d’Intelligence Carrière Vantage', 'Ecossistema de Inteligência de Carreira Vantage')}
+              <div className="mb-3 flex items-center gap-3">
+                <VantageLogo surface="light" size="sm" />
+                <span className="text-xs font-mono uppercase tracking-widest text-slate-500">
+                  {tr('Vantage Career Intelligence Ecosystem', 'Écosystème d’Intelligence Carrière Vantage', 'Ecossistema de Inteligência de Carreira Vantage')}
+                </span>
               </div>
               <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950">
                 {tr(
