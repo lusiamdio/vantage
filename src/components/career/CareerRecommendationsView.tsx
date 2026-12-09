@@ -15,6 +15,10 @@ import {
 
 import { useI18n } from '../../services/i18nContext';
 import { getTranslator, SupportedLanguage } from '../../services/i18n';
+import {
+  GLOBAL_AFRICA_MACRO_BENCHMARKS,
+  AFRICAN_YOUTH_LABOR_BENCHMARKS,
+} from '../../data/laborMarketKnowledge';
 
 interface CareerRecommendationsViewProps {
   careers: CareerMatch[];
@@ -60,6 +64,14 @@ export const CareerRecommendationsView: React.FC<CareerRecommendationsViewProps>
   const demandTiers = Array.from(new Set(careers.map((c) => c.demandTier)));
 
   const skillBoostOptions = [
+    {
+      id: 'ai_ops',
+      label: tr(
+        'AI Workflow Orchestration & Model Auditing',
+        'Orchestration IA & Audit de Modèles',
+        'Orquestração de Fluxos IA e Auditoria de Modelos'
+      ),
+    },
     {
       id: 'cloud',
       label: tr(
@@ -457,6 +469,92 @@ export const CareerRecommendationsView: React.FC<CareerRecommendationsViewProps>
             </div>
           </div>
 
+          {/* Global & African Youth Labor Market Reality · AI Industrial Context */}
+          <div className="bg-slate-900/75 rounded-2xl p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <span className="text-[11px] font-mono text-amber-300 uppercase tracking-wider font-bold block">
+                  {tr(
+                    'Macro Labor & AI Transition Intelligence',
+                    'Intelligence Macro-Économique & Transition IA',
+                    'Inteligência Macroeconómica e Transição IA'
+                  )}
+                </span>
+                <h2 className="text-sm sm:text-base font-bold text-white">
+                  {tr(
+                    'Global & African Youth Labor Reality · AI Industrial Calibration',
+                    'Réalité de l’Emploi des Jeunes en Afrique & dans le Monde · Calibrage IA',
+                    'Realidade do Emprego Jovem Africano e Global · Calibração Industrial IA'
+                  )}
+                </h2>
+              </div>
+              <span className="text-[11px] font-mono text-slate-400">
+                {GLOBAL_AFRICA_MACRO_BENCHMARKS.referenceYear}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="p-3.5 bg-slate-950/70 rounded-xl space-y-1">
+                <span className="text-slate-400 block">
+                  {tr('Africa Formal Jobs vs Entrants', 'Emplois Formels vs Entrants (Afrique)', 'Empregos Formais vs Entrantes (África)')}
+                </span>
+                <strong className="text-teal-300 font-mono text-sm tabular-nums">
+                  {GLOBAL_AFRICA_MACRO_BENCHMARKS.africa.annualFormalJobsCreatedMillions}M / {GLOBAL_AFRICA_MACRO_BENCHMARKS.africa.annualYouthLaborEntrantsMillions}M {tr('/yr', '/an', '/ano')}
+                </strong>
+                <span className="text-[11px] text-slate-400 block">
+                  {tr('8.3M annual formal absorption gap', '8,3 M de déficit formel annuel', 'Défice formal anual de 8,3M')}
+                </span>
+              </div>
+
+              <div className="p-3.5 bg-slate-950/70 rounded-xl space-y-1">
+                <span className="text-slate-400 block">
+                  {tr('Expanded Africa Youth Underutilization', 'Sous-utilisation Jeunes Afrique', 'Subutilização Jovem em África')}
+                </span>
+                <strong className="text-amber-300 font-mono text-sm tabular-nums">
+                  {GLOBAL_AFRICA_MACRO_BENCHMARKS.africa.expandedYouthUnemployedOrUnderemployedPct}%
+                </strong>
+                <span className="text-[11px] text-slate-400 block">
+                  {GLOBAL_AFRICA_MACRO_BENCHMARKS.africa.informalWorkforcePct}% {tr('informal sector share', 'secteur informel', 'setor informal')}
+                </span>
+              </div>
+
+              <div className="p-3.5 bg-slate-950/70 rounded-xl space-y-1">
+                <span className="text-slate-400 block">
+                  {tr('Global Youth Unemployment', 'Chômage des Jeunes Mondial', 'Desemprego Jovem Global')}
+                </span>
+                <strong className="text-cyan-300 font-mono text-sm tabular-nums">
+                  {GLOBAL_AFRICA_MACRO_BENCHMARKS.global.youthUnemploymentPct}%
+                </strong>
+                <span className="text-[11px] text-slate-400 block">
+                  {GLOBAL_AFRICA_MACRO_BENCHMARKS.global.youthNeetPct}% {tr('NEET globally', 'NEET dans le monde', 'NEET globalmente')}
+                </span>
+              </div>
+
+              <div className="p-3.5 bg-slate-950/70 rounded-xl space-y-1">
+                <span className="text-slate-400 block">
+                  {tr('AI Workforce Transformation (2030)', 'Transformation IA (2030)', 'Transformação por IA (2030)')}
+                </span>
+                <strong className="text-emerald-300 font-mono text-sm tabular-nums">
+                  {GLOBAL_AFRICA_MACRO_BENCHMARKS.global.jobsTransformedByAi2030Pct}% {tr('Roles', 'Métiers', 'Funções')}
+                </strong>
+                <span className="text-[11px] text-slate-400 block">
+                  {GLOBAL_AFRICA_MACRO_BENCHMARKS.global.coreReskillingRequiredPct}% {tr('core reskilling shift', 'requalification requise', 'requalificação exigida')}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300 pt-1">
+              <span className="text-slate-400 font-medium">
+                {tr('High-Growth African Hubs:', 'Pôles africains en forte croissance :', 'Polos Africanos de Alto Crescimento:')}
+              </span>
+              {AFRICAN_YOUTH_LABOR_BENCHMARKS.slice(0, 4).map((hub) => (
+                <span key={hub.countryCode} className="px-2.5 py-1 rounded-lg bg-slate-950/80 text-slate-200 font-mono">
+                  {hub.countryName}: {hub.highDemandCorridors[0]}
+                </span>
+              ))}
+            </div>
+          </div>
+
           {/* Filter Toolbar */}
           <div className="flex flex-wrap items-center gap-4 bg-slate-900/70 p-4 rounded-xl text-xs w-full">
             <div className="flex items-center gap-2">
@@ -651,6 +749,21 @@ export const CareerRecommendationsView: React.FC<CareerRecommendationsViewProps>
                             {career.predictiveForecast.harmonicResonanceScore}%
                           </span>
                         </div>
+                        {(career.predictiveForecast.aiAugmentationFitPct !== undefined ||
+                          career.predictiveForecast.automationResiliencePct !== undefined) && (
+                          <div className="flex items-center justify-between text-[10px] pt-1 text-cyan-300 font-mono">
+                            <span>
+                              {tr('AI Multiplier Fit:', 'Multiplicateur IA :', 'Multiplicador IA:')}{' '}
+                              <strong>{career.predictiveForecast.aiAugmentationFitPct ?? 75}%</strong>
+                            </span>
+                            <span>
+                              {tr('Automation Resilience:', 'Résilience IA :', 'Resiliência Automação:')}{' '}
+                              <strong className="text-emerald-300">
+                                {career.predictiveForecast.automationResiliencePct ?? 78}%
+                              </strong>
+                            </span>
+                          </div>
+                        )}
                       </div>
                     )}
 

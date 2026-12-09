@@ -164,6 +164,7 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
 
   // First-run Superadmin Password Initialization state (when no password exists yet)
   const [needsAdminSetup, setNeedsAdminSetup] = useState(false);
+  const [resolvedAdminEmail, setResolvedAdminEmail] = useState(ADMIN_COMMAND_EMAIL);
   const [showAdminClaimPanel, setShowAdminClaimPanel] = useState(false);
   const [adminClaimConfirm, setAdminClaimConfirm] = useState('');
 
@@ -183,6 +184,9 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
     checkAdminSetupStatus().then((status) => {
       if (active) {
         setNeedsAdminSetup(Boolean(status?.needsAdminSetup));
+        if (status?.adminEmail) {
+          setResolvedAdminEmail(status.adminEmail.trim().toLowerCase());
+        }
       }
     });
     return () => {
@@ -191,13 +195,15 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
   }, []);
 
   useEffect(() => {
-    const isAdminEmail = email.trim().toLowerCase() === ADMIN_COMMAND_EMAIL;
+    const normalized = email.trim().toLowerCase();
+    const isAdminEmail =
+      normalized === resolvedAdminEmail || normalized === ADMIN_COMMAND_EMAIL;
     if (isAdminEmail && needsAdminSetup && authMode === 'signin') {
       setShowAdminClaimPanel(true);
     } else if (!isAdminEmail) {
       setShowAdminClaimPanel(false);
     }
-  }, [email, needsAdminSetup, authMode]);
+  }, [email, needsAdminSetup, authMode, resolvedAdminEmail]);
 
   const triggerError = (msg: string) => {
     setAuthError(msg);
@@ -285,7 +291,7 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
       );
       return;
     }
-    if (trimmed === ADMIN_COMMAND_EMAIL) {
+    if (trimmed === resolvedAdminEmail || trimmed === ADMIN_COMMAND_EMAIL) {
       triggerError(
         tr(
           'Platform Administrator credentials are managed by CogniSacra Governance Security.',
@@ -320,8 +326,8 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
     setInfoMessage(null);
 
     const trimmedEmail = email.trim().toLowerCase();
-    if (trimmedEmail !== ADMIN_COMMAND_EMAIL) {
-      triggerError(`Enter the authorized administrator address (${ADMIN_COMMAND_EMAIL}) to initialize.`);
+    if (trimmedEmail !== resolvedAdminEmail && trimmedEmail !== ADMIN_COMMAND_EMAIL) {
+      triggerError(`Enter the authorized administrator address (${resolvedAdminEmail}) to initialize.`);
       return;
     }
     const pwdIssue = validateStrongPassword(password);
@@ -364,7 +370,7 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
 
     try {
       if (authMode === 'signup') {
-        if (trimmedEmail === ADMIN_COMMAND_EMAIL) {
+        if (trimmedEmail === resolvedAdminEmail || trimmedEmail === ADMIN_COMMAND_EMAIL) {
           triggerError(
             tr(
               'Administrator email cannot be registered publicly. Use Sign In instead.',

@@ -7,6 +7,7 @@
 import { AssessmentResultRecord, UserProfile } from '../types';
 import { SupportedLanguage } from './i18n';
 import { generateHarmonicPredictiveProfile } from './predictiveEngine';
+import { getAuthRequestHeaders } from './supabase';
 
 export interface VantageSuccessBadge {
   verificationId: string;
@@ -72,7 +73,8 @@ export async function generateVantageSuccessBadge(params: {
 
   const response = await fetch('/api/badges/generate', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getAuthRequestHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
     body: JSON.stringify({
       assessedCategories: results.assessedCategories || [],
       candidateName: userProfile?.fullName || 'Verified Candidate',

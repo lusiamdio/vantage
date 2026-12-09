@@ -9,6 +9,7 @@ import React from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { SupportedLanguage, SUPPORTED_LANGUAGES, TRANSLATIONS } from '../../services/i18n';
 import { useI18n } from '../../services/i18nContext';
+import { buildViewPath } from '../../services/routeRegistry';
 import { VantageLogo } from '../common/VantageLogo';
 
 interface FooterProps {
@@ -152,50 +153,43 @@ export const Footer: React.FC<FooterProps> = ({
               {tr('Core Modules', 'Modules principaux', 'Módulos principais')}
             </span>
             <ul className="space-y-2">
-              <li>
-                <button
-                  onClick={() => {
-                    setActiveView('assessments');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="hover:text-teal-400 transition-colors text-left"
-                >
-                  {tr('Psychometric Battery Catalogue', 'Catalogue des évaluations psychométriques', 'Catálogo da bateria psicométrica')}
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => {
-                    setActiveView('careers');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="hover:text-teal-400 transition-colors text-left"
-                >
-                  {tr('Occupational Matching Engine', 'Moteur de correspondance professionnelle', 'Motor de correspondência profissional')}
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => {
-                    setActiveView('institutional');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="hover:text-teal-400 transition-colors text-left"
-                >
-                  {tr('Institutional Talent Analytics', 'Analytique institutionnelle des talents', 'Analítica institucional de talentos')}
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => {
-                    setActiveView('government');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="hover:text-teal-400 transition-colors text-left"
-                >
-                  {tr('National Labor Market Intelligence', 'Intelligence nationale du marché du travail', 'Inteligência nacional do mercado de trabalho')}
-                </button>
-              </li>
+              {[
+                {
+                  view: 'assessments',
+                  label: tr('Psychometric Battery Catalogue', 'Catalogue des évaluations psychométriques', 'Catálogo da bateria psicométrica'),
+                },
+                {
+                  view: 'careers',
+                  label: tr('Occupational Matching Engine', 'Moteur de correspondance professionnelle', 'Motor de correspondência profissional'),
+                },
+                {
+                  view: 'institutional',
+                  label: tr('Institutional Talent Analytics', 'Analytique institutionnelle des talents', 'Analítica institucional de talentos'),
+                },
+                {
+                  view: 'government',
+                  label: tr('National Labor Market Intelligence', 'Intelligence nationale du marché du travail', 'Inteligência nacional do mercado de trabalho'),
+                },
+                {
+                  view: 'search',
+                  label: tr('Platform Directory & Search', 'Répertoire & Recherche', 'Diretório e Pesquisa'),
+                },
+              ].map((item) => (
+                <li key={item.view}>
+                  <a
+                    href={buildViewPath(item.view)}
+                    onClick={(e) => {
+                      if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                        e.preventDefault();
+                        setActiveView(item.view);
+                      }
+                    }}
+                    className="hover:text-teal-400 transition-colors text-left inline-block"
+                  >
+                    {item.label}
+                  </a>
+                </li>
+              ))}
             </ul>
           </div>
 
@@ -205,50 +199,39 @@ export const Footer: React.FC<FooterProps> = ({
               {tr('Governance & Standards', 'Gouvernance & Normes', 'Governança e Normas')}
             </span>
             <ul className="space-y-2">
-              <li>
-                <button
-                  onClick={() => {
-                    setActiveView('gov_ethical_ai');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="hover:text-teal-400 transition-colors text-left"
-                >
-                  {tr('Psychometric Governance & Ethics', 'Gouvernance & Éthique psychométrique', 'Governança e Ética Psicométrica')}
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => {
-                    setActiveView('gov_dif_standards');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="hover:text-teal-400 transition-colors text-left"
-                >
-                  {tr('Differential Item Functioning (DIF) Standards', 'Normes de fonctionnement différentiel (DIF)', 'Normas de Funcionamento Diferencial (DIF)')}
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => {
-                    setActiveView('gov_privacy_framework');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="hover:text-teal-400 transition-colors text-left"
-                >
-                  {tr('POPIA, NDPA & GDPR Privacy Framework', 'Cadre de confidentialité POPIA, NDPA & RGPD', 'Quadro de Privacidade POPIA, NDPA e RGPD')}
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => {
-                    setActiveView('gov_youth_safeguarding');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="hover:text-teal-400 transition-colors text-left"
-                >
-                  {tr('Youth & Minor Safeguarding Policy', 'Protection des jeunes et des mineurs', 'Política de Proteção de Jovens e Menores')}
-                </button>
-              </li>
+              {[
+                {
+                  view: 'gov_ethical_ai',
+                  label: tr('Psychometric Governance & Ethics', 'Gouvernance & Éthique psychométrique', 'Governança e Ética Psicométrica'),
+                },
+                {
+                  view: 'gov_dif_standards',
+                  label: tr('Differential Item Functioning (DIF) Standards', 'Normes de fonctionnement différentiel (DIF)', 'Normas de Funcionamento Diferencial (DIF)'),
+                },
+                {
+                  view: 'gov_privacy_framework',
+                  label: tr('POPIA, NDPA & GDPR Privacy Framework', 'Cadre de confidentialité POPIA, NDPA & RGPD', 'Quadro de Privacidade POPIA, NDPA e RGPD'),
+                },
+                {
+                  view: 'gov_youth_safeguarding',
+                  label: tr('Youth & Minor Safeguarding Policy', 'Protection des jeunes et des mineurs', 'Política de Proteção de Jovens e Menores'),
+                },
+              ].map((item) => (
+                <li key={item.view}>
+                  <a
+                    href={buildViewPath(item.view)}
+                    onClick={(e) => {
+                      if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                        e.preventDefault();
+                        setActiveView(item.view);
+                      }
+                    }}
+                    className="hover:text-teal-400 transition-colors text-left inline-block"
+                  >
+                    {item.label}
+                  </a>
+                </li>
+              ))}
             </ul>
           </div>
 
@@ -258,39 +241,39 @@ export const Footer: React.FC<FooterProps> = ({
               {tr('Commercial Models', 'Modèles commerciaux', 'Modelos Comerciais')}
             </span>
             <ul className="space-y-2">
-              <li>
-                <button
-                  onClick={() => {
-                    setActiveView('commercial_b2c');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="hover:text-teal-400 transition-colors text-left"
-                >
-                  {tr('B2C Individual Career Pass', 'Pass Carrière Individuel B2C', 'Passe Individual de Carreira B2C')}
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => {
-                    setActiveView('commercial_b2b');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="hover:text-teal-400 transition-colors text-left"
-                >
-                  {tr('B2B University & Corporate Licensing', 'Licences Universitaires & Entreprises B2B', 'Licenciamento Universitário e Empresarial B2B')}
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => {
-                    setActiveView('commercial_b2g');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="hover:text-teal-400 transition-colors text-left"
-                >
-                  {tr('B2G National Deployment Agreements', 'Accords de déploiement national B2G', 'Acordos de Implementação Nacional B2G')}
-                </button>
-              </li>
+              {[
+                {
+                  view: 'pricing',
+                  label: tr('Pricing & Plan Comparison', 'Comparatif des tarifs', 'Comparação de Preços e Planos'),
+                },
+                {
+                  view: 'commercial_b2c',
+                  label: tr('B2C Individual Career Pass', 'Pass Carrière Individuel B2C', 'Passe Individual de Carreira B2C'),
+                },
+                {
+                  view: 'commercial_b2b',
+                  label: tr('B2B University & Corporate Licensing', 'Licences Universitaires & Entreprises B2B', 'Licenciamento Universitário e Empresarial B2B'),
+                },
+                {
+                  view: 'commercial_b2g',
+                  label: tr('B2G National Deployment Agreements', 'Accords de déploiement national B2G', 'Acordos de Implementação Nacional B2G'),
+                },
+              ].map((item) => (
+                <li key={item.view}>
+                  <a
+                    href={buildViewPath(item.view)}
+                    onClick={(e) => {
+                      if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                        e.preventDefault();
+                        setActiveView(item.view);
+                      }
+                    }}
+                    className="hover:text-teal-400 transition-colors text-left inline-block"
+                  >
+                    {item.label}
+                  </a>
+                </li>
+              ))}
             </ul>
           </div>
         </div>
@@ -306,7 +289,7 @@ export const Footer: React.FC<FooterProps> = ({
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
               <span className="text-slate-600">{tr('Language:', 'Langue :', 'Idioma:')}</span>
               {SUPPORTED_LANGUAGES.filter(
-                (l) => l.code !== 'en' && l.code !== 'sw' && l.code !== 'ar'
+                (l) => l.code === 'en' || l.code === 'fr' || l.code === 'pt'
               ).map((l) => (
                 <button
                   key={l.code}

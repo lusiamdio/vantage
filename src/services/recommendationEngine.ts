@@ -192,11 +192,18 @@ export function generateCareerRecommendations(
       const riasecCongruence = calculateRiasecCongruence(userHolland, occ.riasecCode);
       const personalityFitPct = calculateOccupationPersonalityFit(results, occ.riasecCode);
       const cognitiveSuitabilityPct = calculateCognitiveSuitability(userCognitivePercentile, occ);
-      const { skillsReadinessPct, hasIndustryMatch } = calculateSkillsReadiness(
+      const { skillsReadinessPct: rawSkillsPct, hasIndustryMatch } = calculateSkillsReadiness(
         results,
         occ,
         userProfile
       );
+
+      const aiReadinessBonus =
+        harmonicProfile.aiIndustrialAlignment &&
+        (occ.demandTier === 'Exponential Growth' || occ.demandTier === 'Transformational')
+          ? Math.round((harmonicProfile.aiIndustrialAlignment.overallReadinessPct - 55) * 0.12)
+          : 0;
+      const skillsReadinessPct = Math.min(99, Math.max(35, rawSkillsPct + aiReadinessBonus));
 
       const industryBonus = hasIndustryMatch ? 3 : 0;
       const overallMatchScore = Math.min(
@@ -239,13 +246,17 @@ export function generateCareerRecommendations(
 export async function fetchAiCareerIntelligence(
   targetCareer: string,
   results: AssessmentResultRecord,
-  profile?: UserProfile
+  profile?: UserProfile,
+  language: 'en' | 'fr' | 'pt' = 'en'
 ) {
+  const harmonic =
+    results.harmonicForecast || generateHarmonicPredictiveProfile(results, profile);
   const res = await fetch('/api/ai/career-analysis', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       targetCareer,
+      language,
       profile,
       assessmentScores: {
         riasec: results.riasec,
@@ -253,7 +264,9 @@ export async function fetchAiCareerIntelligence(
         bigFive: results.bigFive,
         cognitivePercentile: results.cognitive.overallPercentile,
         careerValues: results.careerValues,
+        skills: results.skills,
         emotionalCompetencies: results.emotionalCompetencies,
+        aiIndustrialAlignment: harmonic.aiIndustrialAlignment,
       },
     }),
   });

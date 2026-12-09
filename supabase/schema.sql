@@ -107,6 +107,23 @@ DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'invitation_status') THEN
     CREATE TYPE invitation_status AS ENUM ('pending', 'started', 'completed', 'expired');
   END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'visa_endpoint_group') THEN
+    CREATE TYPE visa_endpoint_group AS ENUM (
+      'account_wallet',
+      'visa_direct',
+      'card_validation',
+      'b2b_vpa_pop'
+    );
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'visa_tx_status') THEN
+    CREATE TYPE visa_tx_status AS ENUM ('SUCCESS', 'UPSTREAM_ERROR', 'UNCONFIGURED');
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'visa_key_slot') THEN
+    CREATE TYPE visa_key_slot AS ENUM ('primary', 'secondary');
+  END IF;
 END $$;
 
 -- -----------------------------------------------------------------------------
@@ -142,7 +159,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   current_status TEXT NOT NULL DEFAULT 'University Student',
   educational_background TEXT DEFAULT 'BSc Undergraduate',
   target_industries TEXT[] DEFAULT ARRAY['Technology & Cloud Infrastructure'],
-  preferred_languages TEXT[] DEFAULT ARRAY['en'],
+  preferred_languages TEXT[] DEFAULT ARRAY['en', 'fr', 'pt'],
   extracted_skills TEXT[] DEFAULT ARRAY[]::TEXT[],
   settings JSONB DEFAULT '{}'::JSONB,
   organization_id UUID REFERENCES public.organizations(id) ON DELETE SET NULL,
@@ -236,12 +253,17 @@ CREATE TABLE IF NOT EXISTS public.assessment_results (
   session_id UUID UNIQUE NOT NULL REFERENCES public.assessment_sessions(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   assessment_version TEXT NOT NULL DEFAULT 'v2.4-SubSaharanNorms',
+  norm_group_id TEXT,
+  assessed_categories TEXT[] DEFAULT ARRAY[]::TEXT[],
   validity JSONB NOT NULL,
   big_five JSONB NOT NULL,
   riasec JSONB NOT NULL,
   cognitive JSONB NOT NULL,
   career_values JSONB NOT NULL DEFAULT '[]'::JSONB,
   skills JSONB NOT NULL DEFAULT '[]'::JSONB,
+  emotional_competencies JSONB DEFAULT '{}'::JSONB,
+  harmonic_forecast JSONB DEFAULT '{}'::JSONB,
+  ai_industrial_alignment JSONB DEFAULT '{}'::JSONB,
   sha256_checksum TEXT NOT NULL,
   completed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -266,10 +288,15 @@ CREATE TABLE IF NOT EXISTS public.occupations (
   global_certifications TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
   psychometric_evidence_explanation TEXT NOT NULL,
   growth_pathway TEXT NOT NULL,
-  transition_difficulty transition_difficulty NOT NULL DEFAULT 'Direct / Moderate Bridge',
+  transition_difficulty transition_difficulty NOT NULL DEFAULT 'Entry / Direct',
   ideal_riasec_weights JSONB NOT NULL DEFAULT '{}'::JSONB,
   ideal_big_five_stens JSONB NOT NULL DEFAULT '{}'::JSONB,
   min_cognitive_percentile NUMERIC(5,2) DEFAULT 50.0,
+  ai_resilience_tier TEXT DEFAULT 'AI-Augmented Specialist',
+  ai_automation_exposure NUMERIC(5,2) DEFAULT 25.00,
+  ai_augmentation_opportunity TEXT,
+  youth_employment_outlook TEXT,
+  regional_macro_context JSONB DEFAULT '{}'::JSONB,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -313,7 +340,8 @@ CREATE TABLE IF NOT EXISTS public.career_roadmaps (
 CREATE TABLE IF NOT EXISTS public.enterprise_campaigns (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id UUID NOT NULL REFERENCES public.organizations(id) ON DELETE CASCADE,
-  created_by UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  organization_name TEXT,
+  created_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
   name TEXT NOT NULL,
   target_role TEXT NOT NULL DEFAULT 'Software Engineers & Data Analysts',
   candidates_invited INTEGER NOT NULL DEFAULT 0,
@@ -357,6 +385,8 @@ CREATE TABLE IF NOT EXISTS public.government_workforce_indicators (
   regions JSONB NOT NULL DEFAULT '[]'::JSONB,
   critical_shortage_occupations JSONB NOT NULL DEFAULT '[]'::JSONB,
   youth_vs_market_demand JSONB NOT NULL DEFAULT '[]'::JSONB,
+  youth_unemployment_rate NUMERIC(5,2),
+  ai_disruption_index JSONB DEFAULT '{}'::JSONB,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE(country_code, reporting_year, reporting_quarter)
@@ -421,6 +451,69 @@ CREATE TABLE IF NOT EXISTS public.commercial_intake_requests (
 );
 
 -- -----------------------------------------------------------------------------
+-- 13C. VERIFIED VANTAGE SUCCESS BADGES & CREDENTIAL VERIFICATION
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.verified_badges (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  verification_id TEXT UNIQUE NOT NULL,
+  verification_url TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  user_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  candidate_name TEXT NOT NULL,
+  country TEXT NOT NULL DEFAULT 'Ghana',
+  language TEXT NOT NULL DEFAULT 'en',
+  holland_code TEXT NOT NULL,
+  expression_archetype TEXT,
+  dominant_trait TEXT,
+  dominant_sten NUMERIC(4,2),
+  cognitive_percentile NUMERIC(5,2),
+  ipq_score NUMERIC(5,2),
+  emotional_pct NUMERIC(5,2),
+  top_career_title TEXT,
+  completed_modules_count INTEGER NOT NULL DEFAULT 6,
+  success_title TEXT NOT NULL,
+  success_description TEXT NOT NULL,
+  social_post_copy TEXT NOT NULL,
+  competency_highlights JSONB NOT NULL DEFAULT '[]'::JSONB,
+  ai_alignment_summary JSONB DEFAULT '{}'::JSONB,
+  issued_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- -----------------------------------------------------------------------------
+-- 13D. VISA GATEWAY TRANSACTIONS & KEY ROTATION LEDGER (PCI-DSS MASKED)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.visa_gateway_transactions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  organization_id UUID REFERENCES public.organizations(id) ON DELETE SET NULL,
+  endpoint_group visa_endpoint_group NOT NULL,
+  operation_id TEXT NOT NULL,
+  http_method TEXT NOT NULL CHECK (http_method IN ('GET', 'POST')),
+  upstream_path TEXT NOT NULL,
+  actor_email CITEXT NOT NULL,
+  actor_role TEXT NOT NULL,
+  status visa_tx_status NOT NULL,
+  http_status INTEGER NOT NULL,
+  correlation_id TEXT NOT NULL,
+  key_slot visa_key_slot NOT NULL DEFAULT 'primary',
+  masked_summary TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.visa_key_rotation_state (
+  id TEXT PRIMARY KEY DEFAULT 'default',
+  active_slot visa_key_slot NOT NULL DEFAULT 'primary',
+  effective_slot visa_key_slot NOT NULL DEFAULT 'primary',
+  active_fingerprint TEXT,
+  secondary_fingerprint TEXT,
+  rotation_count INTEGER NOT NULL DEFAULT 0,
+  last_rotated_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  last_rotated_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- -----------------------------------------------------------------------------
 -- 14. HELPER FUNCTIONS & TRIGGERS
 -- -----------------------------------------------------------------------------
 
@@ -459,21 +552,30 @@ CREATE TRIGGER tr_government_workforce_updated
   BEFORE UPDATE ON public.government_workforce_indicators
   FOR EACH ROW EXECUTE FUNCTION public.handle_updated_at();
 
--- Trigger function: Synchronize profile on new auth.users signup
+DROP TRIGGER IF EXISTS tr_commercial_intake_updated ON public.commercial_intake_requests;
+CREATE TRIGGER tr_commercial_intake_updated
+  BEFORE UPDATE ON public.commercial_intake_requests
+  FOR EACH ROW EXECUTE FUNCTION public.handle_updated_at();
+
+DROP TRIGGER IF EXISTS tr_visa_rotation_updated ON public.visa_key_rotation_state;
+CREATE TRIGGER tr_visa_rotation_updated
+  BEFORE UPDATE ON public.visa_key_rotation_state
+  FOR EACH ROW EXECUTE FUNCTION public.handle_updated_at();
+
+-- Trigger function: Synchronize profile on new auth.users signup (privileges enforced)
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER AS $$
 DECLARE
   default_role user_role := 'individual';
+  raw_role TEXT;
   assigned_name TEXT;
   extracted_org_id UUID := NULL;
 BEGIN
-  -- Extract user role from auth metadata if present
-  IF (NEW.raw_user_meta_data->>'role') IS NOT NULL THEN
-    BEGIN
-      default_role := (NEW.raw_user_meta_data->>'role')::user_role;
-    EXCEPTION WHEN OTHERS THEN
-      default_role := 'individual';
-    END;
+  raw_role := LOWER(COALESCE(NEW.raw_user_meta_data->>'role', 'individual'));
+  IF raw_role IN ('individual', 'institution_admin', 'government_analyst') THEN
+    default_role := raw_role::user_role;
+  ELSE
+    default_role := 'individual';
   END IF;
 
   assigned_name := COALESCE(
@@ -632,7 +734,58 @@ BEGIN
 
   RETURN result;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+CREATE OR REPLACE FUNCTION public.verify_success_badge(p_verification_id TEXT)
+RETURNS TABLE (
+  verification_id TEXT,
+  verification_url TEXT,
+  digest TEXT,
+  candidate_name TEXT,
+  country TEXT,
+  language TEXT,
+  holland_code TEXT,
+  expression_archetype TEXT,
+  dominant_trait TEXT,
+  dominant_sten NUMERIC,
+  cognitive_percentile NUMERIC,
+  ipq_score NUMERIC,
+  emotional_pct NUMERIC,
+  top_career_title TEXT,
+  completed_modules_count INTEGER,
+  success_title TEXT,
+  success_description TEXT,
+  social_post_copy TEXT,
+  competency_highlights JSONB,
+  ai_alignment_summary JSONB,
+  issued_at TIMESTAMPTZ
+) AS $$
+  SELECT
+    vb.verification_id,
+    vb.verification_url,
+    vb.digest,
+    vb.candidate_name,
+    vb.country,
+    vb.language,
+    vb.holland_code,
+    vb.expression_archetype,
+    vb.dominant_trait,
+    vb.dominant_sten,
+    vb.cognitive_percentile,
+    vb.ipq_score,
+    vb.emotional_pct,
+    vb.top_career_title,
+    vb.completed_modules_count,
+    vb.success_title,
+    vb.success_description,
+    vb.social_post_copy,
+    vb.competency_highlights,
+    vb.ai_alignment_summary,
+    vb.issued_at
+  FROM public.verified_badges vb
+  WHERE UPPER(vb.verification_id) = UPPER(TRIM(p_verification_id))
+  LIMIT 1;
+$$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
 
 -- -----------------------------------------------------------------------------
 -- 15. ROW LEVEL SECURITY (RLS) POLICIES
@@ -655,6 +808,10 @@ ALTER TABLE public.campaign_invitations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.government_workforce_indicators ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.dif_calibration_audits ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.security_audit_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.commercial_intake_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.verified_badges ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.visa_gateway_transactions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.visa_key_rotation_state ENABLE ROW LEVEL SECURITY;
 
 -- Organizations Policies
 CREATE POLICY "Public or members can read organizations"
@@ -811,6 +968,24 @@ CREATE POLICY "Org admins can view invitations"
     public.is_superadmin()
   );
 
+CREATE POLICY "Org admins can manage invitations"
+  ON public.campaign_invitations FOR ALL
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.enterprise_campaigns
+      WHERE enterprise_campaigns.id = campaign_invitations.campaign_id
+        AND enterprise_campaigns.organization_id = public.get_current_user_org_id()
+    ) OR public.is_superadmin()
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.enterprise_campaigns
+      WHERE enterprise_campaigns.id = campaign_invitations.campaign_id
+        AND enterprise_campaigns.organization_id = public.get_current_user_org_id()
+    ) OR public.is_superadmin()
+  );
+
 -- Government Workforce Indicators Policies (B2G Analysts & Superadmin)
 CREATE POLICY "Government analysts can read workforce indicators"
   ON public.government_workforce_indicators FOR SELECT
@@ -844,7 +1019,71 @@ CREATE POLICY "Superadmin can view audit logs"
 CREATE POLICY "System can append audit logs"
   ON public.security_audit_logs FOR INSERT
   TO authenticated
-  WITH CHECK (TRUE);
+  WITH CHECK (user_id IS NULL OR user_id = auth.uid() OR public.is_superadmin());
+
+-- Commercial Intake & Invoices Policies
+CREATE POLICY "Users can view own commercial requests"
+  ON public.commercial_intake_requests FOR SELECT
+  TO authenticated
+  USING (user_id = auth.uid() OR public.is_superadmin());
+
+CREATE POLICY "Authenticated users can submit commercial requests"
+  ON public.commercial_intake_requests FOR INSERT
+  TO authenticated
+  WITH CHECK (
+    (user_id IS NULL OR user_id = auth.uid())
+    AND status IN ('new', 'in_review')
+    AND COALESCE(payment_status, 'pending') = 'pending'
+  );
+
+CREATE POLICY "Superadmin can manage all commercial requests"
+  ON public.commercial_intake_requests FOR ALL
+  TO authenticated
+  USING (public.is_superadmin())
+  WITH CHECK (public.is_superadmin());
+
+-- Verified Badges Policies
+CREATE POLICY "Public can verify issued badges"
+  ON public.verified_badges FOR SELECT
+  TO authenticated, anon
+  USING (TRUE);
+
+CREATE POLICY "Users can insert own verified badges"
+  ON public.verified_badges FOR INSERT
+  TO authenticated
+  WITH CHECK (user_id = auth.uid() OR public.is_superadmin());
+
+CREATE POLICY "Superadmin can manage verified badges"
+  ON public.verified_badges FOR ALL
+  TO authenticated
+  USING (public.is_superadmin())
+  WITH CHECK (public.is_superadmin());
+
+-- Visa Gateway Transactions Policies
+CREATE POLICY "Authorized users view scoped visa transactions"
+  ON public.visa_gateway_transactions FOR SELECT
+  TO authenticated
+  USING (
+    public.is_superadmin()
+    OR user_id = auth.uid()
+    OR (
+      public.get_current_user_role() = 'institution_admin'
+      AND organization_id IS NOT NULL
+      AND organization_id = public.get_current_user_org_id()
+    )
+  );
+
+CREATE POLICY "Authenticated callers log own visa transactions"
+  ON public.visa_gateway_transactions FOR INSERT
+  TO authenticated
+  WITH CHECK (user_id = auth.uid() OR public.is_superadmin());
+
+-- Visa Key Rotation State Policies (Superadmin only)
+CREATE POLICY "Superadmin manages visa key rotation state"
+  ON public.visa_key_rotation_state FOR ALL
+  TO authenticated
+  USING (public.is_superadmin())
+  WITH CHECK (public.is_superadmin());
 
 -- -----------------------------------------------------------------------------
 -- 16. PERFORMANCE INDEXES
@@ -865,6 +1104,12 @@ CREATE INDEX IF NOT EXISTS idx_roadmaps_user ON public.career_roadmaps(user_id);
 CREATE INDEX IF NOT EXISTS idx_campaigns_org ON public.enterprise_campaigns(organization_id);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_user ON public.security_audit_logs(user_id);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_event ON public.security_audit_logs(event_type);
+CREATE INDEX IF NOT EXISTS idx_verified_badges_verification_id ON public.verified_badges(UPPER(verification_id));
+CREATE INDEX IF NOT EXISTS idx_verified_badges_user ON public.verified_badges(user_id);
+CREATE INDEX IF NOT EXISTS idx_visa_tx_org_created ON public.visa_gateway_transactions(organization_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_visa_tx_user_created ON public.visa_gateway_transactions(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_visa_tx_correlation ON public.visa_gateway_transactions(correlation_id);
+CREATE INDEX IF NOT EXISTS idx_commercial_intake_ref ON public.commercial_intake_requests(reference_id);
 
 -- -----------------------------------------------------------------------------
 -- 17. BASELINE SEED DATA
@@ -905,7 +1150,44 @@ VALUES
   9,
   TRUE,
   540
+),
+(
+  'sec_skills',
+  'Applied Workplace & Digital Competencies',
+  'workplace_skills',
+  'Assesses practical proficiency across digital engineering, leadership, communication, and AI-augmented workflows.',
+  'O*NET Work Styles & ISCO-08 Digital Transformation Competency Matrix',
+  'Rate your applied execution capability and select authentic behavioral responses.',
+  6,
+  FALSE,
+  NULL
+),
+(
+  'sec_values',
+  'Core Career Motivators & Work Values',
+  'career_values',
+  'Identifies intrinsic and extrinsic drivers including Autonomy, Social Impact, Innovation, and Stability.',
+  'Super Work Values Inventory & Self-Determination Theory',
+  'Indicate how important each workplace value is to your long-term career satisfaction.',
+  5,
+  FALSE,
+  NULL
+),
+(
+  'sec_emotional',
+  'Emotional Intelligence & Interpersonal Resilience',
+  'emotional_competencies',
+  'Evaluates self-awareness, emotional regulation, empathy, and collaborative leadership in high-velocity teams.',
+  'Mayer-Salovey-Caruso Four-Branch Emotional Intelligence Model',
+  'Select the response that best reflects your typical interpersonal approach.',
+  6,
+  FALSE,
+  NULL
 )
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.visa_key_rotation_state (id, active_slot, effective_slot, rotation_count)
+VALUES ('default', 'primary', 'primary', 0)
 ON CONFLICT (id) DO NOTHING;
 
 -- Occupations and Government Workforce Indicators are intentionally unseeded at initialization

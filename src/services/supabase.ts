@@ -137,6 +137,8 @@ export interface AdminRuntimeTelemetry {
   activeRateLimitBuckets: number;
   blockedAdminIps: number;
   geminiConfigured: boolean;
+  openaiConfigured?: boolean;
+  supabaseServiceRoleConfigured?: boolean;
   adminIdentity: string;
   timestamp: string;
 }
@@ -209,7 +211,7 @@ export async function unifiedLogin(
     }
   } catch (networkErr) {
     // If client tries admin login while backend auth server is unreachable, fail closed
-    if (email === ADMIN_COMMAND_EMAIL) {
+    if (email === ADMIN_COMMAND_EMAIL || email.endsWith('@cognisacra.co.za')) {
       return {
         user: null,
         profile: null,
@@ -365,6 +367,15 @@ export async function supabaseSignUp(payload: AuthSignUpPayload): Promise<{
       consentDate: new Date().toISOString(),
     };
 
+    // Immediately mint server session token if email confirmation isn't pending
+    if (data.session?.access_token && data.user?.email) {
+      await exchangeServerUserSession({
+        supabaseAccessToken: data.session.access_token,
+        userId: data.user.id,
+        email: data.user.email,
+      });
+    }
+
     // Attempt to upsert the profile into public.profiles when session exists
     if (data.user?.id && data.session) {
       await supabase
@@ -462,6 +473,14 @@ export async function supabaseSignIn(
         consentAccepted: true,
         consentDate: new Date().toISOString(),
       };
+    }
+
+    if (data.session?.access_token && data.user?.email) {
+      await exchangeServerUserSession({
+        supabaseAccessToken: data.session.access_token,
+        userId: data.user.id,
+        email: data.user.email,
+      });
     }
 
     return { user: data.user, profile, role, error: null };
@@ -1378,11 +1397,23 @@ export async function registerPlatformUser(payload: {
   isProfileUpdate?: boolean;
 }): Promise<AdminUserRecord | null> {
   try {
+    let supabaseAccessToken: string | undefined;
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      supabaseAccessToken = session?.access_token;
+    } catch {
+      // Optional session token attach
+    }
     const res = await fetch('/api/platform/users/register', {
       method: 'POST',
       headers: getAuthRequestHeaders({ 'Content-Type': 'application/json' }),
       credentials: 'include',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        ...payload,
+        ...(supabaseAccessToken ? { supabaseAccessToken } : {}),
+      }),
     });
     if (!res.ok) return null;
     const data = await res.json();
@@ -1684,6 +1715,166 @@ export async function adminClearPlatformData(): Promise<PersistentAdminStoreStat
   );
   return res?.store || null;
 }
+
+export async function fetchPlatformAssessments(): Promise<{
+  assessments: AssessmentResultRecord[];
+  summaries: any[];
+} | null> {
+  try {
+    const res = await fetch('/api/platform/assessments', {
+      headers: getAuthRequestHeaders(),
+      credentials: 'include',
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchPlatformAssessmentById(id: string): Promise<AssessmentResultRecord | null> {
+  try {
+    const res = await fetch(`/api/platform/assessments/${encodeURIComponent(id)}`, {
+      headers: getAuthRequestHeaders(),
+      credentials: 'include',
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return (data?.assessment as AssessmentResultRecord) || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function exportPlatformUserDossier(): Promise<Record<string, any> | null> {
+  try {
+    const res = await fetch('/api/platform/users/export', {
+      headers: getAuthRequestHeaders(),
+      credentials: 'include',
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function requestSelfServiceErasure(): Promise<{
+  erased: boolean;
+  referenceId?: string;
+  erasedAt?: string;
+} | null> {
+  try {
+    const res = await fetch('/api/platform/users/erasure', {
+      method: 'POST',
+      headers: getAuthRequestHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function updatePlatformCampaign(
+  campaignId: string,
+  patch: Partial<EnterpriseCampaignRecord>
+): Promise<EnterpriseCampaignRecord | null> {
+  try {
+    const res = await fetch(`/api/platform/campaigns/${encodeURIComponent(campaignId)}`, {
+      method: 'PATCH',
+      headers: getAuthRequestHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
+      body: JSON.stringify(patch),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.campaign || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function deletePlatformCampaign(campaignId: string): Promise<boolean> {
+  try {
+    const res = await fetch(`/api/platform/campaigns/${encodeURIComponent(campaignId)}`, {
+      method: 'DELETE',
+      headers: getAuthRequestHeaders(),
+      credentials: 'include',
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function revokeCampaignInvitation(invitationId: string): Promise<boolean> {
+  try {
+    const res = await fetch(`/api/platform/invitations/${encodeURIComponent(invitationId)}`, {
+      method: 'DELETE',
+      headers: getAuthRequestHeaders(),
+      credentials: 'include',
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchUserVerifiedBadges(): Promise<any[]> {
+  try {
+    const res = await fetch('/api/badges', {
+      headers: getAuthRequestHeaders(),
+      credentials: 'include',
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data?.badges) ? data.badges : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchScopedCommercialIntake(): Promise<CommercialIntakeRecord[]> {
+  try {
+    const res = await fetch('/api/commercial/intake', {
+      headers: getAuthRequestHeaders(),
+      credentials: 'include',
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data?.intakeRequests) ? data.intakeRequests : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchAdminAuditLogs(params?: {
+  eventType?: string;
+  search?: string;
+  limit?: number;
+}): Promise<{ total: number; logs: SecurityAuditLogRecord[] } | null> {
+  try {
+    const qs = new URLSearchParams();
+    if (params?.eventType) qs.set('eventType', params.eventType);
+    if (params?.search) qs.set('search', params.search);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const res = await fetch(`/api/admin/audit-logs?${qs.toString()}`, {
+      credentials: 'include',
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function resetAdminCustomSections(): Promise<boolean> {
+  const res = await adminPostServerAction<{ reset: boolean }>('/api/admin/sections/reset', 'POST');
+  return Boolean(res?.reset);
+}
+
 
 
 

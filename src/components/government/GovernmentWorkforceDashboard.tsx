@@ -11,6 +11,12 @@ import { fetchGovernmentLiveRollup } from '../../services/supabase';
 import { getTranslator, SupportedLanguage } from '../../services/i18n';
 import { useI18n } from '../../services/i18nContext';
 import {
+  GLOBAL_AFRICA_MACRO_BENCHMARKS,
+  AFRICAN_YOUTH_LABOR_BENCHMARKS,
+  AI_INDUSTRIAL_SECTOR_SHIFTS,
+  getLocalizedLaborText,
+} from '../../data/laborMarketKnowledge';
+import {
   BarChart,
   Bar,
   AreaChart,
@@ -165,11 +171,241 @@ export const GovernmentWorkforceDashboard: React.FC<GovernmentWorkforceDashboard
     </div>
   ) : null;
 
+  const ContinentalMacroObservatory = (
+    <div className="space-y-6">
+      {/* Macro KPIs */}
+      <div className="bg-slate-900 rounded-2xl p-6 sm:p-8 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <span className="text-[11px] font-mono text-amber-300 uppercase font-bold tracking-wider block mb-0.5">
+              {tr(
+                'Global & African Macroeconomic Reference · 2025–2026',
+                'Référentiel Macro-Économique Mondial & Africain · 2025–2026',
+                'Referencial Macroeconómico Global e Africano · 2025–2026'
+              )}
+            </span>
+            <h2 className="text-lg font-bold text-white">
+              {tr(
+                'Continental Youth Unemployment, Formal Absorption & AI-Transition Observatory',
+                'Observatoire Continental du Chômage des Jeunes, Emploi Formel & Transition IA',
+                'Observatório Continental do Desemprego Jovem, Emprego Formal e Transição IA'
+              )}
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              {GLOBAL_AFRICA_MACRO_BENCHMARKS.sources}
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 text-xs">
+          <div className="p-4 bg-slate-950/75 rounded-xl space-y-1">
+            <span className="text-slate-400 block">
+              {tr('Global Youth Unemployment', 'Chômage Jeunes Mondial', 'Desemprego Jovem Global')}
+            </span>
+            <strong className="text-2xl font-bold text-cyan-300 font-mono tabular-nums">
+              {GLOBAL_AFRICA_MACRO_BENCHMARKS.global.youthUnemploymentPct}%
+            </strong>
+            <span className="text-[11px] text-slate-400 block">
+              {GLOBAL_AFRICA_MACRO_BENCHMARKS.global.youthNeetPct}% {tr('Global NEET share', 'taux NEET mondial', 'taxa NEET global')}
+            </span>
+          </div>
+
+          <div className="p-4 bg-slate-950/75 rounded-xl space-y-1">
+            <span className="text-slate-400 block">
+              {tr('Africa Population Under 25', 'Population Africaine < 25 ans', 'População Africana < 25 anos')}
+            </span>
+            <strong className="text-2xl font-bold text-teal-300 font-mono tabular-nums">
+              {GLOBAL_AFRICA_MACRO_BENCHMARKS.africa.populationUnder25Pct}%
+            </strong>
+            <span className="text-[11px] text-slate-400 block">
+              {GLOBAL_AFRICA_MACRO_BENCHMARKS.africa.annualYouthLaborEntrantsMillions}M {tr('new entrants/yr', 'entrants/an', 'entrantes/ano')}
+            </span>
+          </div>
+
+          <div className="p-4 bg-slate-950/75 rounded-xl space-y-1">
+            <span className="text-slate-400 block">
+              {tr('Formal Wage Absorption Gap', 'Déficit d’Emplois Formels', 'Défice de Emprego Formal')}
+            </span>
+            <strong className="text-2xl font-bold text-rose-400 font-mono tabular-nums">
+              {GLOBAL_AFRICA_MACRO_BENCHMARKS.africa.annualFormalJobDeficitMillions}M/yr
+            </strong>
+            <span className="text-[11px] text-slate-400 block">
+              {GLOBAL_AFRICA_MACRO_BENCHMARKS.africa.annualFormalJobsCreatedMillions}M {tr('formal jobs vs 11.5M entrants', 'emplois vs 11,5 M entrants', 'empregos vs 11,5M entrantes')}
+            </span>
+          </div>
+
+          <div className="p-4 bg-slate-950/75 rounded-xl space-y-1">
+            <span className="text-slate-400 block">
+              {tr('Expanded Youth Underemployment', 'Sous-emploi Jeunes Élargi', 'Subemprego Jovem Alargado')}
+            </span>
+            <strong className="text-2xl font-bold text-amber-300 font-mono tabular-nums">
+              {GLOBAL_AFRICA_MACRO_BENCHMARKS.africa.expandedYouthUnemployedOrUnderemployedPct}%
+            </strong>
+            <span className="text-[11px] text-slate-400 block">
+              {GLOBAL_AFRICA_MACRO_BENCHMARKS.africa.informalWorkforcePct}% {tr('informal employment', 'emploi informel', 'emprego informal')}
+            </span>
+          </div>
+
+          <div className="p-4 bg-slate-950/75 rounded-xl space-y-1">
+            <span className="text-slate-400 block">
+              {tr('AI Job Transformation (2030)', 'Transformation IA (2030)', 'Transformação IA (2030)')}
+            </span>
+            <strong className="text-2xl font-bold text-emerald-300 font-mono tabular-nums">
+              {GLOBAL_AFRICA_MACRO_BENCHMARKS.global.jobsTransformedByAi2030Pct}%
+            </strong>
+            <span className="text-[11px] text-slate-400 block">
+              {GLOBAL_AFRICA_MACRO_BENCHMARKS.global.coreReskillingRequiredPct}% {tr('core skill disruption', 'mutation des compétences', 'mudança de competências')}
+            </span>
+          </div>
+        </div>
+
+        {/* 10-Country BarChart */}
+        <div className="pt-2">
+          <h3 className="text-sm font-bold text-white mb-1">
+            {tr(
+              'Key African Economies: Youth Unemployment vs. Expanded Underutilization & AI Readiness',
+              'Économies Africaines Clés : Chômage des Jeunes vs Sous-utilisation & Préparation IA',
+              'Principais Economias Africanas: Desemprego Jovem vs. Subutilização e Prontidão IA'
+            )}
+          </h3>
+          <p className="text-xs text-slate-400 mb-4">
+            {tr(
+              'Contrasting narrow ILO youth unemployment against expanded underemployment/NEET and national AI ecosystem readiness (0–100).',
+              'Comparaison entre le chômage BIT strict, le sous-emploi élargi et l’indice national de préparation à l’IA (0–100).',
+              'Contraste entre desemprego OIT restrito, subemprego alargado e índice nacional de prontidão para IA (0–100).'
+            )}
+          </p>
+          <div className="h-72 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={AFRICAN_YOUTH_LABOR_BENCHMARKS} margin={{ top: 10, right: 20, left: -10, bottom: 20 }}>
+                <XAxis dataKey="countryName" stroke="#64748b" tick={{ fill: '#94a3b8', fontSize: 11 }} />
+                <YAxis stroke="#64748b" domain={[0, 100]} tick={{ fill: '#94a3b8', fontSize: 11 }} />
+                <Tooltip
+                  contentStyle={{ backgroundColor: '#0f172a', border: 'none', borderRadius: '12px', color: '#f8fafc', fontSize: '12px' }}
+                />
+                <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '10px' }} />
+                <Bar
+                  dataKey="headlineYouthUnemploymentPct"
+                  name={tr('Youth Unemp. (ILO %)', 'Chômage Jeunes (BIT %)', 'Desemp. Jovem (OIT %)')}
+                  fill="#fb7185"
+                  radius={[4, 4, 0, 0]}
+                />
+                <Bar
+                  dataKey="expandedYouthUnderemploymentPct"
+                  name={tr('Expanded Underutilized %', 'Sous-emploi Élargi %', 'Subemprego Alargado %')}
+                  fill="#fbbf24"
+                  radius={[4, 4, 0, 0]}
+                />
+                <Bar
+                  dataKey="aiReadinessIndex"
+                  name={tr('AI Readiness Index', 'Indice Préparation IA', 'Índice Prontidão IA')}
+                  fill="#2dd4bf"
+                  radius={[4, 4, 0, 0]}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        {/* Borderless 10-Country Table */}
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead>
+              <tr className="text-slate-400 bg-slate-950/50">
+                <th className="py-3 px-3 font-medium rounded-l-lg">{tr('Country', 'Pays', 'País')}</th>
+                <th className="py-3 px-3 font-medium text-right">{tr('Youth Unemp.', 'Chôm. Jeunes', 'Desemp. Jovem')}</th>
+                <th className="py-3 px-3 font-medium text-right">{tr('Expanded Underemp.', 'Sous-emploi Élargi', 'Subemp. Alargado')}</th>
+                <th className="py-3 px-3 font-medium text-right">{tr('Informal %', 'Informel %', 'Informal %')}</th>
+                <th className="py-3 px-3 font-medium text-right">{tr('AI Index', 'Indice IA', 'Índice IA')}</th>
+                <th className="py-3 px-3 font-medium">{tr('High-Demand Corridors', 'Filières Prioritaires', 'Corredores de Procura')}</th>
+                <th className="py-3 px-3 font-medium rounded-r-lg">{tr('Strategic Opportunity Note', 'Note Stratégique', 'Nota Estratégica')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {AFRICAN_YOUTH_LABOR_BENCHMARKS.map((row) => {
+                const cellPad = compactTables ? 'py-2' : 'py-3';
+                return (
+                  <tr key={row.countryCode} className="hover:bg-slate-850/60 transition-colors">
+                    <td className={`${cellPad} px-3 font-semibold text-white whitespace-nowrap`}>
+                      {row.countryName}
+                      <span className="block text-[10px] text-slate-400 font-normal">{row.annualYouthEntrantsApprox}</span>
+                    </td>
+                    <td className={`${cellPad} px-3 font-mono text-right text-rose-400 font-semibold tabular-nums`}>
+                      {row.headlineYouthUnemploymentPct}%
+                    </td>
+                    <td className={`${cellPad} px-3 font-mono text-right text-amber-300 font-semibold tabular-nums`}>
+                      {row.expandedYouthUnderemploymentPct}%
+                    </td>
+                    <td className={`${cellPad} px-3 font-mono text-right text-slate-300 tabular-nums`}>
+                      {row.informalEmploymentPct}%
+                    </td>
+                    <td className={`${cellPad} px-3 font-mono text-right text-teal-400 font-bold tabular-nums`}>
+                      {row.aiReadinessIndex}/100
+                    </td>
+                    <td className={`${cellPad} px-3 text-cyan-300`}>
+                      {row.highDemandCorridors.slice(0, 2).join(' · ')}
+                    </td>
+                    <td className={`${cellPad} px-3 text-slate-300 max-w-xs`}>
+                      {getLocalizedLaborText(row.strategicOpportunityNote, language)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* AI Industrial Sector Shift Matrix */}
+      <div className="bg-slate-900 rounded-2xl p-6 sm:p-8 space-y-4">
+        <div>
+          <span className="text-[11px] font-mono text-teal-400 uppercase font-bold tracking-wider block mb-0.5">
+            {tr('AI Industrial Restructuring Matrix', 'Matrice de Restructuration Industrielle IA', 'Matriz de Reestruturação Industrial por IA')}
+          </span>
+          <h3 className="text-base font-bold text-white">
+            {tr(
+              'Sector Automation Exposure vs. AI-Augmented Demand Growth',
+              'Exposition à l’Automatisation vs Croissance Augmentée par l’IA',
+              'Exposição à Automação vs. Crescimento Aumentado por IA'
+            )}
+          </h3>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {AI_INDUSTRIAL_SECTOR_SHIFTS.map((shift) => (
+            <div key={shift.id} className="p-4 bg-slate-950/75 rounded-xl space-y-2.5 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <strong className="text-white text-sm leading-snug">{getLocalizedLaborText(shift.sector, language)}</strong>
+                <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-900 text-teal-300 shrink-0">
+                  {shift.africanDemandUrgency}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 font-mono text-[11px] bg-slate-900/70 p-2.5 rounded-lg">
+                <div>
+                  <span className="text-slate-400 block">{tr('Routine Exposure', 'Exposition Tâches', 'Exposição Rotina')}</span>
+                  <strong className="text-amber-300">{shift.automationExposurePct}%</strong>
+                </div>
+                <div>
+                  <span className="text-slate-400 block">{tr('AI Growth Delta', 'Croissance IA', 'Delta Crescimento IA')}</span>
+                  <strong className={shift.augmentationGrowthPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                    {shift.augmentationGrowthPct >= 0 ? `+${shift.augmentationGrowthPct}%` : `${shift.augmentationGrowthPct}%`}
+                  </strong>
+                </div>
+              </div>
+              <p className="text-slate-300 leading-relaxed">{getLocalizedLaborText(shift.keyGuidance, language)}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+
   if (countryKeys.length === 0 || !metrics) {
     return (
       <div className="w-full px-6 sm:px-10 lg:px-16 py-12 space-y-8">
+        {ContinentalMacroObservatory}
         {LiveRollupSection}
-        <div className="py-10 flex items-center justify-center">
+        <div className="py-6 flex items-center justify-center">
           <div className="w-full max-w-xl bg-slate-900 rounded-3xl p-8 sm:p-10 text-center space-y-4 shadow-2xl">
             <div className="w-12 h-12 rounded-2xl bg-emerald-400/15 text-emerald-300 flex items-center justify-center text-xl font-bold mx-auto font-mono">
               B2G
@@ -287,6 +523,9 @@ ${metrics.regions.map((r) => `- ${r.regionName}: ${r.assessedYouth.toLocaleStrin
 
       {/* Live Anonymized Candidate Rollup */}
       {LiveRollupSection}
+
+      {/* Continental Africa & Global Youth Unemployment + AI Transition Observatory */}
+      {ContinentalMacroObservatory}
 
       {/* Overview Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">

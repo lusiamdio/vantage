@@ -15,6 +15,7 @@ import {
 } from '../../types';
 import { SUPPORTED_LANGUAGES, SupportedLanguage } from '../../services/i18n';
 import { useI18n } from '../../services/i18nContext';
+import { exportPlatformUserDossier } from '../../services/supabase';
 
 interface SettingsPageProps {
   userProfile: UserProfile | null;
@@ -61,31 +62,28 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }, 3500);
   };
 
-  const handleExportJson = () => {
+  const handleExportJson = async () => {
+    const serverExport = await exportPlatformUserDossier();
+    const exportPayload = serverExport || {
+      candidateProfile: userProfile,
+      role: activeRole,
+      platformSettings: settings,
+      assessmentSummary: assessmentResults
+        ? {
+            id: assessmentResults.id,
+            completedAt: assessmentResults.completedAt,
+            hollandCode: assessmentResults.riasec.hollandCode,
+            cognitivePercentile: assessmentResults.cognitive.overallPercentile,
+          }
+        : null,
+      dataPrivacyCompliance: ['POPIA Act 4 2013', 'NDPA 2023', 'Kenya DPA 2019', 'GDPR Article 20'],
+      exportTimestamp: new Date().toISOString(),
+      system: 'Vantage Career Intelligence Platform',
+    };
+
     const dataStr =
       'data:text/json;charset=utf-8,' +
-      encodeURIComponent(
-        JSON.stringify(
-          {
-            candidateProfile: userProfile,
-            role: activeRole,
-            platformSettings: settings,
-            assessmentSummary: assessmentResults
-              ? {
-                  id: assessmentResults.id,
-                  completedAt: assessmentResults.completedAt,
-                  hollandCode: assessmentResults.riasec.hollandCode,
-                  cognitivePercentile: assessmentResults.cognitive.overallPercentile,
-                }
-              : null,
-            dataPrivacyCompliance: ['POPIA Act 4 2013', 'NDPA 2023', 'Kenya DPA 2019', 'GDPR Article 20'],
-            exportTimestamp: new Date().toISOString(),
-            system: 'Vantage Career Intelligence Platform',
-          },
-          null,
-          2
-        )
-      );
+      encodeURIComponent(JSON.stringify(exportPayload, null, 2));
     const downloadAnchor = document.createElement('a');
     downloadAnchor.setAttribute('href', dataStr);
     downloadAnchor.setAttribute('download', `vantage_dossier_${userProfile?.id || 'candidate'}.json`);
@@ -221,7 +219,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 }
                 className="w-full bg-slate-950 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-400"
               >
-                {SUPPORTED_LANGUAGES.map((lang) => (
+                {SUPPORTED_LANGUAGES.filter(
+                  (lang) => lang.code === 'en' || lang.code === 'fr' || lang.code === 'pt'
+                ).map((lang) => (
                   <option key={lang.code} value={lang.code}>
                     {lang.nativeName} ({lang.name}) — {lang.region}
                   </option>

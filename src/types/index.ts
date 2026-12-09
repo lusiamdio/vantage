@@ -161,6 +161,25 @@ export interface CareerSuccessForecast {
   strategicRiskMitigations: string[];
 }
 
+export interface AiIndustrialAlignmentProfile {
+  overallReadinessPct: number;
+  augmentationLeveragePct: number;
+  humanCentricMoatPct: number;
+  adaptiveLearningAgilityPct: number;
+  automationExposureRisk:
+    | 'Low (Human-AI Multiplier)'
+    | 'Moderate (Co-Pilot Upskilling Advisable)'
+    | 'Elevated (Urgent AI Fluency Bridge)';
+  alignmentBand:
+    | 'AI-Native Strategist'
+    | 'AI-Augmented Specialist'
+    | 'Human-Centric Anchor'
+    | 'Adaptive Transitioner';
+  globalAfricaPositioning: string;
+  humanInTheLoopAdvantage: string;
+  strategicShiftAdvice: string[];
+}
+
 export interface HarmonicPredictiveProfile {
   inherentPotentialQuotient: number;
   harmonicBaseFrequency: number;
@@ -173,6 +192,7 @@ export interface HarmonicPredictiveProfile {
   expressionArchetype: string;
   educationalForecast: EducationalSuccessForecast;
   careerForecast: CareerSuccessForecast;
+  aiIndustrialAlignment?: AiIndustrialAlignmentProfile;
 }
 
 export interface CareerMatchPredictiveForecast {
@@ -184,6 +204,9 @@ export interface CareerMatchPredictiveForecast {
   projectedMasteryMonths: number;
   expressionArchetype: string;
   growthCatalyst: string;
+  aiAugmentationFitPct?: number;
+  automationResiliencePct?: number;
+  aiShiftOutlook?: string;
 }
 
 export interface EmotionalCompetencyScores {
@@ -336,8 +359,69 @@ export type AdminWorkspaceTab =
   | 'occupations'
   | 'campaigns'
   | 'government'
+  | 'visa_treasury'
   | 'intake'
   | 'governance';
+
+export type VisaEndpointGroup =
+  | 'account_wallet'
+  | 'visa_direct'
+  | 'card_validation'
+  | 'b2b_vpa_pop';
+
+export interface VisaGatewayStatus {
+  configured: boolean;
+  baseUrl: string;
+  authModes: {
+    mtlsConfigured: boolean;
+    basicAuthConfigured: boolean;
+    xPayTokenConfigured: boolean;
+  };
+  missingEnvVars: string[];
+  detectedEnvFlags?: {
+    hasUserId: boolean;
+    hasPassword: boolean;
+    hasApiKey: boolean;
+    hasSharedSecret: boolean;
+    hasClientCertPem: boolean;
+    hasClientKeyPem: boolean;
+    detectedKeyNames: string[];
+    containsUrlInsteadOfKey?: boolean;
+  };
+  keyRotation?: {
+    activeSlot: 'primary' | 'secondary';
+    effectiveSlot: 'primary' | 'secondary';
+    activeFingerprint: string | null;
+    secondaryConfigured: boolean;
+    secondaryFingerprint: string | null;
+    lastRotatedAt: string | null;
+    rotationCount: number;
+  };
+  supportedEndpoints: Array<{
+    id: string;
+    group: VisaEndpointGroup;
+    method: 'GET' | 'POST';
+    upstreamPath: string;
+    proxyPath: string;
+    description: string;
+  }>;
+  recentLogs: VisaTransactionAuditRecord[];
+}
+
+export interface VisaTransactionAuditRecord {
+  id: string;
+  group: VisaEndpointGroup;
+  operationId: string;
+  method: string;
+  upstreamPath: string;
+  actorEmail: string;
+  actorRole: string;
+  status: 'SUCCESS' | 'UPSTREAM_ERROR' | 'UNCONFIGURED';
+  httpStatus: number;
+  correlationId: string;
+  maskedSummary: string;
+  createdAt: string;
+}
 
 export type OrganizationType = 'University' | 'Enterprise HR' | 'Vocational Academy' | 'Government Agency';
 export type CampaignStatus = 'Draft' | 'Active' | 'Paused' | 'Completed' | 'Archived';

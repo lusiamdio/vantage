@@ -19,6 +19,7 @@ import {
 } from '../../services/supabase';
 import { getTranslator, SupportedLanguage } from '../../services/i18n';
 import { useI18n } from '../../services/i18nContext';
+import { TremendousPayoutsConsole } from '../payments/TremendousPayoutsConsole';
 
 interface InstitutionalDashboardProps {
   campaigns?: EnterpriseCampaignRecord[];
@@ -55,6 +56,7 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
     campaigns[0]?.organizationName ||
     tr('Institutional Tenant Workspace', 'Espace locataire institutionnel', 'Espaço Institucional de Inquilino');
 
+  const [activeSection, setActiveSection] = useState<'cohort' | 'visa_b2b'>('cohort');
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [simulatorSten, setSimulatorSten] = useState<number>(7.0);
   const [creatingCampaign, setCreatingCampaign] = useState(false);
@@ -450,27 +452,55 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-3 shrink-0 print:hidden">
-          <button
-            onClick={() => window.print()}
-            className="px-4 py-2.5 text-xs font-semibold text-slate-300 hover:text-white bg-slate-900 hover:bg-slate-850 rounded-lg transition-colors whitespace-nowrap"
-          >
-            {tr('Print Cohort Report', 'Imprimer le rapport de cohorte', 'Imprimir Relatório de Coorte')}
-          </button>
-          <button
-            onClick={handleExportCohortCsv}
-            className="px-4 py-2.5 text-xs font-semibold text-slate-300 hover:text-white bg-slate-900 hover:bg-slate-850 rounded-lg transition-colors whitespace-nowrap"
-          >
-            {tr('Export Cohort CSV ↓', 'Exporter cohorte CSV ↓', 'Exportar Coorte CSV ↓')}
-          </button>
-          <button
-            onClick={() => setShowCreateForm(true)}
-            className="px-5 py-2.5 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-lg transition-colors shadow-sm whitespace-nowrap"
-          >
-            {tr('Create Assessment Campaign', 'Créer une campagne d’évaluation', 'Criar Campanha de Avaliação')}
-          </button>
+          <div className="flex items-center gap-1 bg-slate-900 p-1 rounded-xl">
+            <button
+              type="button"
+              onClick={() => setActiveSection('cohort')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                activeSection === 'cohort' ? 'bg-teal-400 text-slate-950' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              {tr('Cohort & Campaigns', 'Cohortes & Campagnes', 'Coortes e Campanhas')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSection('visa_b2b')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                activeSection === 'visa_b2b' ? 'bg-teal-400 text-slate-950' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              {tr('Tremendous B2B & Payouts', 'Tremendous B2B & Paiements', 'Tremendous B2B e Pagamentos')}
+            </button>
+          </div>
+          {activeSection === 'cohort' && (
+            <>
+              <button
+                onClick={() => window.print()}
+                className="px-4 py-2.5 text-xs font-semibold text-slate-300 hover:text-white bg-slate-900 hover:bg-slate-850 rounded-lg transition-colors whitespace-nowrap"
+              >
+                {tr('Print Cohort Report', 'Imprimer le rapport de cohorte', 'Imprimir Relatório de Coorte')}
+              </button>
+              <button
+                onClick={handleExportCohortCsv}
+                className="px-4 py-2.5 text-xs font-semibold text-slate-300 hover:text-white bg-slate-900 hover:bg-slate-850 rounded-lg transition-colors whitespace-nowrap"
+              >
+                {tr('Export Cohort CSV ↓', 'Exporter cohorte CSV ↓', 'Exportar Coorte CSV ↓')}
+              </button>
+              <button
+                onClick={() => setShowCreateForm(true)}
+                className="px-5 py-2.5 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-lg transition-colors shadow-sm whitespace-nowrap"
+              >
+                {tr('Create Assessment Campaign', 'Créer une campagne d’évaluation', 'Criar Campanha de Avaliação')}
+              </button>
+            </>
+          )}
         </div>
       </div>
 
+      {activeSection === 'visa_b2b' ? (
+        <TremendousPayoutsConsole defaultTab="funding_invoices" />
+      ) : (
+        <>
       {/* KPI Cards Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-slate-900 p-6 rounded-2xl">
@@ -857,6 +887,8 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
           </button>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };

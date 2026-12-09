@@ -312,18 +312,30 @@ export const LandingFaqSection: React.FC<LandingFaqSectionProps> = ({ onNavigate
         <div className="flex items-center gap-4">
           {onNavigate && (
             <>
-              <button
-                onClick={() => onNavigate('gov_privacy_framework')}
+              <a
+                href="/governance/privacy-framework"
+                onClick={(e) => {
+                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                    e.preventDefault();
+                    onNavigate('gov_privacy_framework');
+                  }
+                }}
                 className="text-teal-400 hover:text-teal-300 font-semibold transition-colors"
               >
                 {tr('Read Privacy Framework →', 'Lire le cadre de confidentialité →', 'Ler Quadro de Privacidade →')}
-              </button>
-              <button
-                onClick={() => onNavigate('gov_dif_standards')}
+              </a>
+              <a
+                href="/governance/dif-standards"
+                onClick={(e) => {
+                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                    e.preventDefault();
+                    onNavigate('gov_dif_standards');
+                  }
+                }}
                 className="text-teal-400 hover:text-teal-300 font-semibold transition-colors"
               >
                 {tr('Inspect DIF Standards →', 'Consulter les normes DIF →', 'Inspecionar Normas DIF →')}
-              </button>
+              </a>
             </>
           )}
         </div>

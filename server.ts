@@ -5,6 +5,40 @@ import { GoogleGenAI, Type } from '@google/genai';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { buildLaborMarketGroundingPrompt } from './src/data/laborMarketKnowledge';
+import { createVisaRouter, getVisaCredentials } from './server/visaService';
+import { createTremendousRouter, getTremendousCredentials } from './server/tremendousService';
+import {
+  deleteCampaignInSupabase,
+  deleteInvitationInSupabase,
+  deleteOccupationInSupabase,
+  getSupabaseServerDiagnostics,
+  hydrateStoreFromSupabase,
+  isSupabaseAdminConfigured,
+  purgeUserFromSupabase,
+  syncAssessmentResultToSupabase,
+  syncCampaignToSupabase,
+  syncCommercialIntakeToSupabase,
+  syncDifAuditToSupabase,
+  syncFullStoreToSupabase,
+  syncGovIndicatorToSupabase,
+  syncInvitationToSupabase,
+  syncOccupationToSupabase,
+  syncOrganizationToSupabase,
+  syncProfileToSupabase,
+  syncRoadmapToSupabase,
+  syncSecurityAuditLogToSupabase,
+  syncVerifiedBadgeToSupabase,
+  syncVisaRotationToSupabase,
+  syncVisaTransactionToSupabase,
+  verifyBadgeFromSupabase,
+  verifySupabaseAdminBridge,
+} from './server/supabaseAdmin';
+import {
+  getPublicSitemapEntries,
+  parseLocationToRoute,
+  resolveSeoMetadata,
+} from './src/services/routeRegistry';
 
 dotenv.config();
 
@@ -68,6 +102,14 @@ interface PlatformStore {
   difAudits: any[];
   securityLogs: any[];
   verifiedBadges: any[];
+  tremendousTransactions?: any[];
+  visaTransactions?: any[];
+  visaKeyRotation?: {
+    activeSlot: 'primary' | 'secondary';
+    lastRotatedAt: string | null;
+    rotationCount: number;
+    lastFingerprint?: string | null;
+  } | null;
   customSections: any[] | null;
   adminProfileOverride?: Record<string, any> | null;
   adminSettings?: Record<string, any> | null;
@@ -91,6 +133,14 @@ function createEmptyStore(preserveAuth: boolean = false, prevStore?: PlatformSto
     difAudits: [],
     securityLogs: [],
     verifiedBadges: [],
+    tremendousTransactions: [],
+    visaTransactions: [],
+    visaKeyRotation: {
+      activeSlot: 'primary',
+      lastRotatedAt: null,
+      rotationCount: 0,
+      lastFingerprint: null,
+    },
     customSections: null,
     adminProfileOverride: null,
     adminSettings: null,
@@ -139,6 +189,28 @@ function readStore(): PlatformStore {
       difAudits: Array.isArray(parsed?.difAudits) ? parsed.difAudits : empty.difAudits,
       securityLogs: Array.isArray(parsed?.securityLogs) ? parsed.securityLogs : empty.securityLogs,
       verifiedBadges: Array.isArray(parsed?.verifiedBadges) ? parsed.verifiedBadges : empty.verifiedBadges,
+      tremendousTransactions: Array.isArray(parsed?.tremendousTransactions)
+        ? parsed.tremendousTransactions
+        : empty.tremendousTransactions,
+      visaTransactions: Array.isArray(parsed?.visaTransactions) ? parsed.visaTransactions : empty.visaTransactions,
+      visaKeyRotation:
+        parsed?.visaKeyRotation && typeof parsed.visaKeyRotation === 'object'
+          ? {
+              activeSlot: parsed.visaKeyRotation.activeSlot === 'secondary' ? 'secondary' : 'primary',
+              lastRotatedAt:
+                typeof parsed.visaKeyRotation.lastRotatedAt === 'string'
+                  ? parsed.visaKeyRotation.lastRotatedAt
+                  : null,
+              rotationCount:
+                typeof parsed.visaKeyRotation.rotationCount === 'number'
+                  ? parsed.visaKeyRotation.rotationCount
+                  : 0,
+              lastFingerprint:
+                typeof parsed.visaKeyRotation.lastFingerprint === 'string'
+                  ? parsed.visaKeyRotation.lastFingerprint
+                  : null,
+            }
+          : empty.visaKeyRotation,
       customSections: Array.isArray(parsed?.customSections) ? parsed.customSections : null,
       adminProfileOverride:
         parsed?.adminProfileOverride && typeof parsed.adminProfileOverride === 'object'
@@ -192,7 +264,7 @@ function appendSecurityLog(
       .digest('hex')
       .slice(0, 16);
 
-  store.securityLogs.unshift({
+  const logEntry = {
     id: `log_${crypto.randomBytes(4).toString('hex')}`,
     userId: entry.userId,
     actor: entry.actor,
@@ -202,10 +274,12 @@ function appendSecurityLog(
     statutoryBasis: entry.statutoryBasis || 'POPIA Section 11 & GDPR Article 22',
     status: entry.status || 'SUCCESS',
     createdAt: new Date().toISOString(),
-  });
+  };
+  store.securityLogs.unshift(logEntry);
   if (store.securityLogs.length > 300) {
     store.securityLogs = store.securityLogs.slice(0, 300);
   }
+  void syncSecurityAuditLogToSupabase(logEntry);
 }
 
 // Ensure empty store file exists on boot
@@ -484,6 +558,114 @@ function extractCallerAuth(req: express.Request): {
   return { isAdmin: false, isUser: false };
 }
 
+function createCheckoutProofToken(transactionId: string, billingEmail: string): string {
+  const exp = Date.now() + 2 * 60 * 60 * 1000;
+  const payload = Buffer.from(
+    JSON.stringify({ tx: transactionId, email: billingEmail.toLowerCase(), exp }),
+    'utf8'
+  ).toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(`checkout:${payload}`).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyCheckoutProofToken(token: unknown, transactionId: string): boolean {
+  if (typeof token !== 'string' || !token.includes('.')) return false;
+  const parts = token.split('.');
+  if (parts.length !== 2) return false;
+  const [payload, sig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(`checkout:${payload}`)
+    .digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return false;
+  }
+  try {
+    const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    return (
+      Boolean(decoded) &&
+      decoded.tx === transactionId &&
+      typeof decoded.exp === 'number' &&
+      Date.now() <= decoded.exp
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function verifySupabaseAccessToken(
+  accessToken: string
+): Promise<{ userId: string; email: string } | null> {
+  if (!accessToken) return null;
+  const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || 'https://xlsyepfvlwwwaovivlaw.supabase.co').trim();
+  const supabaseAnonKey = (
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inhsc3llcGZ2bHd3d2Fvdml2bGF3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQzMTcxODksImV4cCI6MjEwOTg5MzE4OX0.O7Qs5mKxYs_LLGK-9Kw57TvBYl42LUWjLSU89MRVAc0'
+  ).trim();
+  try {
+    const sbRes = await fetch(`${supabaseUrl}/auth/v1/user`, {
+      headers: {
+        apikey: supabaseAnonKey,
+        Authorization: `Bearer ${accessToken}`,
+      },
+    });
+    if (!sbRes.ok) return null;
+    const sbUser: any = await sbRes.json();
+    if (sbUser?.id && sbUser?.email) {
+      return {
+        userId: String(sbUser.id),
+        email: String(sbUser.email).toLowerCase(),
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+// Security: CSRF Origin verification for cookie-authenticated mutating API requests
+app.use('/api', (req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+    return next();
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  const hasAdminCookie = Boolean(cookies[ADMIN_COOKIE_NAME]);
+  const hasExplicitTokenHeader = Boolean(req.headers.authorization || req.headers['x-vantage-session']);
+  if (!hasAdminCookie || hasExplicitTokenHeader) {
+    return next();
+  }
+  const originHeader = (req.headers.origin || req.headers.referer) as string | undefined;
+  if (!originHeader) {
+    return next();
+  }
+  try {
+    const parsedOrigin = new URL(originHeader);
+    const expectedHosts = new Set<string>();
+    const rawHost = (req.headers['x-forwarded-host'] as string) || req.get('host') || '';
+    for (const h of rawHost.split(',')) {
+      if (h.trim()) expectedHosts.add(h.trim().toLowerCase());
+    }
+    if (process.env.APP_URL) {
+      try {
+        expectedHosts.add(new URL(process.env.APP_URL).host.toLowerCase());
+      } catch {
+        // ignore invalid APP_URL
+      }
+    }
+    if (expectedHosts.size > 0 && !expectedHosts.has(parsedOrigin.host.toLowerCase())) {
+      return res.status(403).json({
+        error: 'Forbidden',
+        message: 'Cross-origin cookie mutation blocked.',
+      });
+    }
+  } catch {
+    return res.status(403).json({ error: 'Forbidden', message: 'Invalid request origin header.' });
+  }
+  next();
+});
+
 function requireAdminSession(req: express.Request, res: express.Response, next: express.NextFunction) {
   const token = extractAdminTokenFromRequest(req);
   const check = verifySignedAdminToken(token);
@@ -687,66 +869,27 @@ app.post('/api/auth/login', apiRateLimiter(30, 60000), (req, res) => {
 
 app.post('/api/auth/user-session', apiRateLimiter(40, 60000), async (req, res) => {
   const accessToken = typeof req.body?.supabaseAccessToken === 'string' ? req.body.supabaseAccessToken.trim() : '';
-  const fallbackUserId = sanitizeInput(req.body?.userId, 80);
-  const fallbackEmail = sanitizeInput(req.body?.email, 140).toLowerCase();
-
-  let verifiedUserId = '';
-  let verifiedEmail = '';
-
-  const supabaseUrl = process.env.VITE_SUPABASE_URL || 'https://xlsyepfvlwwwaovivlaw.supabase.co';
-  const supabaseAnonKey =
-    process.env.VITE_SUPABASE_ANON_KEY ||
-    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inhsc3llcGZ2bHd3d2Fvdml2bGF3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQzMTcxODksImV4cCI6MjEwOTg5MzE4OX0.O7Qs5mKxYs_LLGK-9Kw57TvBYl42LUWjLSU89MRVAc0';
-
-  if (accessToken) {
-    try {
-      const sbRes = await fetch(`${supabaseUrl}/auth/v1/user`, {
-        headers: {
-          apikey: supabaseAnonKey,
-          Authorization: `Bearer ${accessToken}`,
-        },
-      });
-      if (sbRes.ok) {
-        const sbUser: any = await sbRes.json();
-        if (sbUser?.id && sbUser?.email) {
-          verifiedUserId = String(sbUser.id);
-          verifiedEmail = String(sbUser.email).toLowerCase();
-        }
-      }
-    } catch {
-      // Network check skipped gracefully if offline/sandboxed
-    }
+  if (!accessToken) {
+    return res.status(401).json({ error: 'Verified authentication token is required.' });
   }
 
-  const store = readStore();
-  if (!verifiedUserId && fallbackEmail) {
-    const matched = store.users.find(
-      (u: any) =>
-        u.email &&
-        String(u.email).toLowerCase() === fallbackEmail &&
-        (!fallbackUserId || u.id === fallbackUserId)
-    );
-    if (matched) {
-      verifiedUserId = matched.id;
-      verifiedEmail = String(matched.email).toLowerCase();
-    }
-  }
-
-  if (!verifiedUserId || !verifiedEmail || verifiedEmail === ADMIN_EMAIL) {
+  const verified = await verifySupabaseAccessToken(accessToken);
+  if (!verified || verified.email === ADMIN_EMAIL) {
     return res.status(401).json({ error: 'Unable to issue session for unverified account.' });
   }
 
+  const store = readStore();
   const storedUser = store.users.find(
-    (u: any) => u.id === verifiedUserId || String(u.email).toLowerCase() === verifiedEmail
+    (u: any) => u.id === verified.userId || String(u.email).toLowerCase() === verified.email
   );
   const { token, expiresAt } = createSignedUserToken({
-    userId: verifiedUserId,
-    email: verifiedEmail,
+    userId: verified.userId,
+    email: verified.email,
     role: storedUser?.role || 'individual',
     organizationId: storedUser?.organizationId || null,
   });
 
-  return res.json({ token, expiresAt, userId: verifiedUserId, email: verifiedEmail });
+  return res.json({ token, expiresAt, userId: verified.userId, email: verified.email });
 });
 
 app.get('/api/auth/admin-session', apiRateLimiter(60, 60000), (req, res) => {
@@ -810,7 +953,7 @@ app.get('/api/platform/bootstrap', apiRateLimiter(120, 60000), (req, res) => {
 });
 
 // Registers or updates a real non-admin user into the platform registry and issues a signed user session token
-app.post('/api/platform/users/register', apiRateLimiter(30, 60000), (req, res) => {
+app.post('/api/platform/users/register', apiRateLimiter(30, 60000), async (req, res) => {
   const body = req.body || {};
   const email = sanitizeInput(body.email, 140).toLowerCase();
   const fullName = sanitizeInput(body.fullName, 120);
@@ -827,7 +970,7 @@ app.post('/api/platform/users/register', apiRateLimiter(30, 60000), (req, res) =
     (u: any) => (u.email && String(u.email).toLowerCase() === email) || (body.id && u.id === body.id)
   );
 
-  // If updating an existing user record, require matching authenticated caller or superadmin
+  // Verify ownership when updating or claiming an existing user account
   if (existingIdx >= 0) {
     const auth = extractCallerAuth(req);
     const existing = store.users[existingIdx];
@@ -836,8 +979,15 @@ app.post('/api/platform/users/register', apiRateLimiter(30, 60000), (req, res) =
       (auth.isUser &&
         ((auth.userId && auth.userId === existing.id) ||
           (auth.email && auth.email.toLowerCase() === email)));
-    if (!isOwner && body.isProfileUpdate) {
-      return res.status(403).json({ error: 'Forbidden: cannot update another user profile.' });
+    let tokenVerified = false;
+    if (!isOwner && typeof body.supabaseAccessToken === 'string' && body.supabaseAccessToken.trim()) {
+      const sbUser = await verifySupabaseAccessToken(body.supabaseAccessToken.trim());
+      if (sbUser && sbUser.email === email) {
+        tokenVerified = true;
+      }
+    }
+    if (!isOwner && !tokenVerified) {
+      return res.status(403).json({ error: 'Forbidden: authenticated session required to access existing profile.' });
     }
   }
 
@@ -950,6 +1100,10 @@ app.post('/api/platform/users/register', apiRateLimiter(30, 60000), (req, res) =
   }
 
   writeStore(store);
+  if (matchingOrg) {
+    void syncOrganizationToSupabase(matchingOrg);
+  }
+  void syncProfileToSupabase(userRecord);
 
   const session = createSignedUserToken({
     userId: userRecord.id,
@@ -1090,10 +1244,155 @@ app.post('/api/platform/users/settings', apiRateLimiter(30, 60000), requireAuthe
       status: 'SUCCESS',
     });
     writeStore(store);
+    void syncProfileToSupabase(store.users[idx]);
+    if (settings.erasureRequestedAt) {
+      const latestErasure = store.intakeRequests.find(
+        (r: any) => r.type === 'erasure_request' && r.userId === store.users[idx].id
+      );
+      if (latestErasure) void syncCommercialIntakeToSupabase(latestErasure);
+    }
     return res.json({ saved: true, user: store.users[idx], settings: store.users[idx].settings });
   }
 
   return res.json({ saved: true, settings });
+});
+
+// POPIA Section 23 & GDPR Article 20 Data Portability Export for Authenticated User
+app.get('/api/platform/users/export', apiRateLimiter(20, 60000), requireAuthenticatedCaller, (req, res) => {
+  const caller = (req as any).callerAuth;
+  const store = readStore();
+  const targetUserId = caller.isAdmin && req.query.userId
+    ? sanitizeInput(req.query.userId, 80)
+    : caller.userId || '';
+  const targetEmail = (caller.isAdmin && req.query.email
+    ? sanitizeInput(req.query.email, 140)
+    : caller.email || ''
+  ).toLowerCase();
+
+  const userProfile = caller.isAdmin && !req.query.userId && !req.query.email
+    ? buildAdminProfilePayload()
+    : store.users.find(
+        (u: any) =>
+          (targetUserId && u.id === targetUserId) ||
+          (targetEmail && u.email && String(u.email).toLowerCase() === targetEmail)
+      ) || null;
+
+  const matchedUserId = userProfile?.id || targetUserId;
+  const assessments = store.assessmentResults.filter((r: any) => r.userId === matchedUserId);
+  const roadmaps = store.roadmaps[matchedUserId] || {};
+  const badges = store.verifiedBadges.filter(
+    (b: any) =>
+      b.userId === matchedUserId ||
+      (targetEmail && b.ownerEmail && String(b.ownerEmail).toLowerCase() === targetEmail)
+  );
+  const logs = store.securityLogs
+    .filter((l: any) => l.userId === matchedUserId || (targetEmail && String(l.actor).includes(targetEmail)))
+    .slice(0, 100);
+
+  appendSecurityLog(store, {
+    userId: matchedUserId,
+    actor: targetEmail || caller.email || 'user.export',
+    eventType: 'POPIA_PORTABILITY_EXPORT',
+    targetEntity: `profiles/${matchedUserId}`,
+    statutoryBasis: 'POPIA Section 23 & GDPR Article 20',
+    status: 'EXPORTED',
+  });
+  writeStore(store);
+
+  return res.json({
+    system: 'Vantage Psychometric & Career Intelligence Platform',
+    dataPrivacyCompliance: ['POPIA Act 4 2013', 'NDPA 2023', 'Kenya DPA 2019', 'GDPR Article 20'],
+    exportTimestamp: new Date().toISOString(),
+    profile: userProfile,
+    assessments,
+    roadmaps,
+    verifiedBadges: badges,
+    auditTrail: logs,
+  });
+});
+
+// Self-Service Right-to-Erasure Endpoint (POPIA Section 24 & GDPR Article 17)
+app.post('/api/platform/users/erasure', apiRateLimiter(10, 60000), requireAuthenticatedCaller, (req, res) => {
+  const caller = (req as any).callerAuth;
+  if (caller.isAdmin) {
+    return res.status(400).json({
+      error: 'Administrator accounts cannot be self-erased via candidate portal.',
+    });
+  }
+
+  const store = readStore();
+  const idx = store.users.findIndex(
+    (u: any) =>
+      (caller.userId && u.id === caller.userId) ||
+      (caller.email && u.email && String(u.email).toLowerCase() === caller.email.toLowerCase())
+  );
+
+  const targetId = idx >= 0 ? store.users[idx].id : caller.userId || '';
+  const nowIso = new Date().toISOString();
+  const referenceId = `ERASE-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+
+  if (idx >= 0) {
+    const originalEmail = store.users[idx].email;
+    const originalName = store.users[idx].fullName;
+    store.users[idx] = {
+      ...store.users[idx],
+      fullName: '[REDACTED_POPIA_ERASURE]',
+      email: `erased_${targetId.slice(0, 8)}@redacted.local`,
+      extractedSkills: [],
+      consentAccepted: false,
+      accountStatus: 'erased',
+      settings: {
+        ...(store.users[idx].settings || {}),
+        erasureRequestedAt: nowIso,
+      },
+    };
+    void syncProfileToSupabase(store.users[idx]);
+
+    const intakeItem = {
+      id: `in_${crypto.randomBytes(4).toString('hex')}`,
+      type: 'erasure_request',
+      referenceId,
+      title: `Self-Service Erasure Completed — ${originalName}`,
+      contactName: '[REDACTED]',
+      contactEmail: originalEmail,
+      organizationName: store.users[idx].organizationName || 'Independent Candidate',
+      country: store.users[idx].country,
+      userId: targetId,
+      status: 'resolved',
+      notes: 'Executed via authenticated self-service POPIA/GDPR erasure workflow.',
+      createdAt: nowIso,
+    };
+    store.intakeRequests.unshift(intakeItem);
+    void syncCommercialIntakeToSupabase(intakeItem);
+  }
+
+  if (targetId) {
+    store.sessionSummaries = store.sessionSummaries.map((s: any) =>
+      s.userId === targetId
+        ? { ...s, candidateName: '[REDACTED_POPIA_ERASURE]', sha256Checksum: '0000000000000000' }
+        : s
+    );
+    store.assessmentResults = store.assessmentResults.filter((r: any) => r.userId !== targetId);
+    delete store.roadmaps[targetId];
+    void purgeUserFromSupabase(targetId);
+  }
+
+  appendSecurityLog(store, {
+    userId: targetId,
+    actor: `user.${caller.email || targetId}`,
+    eventType: 'RIGHT_TO_ERASURE',
+    targetEntity: `profiles/${targetId} (Self-Service Cascade Purged)`,
+    recordDigest: '0000000000000000',
+    statutoryBasis: 'POPIA Section 24 & GDPR Art. 17',
+    status: 'PURGED',
+  });
+  writeStore(store);
+
+  return res.json({
+    erased: true,
+    referenceId,
+    erasedAt: nowIso,
+  });
 });
 
 // Fetches or saves persistent Career Roadmaps per user + occupation
@@ -1133,7 +1432,48 @@ app.post('/api/platform/roadmaps', apiRateLimiter(40, 60000), requireAuthenticat
   }
   store.roadmaps[userId][occupationId] = milestones.slice(0, 50);
   writeStore(store);
+  void syncRoadmapToSupabase(userId, occupationId, store.roadmaps[userId][occupationId]);
   return res.json({ saved: true, occupationId, milestones: store.roadmaps[userId][occupationId] });
+});
+
+// Retrieves saved assessment results & summaries scoped to the authenticated caller
+app.get('/api/platform/assessments', apiRateLimiter(60, 60000), requireAuthenticatedCaller, (req, res) => {
+  const caller = (req as any).callerAuth;
+  const store = readStore();
+
+  if (caller.isAdmin) {
+    return res.json({
+      assessments: store.assessmentResults.slice(0, 200),
+      summaries: store.sessionSummaries.slice(0, 200),
+    });
+  }
+
+  const ownAssessments = store.assessmentResults.filter((r: any) => r.userId === caller.userId);
+  const summaries =
+    caller.role === 'institution_admin' && caller.organizationId
+      ? store.sessionSummaries.filter(
+          (s: any) => s.userId === caller.userId || s.organizationId === caller.organizationId
+        )
+      : store.sessionSummaries.filter((s: any) => s.userId === caller.userId);
+
+  return res.json({
+    assessments: ownAssessments,
+    summaries,
+  });
+});
+
+app.get('/api/platform/assessments/:id', apiRateLimiter(60, 60000), requireAuthenticatedCaller, (req, res) => {
+  const caller = (req as any).callerAuth;
+  const assessmentId = sanitizeInput(req.params.id, 80);
+  const store = readStore();
+  const found = store.assessmentResults.find((r: any) => r.id === assessmentId);
+  if (!found) {
+    return res.status(404).json({ error: 'Assessment result not found.' });
+  }
+  if (!caller.isAdmin && found.userId !== caller.userId) {
+    return res.status(403).json({ error: 'Forbidden: cannot access another candidate assessment.' });
+  }
+  return res.json({ assessment: found });
 });
 
 // Records a completed real user assessment, updates organization seats & invitation completion
@@ -1234,6 +1574,7 @@ app.post('/api/platform/assessments', apiRateLimiter(30, 60000), requireAuthenti
   });
 
   writeStore(store);
+  void syncAssessmentResultToSupabase(safeResult);
   return res.json({ saved: true, sha256Checksum, summary });
 });
 
@@ -1290,7 +1631,92 @@ app.post('/api/platform/campaigns', apiRateLimiter(30, 60000), requireAuthentica
   });
 
   writeStore(store);
+  void syncCampaignToSupabase(normalized);
   return res.json({ campaign: normalized });
+});
+
+// Partial update or status change for an institutional campaign
+app.patch('/api/platform/campaigns/:id', apiRateLimiter(30, 60000), requireAuthenticatedCaller, (req, res) => {
+  const caller = (req as any).callerAuth;
+  if (!caller.isAdmin && caller.role !== 'institution_admin') {
+    return res.status(403).json({ error: 'Only Institutional Admins or Superadmins can update campaigns.' });
+  }
+  const campId = sanitizeInput(req.params.id, 80);
+  const store = readStore();
+  const idx = store.campaigns.findIndex((c: any) => c.id === campId);
+  if (idx < 0) {
+    return res.status(404).json({ error: 'Campaign not found.' });
+  }
+  const existing = store.campaigns[idx];
+  if (!caller.isAdmin && existing.organizationId !== caller.organizationId) {
+    return res.status(403).json({ error: 'Forbidden: campaign belongs to another tenant.' });
+  }
+
+  const patch = req.body || {};
+  const nextStatus = ['Draft', 'Active', 'Paused', 'Completed', 'Archived'].includes(patch.status)
+    ? patch.status
+    : existing.status;
+  const updated = {
+    ...existing,
+    name: patch.name ? sanitizeInput(patch.name, 140) : existing.name,
+    targetRole: patch.targetRole ? sanitizeInput(patch.targetRole, 120) : existing.targetRole,
+    deadline: patch.deadline ? sanitizeInput(patch.deadline, 30) : existing.deadline,
+    cutOffSten:
+      patch.cutOffSten !== undefined
+        ? Math.min(10, Math.max(1, Number(patch.cutOffSten) || existing.cutOffSten))
+        : existing.cutOffSten,
+    candidatesInvited:
+      patch.candidatesInvited !== undefined
+        ? Math.max(1, Number(patch.candidatesInvited) || existing.candidatesInvited)
+        : existing.candidatesInvited,
+    status: nextStatus,
+  };
+  updated.completionRate =
+    updated.candidatesInvited > 0
+      ? Number((((Number(updated.completed) || 0) / updated.candidatesInvited) * 100).toFixed(1))
+      : 0;
+
+  store.campaigns[idx] = updated;
+  appendSecurityLog(store, {
+    userId: caller.userId,
+    actor: `enterprise.${caller.email || 'console'}`,
+    eventType: 'CAMPAIGN_UPDATED',
+    targetEntity: `enterprise_campaigns/${campId} -> ${updated.status}`,
+    status: 'SUCCESS',
+  });
+  writeStore(store);
+  void syncCampaignToSupabase(updated);
+  return res.json({ campaign: updated });
+});
+
+// Delete / archive a campaign scoped to the authorized tenant
+app.delete('/api/platform/campaigns/:id', apiRateLimiter(30, 60000), requireAuthenticatedCaller, (req, res) => {
+  const caller = (req as any).callerAuth;
+  if (!caller.isAdmin && caller.role !== 'institution_admin') {
+    return res.status(403).json({ error: 'Only Institutional Admins or Superadmins can delete campaigns.' });
+  }
+  const campId = sanitizeInput(req.params.id, 80);
+  const store = readStore();
+  const existing = store.campaigns.find((c: any) => c.id === campId);
+  if (!existing) {
+    return res.status(404).json({ error: 'Campaign not found.' });
+  }
+  if (!caller.isAdmin && existing.organizationId !== caller.organizationId) {
+    return res.status(403).json({ error: 'Forbidden: campaign belongs to another tenant.' });
+  }
+
+  store.campaigns = store.campaigns.filter((c: any) => c.id !== campId);
+  store.invitations = store.invitations.filter((i: any) => i.campaignId !== campId);
+  appendSecurityLog(store, {
+    userId: caller.userId,
+    actor: `enterprise.${caller.email || 'console'}`,
+    eventType: 'CAMPAIGN_DELETED',
+    targetEntity: `enterprise_campaigns/${campId}`,
+    status: 'SUCCESS',
+  });
+  writeStore(store);
+  void deleteCampaignInSupabase(campId);
+  return res.json({ deleted: true, campaignId: campId });
 });
 
 // Campaign Invitations (Tokenized Candidate Assessment Links)
@@ -1374,8 +1800,42 @@ app.post('/api/platform/invitations', apiRateLimiter(30, 60000), requireAuthenti
     status: 'SUCCESS',
   });
   writeStore(store);
+  void syncCampaignToSupabase(camp);
+  for (const inv of created) {
+    void syncInvitationToSupabase(inv);
+  }
 
   return res.json({ invitations: created, campaign: camp });
+});
+
+// Revoke / remove a pending campaign invitation
+app.delete('/api/platform/invitations/:id', apiRateLimiter(30, 60000), requireAuthenticatedCaller, (req, res) => {
+  const caller = (req as any).callerAuth;
+  if (!caller.isAdmin && caller.role !== 'institution_admin') {
+    return res.status(403).json({ error: 'Only Institutional Admins can revoke campaign invitations.' });
+  }
+  const invId = sanitizeInput(req.params.id, 80);
+  const store = readStore();
+  const idx = store.invitations.findIndex((i: any) => i.id === invId);
+  if (idx < 0) {
+    return res.status(404).json({ error: 'Invitation not found.' });
+  }
+  const target = store.invitations[idx];
+  if (!caller.isAdmin && target.organizationId && target.organizationId !== caller.organizationId) {
+    return res.status(403).json({ error: 'Forbidden: invitation belongs to another tenant.' });
+  }
+
+  store.invitations.splice(idx, 1);
+  appendSecurityLog(store, {
+    userId: caller.userId,
+    actor: `enterprise.${caller.email || 'console'}`,
+    eventType: 'CAMPAIGN_INVITATION_REVOKED',
+    targetEntity: `campaign_invitations/${invId}`,
+    status: 'SUCCESS',
+  });
+  writeStore(store);
+  void deleteInvitationInSupabase(invId);
+  return res.json({ revoked: true, invitationId: invId });
 });
 
 app.get('/api/platform/invitations/verify/:token', apiRateLimiter(60, 60000), (req, res) => {
@@ -1395,8 +1855,13 @@ app.get('/api/platform/invitations/verify/:token', apiRateLimiter(60, 60000), (r
   });
 });
 
-// Live Anonymized Consented Telemetry Rollup for Government Analysts (B2G)
-app.get('/api/government/live-rollup', apiRateLimiter(60, 60000), (_req, res) => {
+// Live Anonymized Consented Telemetry Rollup for Government Analysts (B2G) with k-anonymity (k >= 5) protection
+app.get('/api/government/live-rollup', apiRateLimiter(60, 60000), (req, res) => {
+  const caller = extractCallerAuth(req);
+  const isPrivilegedAnalyst =
+    caller.isAdmin || (caller.isUser && caller.role === 'government_analyst');
+  const minKThreshold = isPrivilegedAnalyst ? 1 : 5;
+
   const store = readStore();
   const consented = store.assessmentResults.filter((r: any) => r.researchAnonymization !== false);
 
@@ -1421,19 +1886,30 @@ app.get('/api/government/live-rollup', apiRateLimiter(60, 60000), (_req, res) =>
     }
   });
 
-  const countries = Object.entries(byCountry).map(([countryName, agg]) => {
-    const sortedCodes = Object.entries(agg.hollandCounts).sort((a, b) => b[1] - a[1]);
-    return {
-      countryName,
-      assessedCandidates: agg.count,
-      avgCognitivePercentile: Math.round(agg.cogSum / Math.max(1, agg.count)),
-      avgEqScore: agg.eqCount > 0 ? Math.round(agg.eqSum / agg.eqCount) : null,
-      dominantHollandLetter: sortedCodes[0]?.[0] || 'I',
-    };
-  });
+  let suppressedSmallCohorts = 0;
+  const countries = Object.entries(byCountry)
+    .filter(([, agg]) => {
+      if (agg.count < minKThreshold) {
+        suppressedSmallCohorts += 1;
+        return false;
+      }
+      return true;
+    })
+    .map(([countryName, agg]) => {
+      const sortedCodes = Object.entries(agg.hollandCounts).sort((a, b) => b[1] - a[1]);
+      return {
+        countryName,
+        assessedCandidates: agg.count,
+        avgCognitivePercentile: Math.round(agg.cogSum / Math.max(1, agg.count)),
+        avgEqScore: agg.eqCount > 0 ? Math.round(agg.eqSum / agg.eqCount) : null,
+        dominantHollandLetter: sortedCodes[0]?.[0] || 'I',
+      };
+    });
 
   return res.json({
     totalConsentedAssessments: consented.length,
+    kAnonymityMinCohort: minKThreshold,
+    suppressedSmallCohorts,
     countries,
     generatedAt: new Date().toISOString(),
   });
@@ -1453,6 +1929,8 @@ app.get('/api/admin/telemetry', apiRateLimiter(30, 60000), requireAdminSession, 
     activeRateLimitBuckets: rateLimitMap.size,
     blockedAdminIps: Array.from(failedAdminLogins.values()).filter((r) => r.count >= 8).length,
     geminiConfigured: !!ai,
+    openaiConfigured: Boolean((process.env.OPENAI_API_KEY || '').trim()),
+    supabaseServiceRoleConfigured: isSupabaseAdminConfigured(),
     adminIdentity: ADMIN_EMAIL,
     storeCounts: {
       users: store.users.length,
@@ -1470,6 +1948,30 @@ app.get('/api/admin/state', apiRateLimiter(60, 60000), requireAdminSession, (_re
   const store = readStore();
   const { adminPasswordHash: _h, adminPasswordSalt: _s, ...safeStore } = store;
   res.json(safeStore);
+});
+
+app.get('/api/admin/audit-logs', apiRateLimiter(60, 60000), requireAdminSession, (req, res) => {
+  const eventFilter = sanitizeInput(req.query.eventType, 80).toUpperCase();
+  const search = sanitizeInput(req.query.search, 80).toLowerCase();
+  const limit = Math.min(300, Math.max(1, Number(req.query.limit) || 100));
+  const store = readStore();
+
+  let logs = Array.isArray(store.securityLogs) ? store.securityLogs : [];
+  if (eventFilter) {
+    logs = logs.filter((l: any) => String(l.eventType || '').toUpperCase().includes(eventFilter));
+  }
+  if (search) {
+    logs = logs.filter(
+      (l: any) =>
+        String(l.actor || '').toLowerCase().includes(search) ||
+        String(l.targetEntity || '').toLowerCase().includes(search) ||
+        String(l.eventType || '').toLowerCase().includes(search)
+    );
+  }
+  return res.json({
+    total: logs.length,
+    logs: logs.slice(0, limit),
+  });
 });
 
 app.post('/api/admin/profile', apiRateLimiter(30, 60000), requireAdminSession, (req, res) => {
@@ -1533,6 +2035,7 @@ app.post('/api/admin/users', apiRateLimiter(60, 60000), requireAdminSession, (re
   });
 
   writeStore(store);
+  void syncProfileToSupabase(normalized);
   res.json({ user: normalized });
 });
 
@@ -1575,6 +2078,8 @@ app.post('/api/admin/users/:id/erase', apiRateLimiter(30, 60000), requireAdminSe
   });
 
   writeStore(store);
+  void syncProfileToSupabase(store.users[idx]);
+  void purgeUserFromSupabase(targetId);
   res.json({ user: store.users[idx] });
 });
 
@@ -1601,6 +2106,7 @@ app.post('/api/admin/intake/:id/status', apiRateLimiter(40, 60000), requireAdmin
     status: 'SUCCESS',
   });
   writeStore(store);
+  void syncCommercialIntakeToSupabase(item);
   return res.json({ item, request: item });
 });
 
@@ -1632,6 +2138,7 @@ app.post('/api/admin/organizations', apiRateLimiter(60, 60000), requireAdminSess
   });
 
   writeStore(store);
+  void syncOrganizationToSupabase(normalized);
   res.json({ organization: normalized });
 });
 
@@ -1676,6 +2183,19 @@ app.post('/api/admin/sections', apiRateLimiter(60, 60000), requireAdminSession, 
   res.json({ sections: store.customSections });
 });
 
+app.post('/api/admin/sections/reset', apiRateLimiter(30, 60000), requireAdminSession, (_req, res) => {
+  const store = readStore();
+  store.customSections = null;
+  appendSecurityLog(store, {
+    actor: `admin.${ADMIN_EMAIL}`,
+    eventType: 'ADMIN_SECTIONS_RESET',
+    targetEntity: 'assessment_sections',
+    status: 'SUCCESS',
+  });
+  writeStore(store);
+  res.json({ reset: true, sections: null });
+});
+
 app.post('/api/admin/occupations', apiRateLimiter(60, 60000), requireAdminSession, (req, res) => {
   const occ = req.body;
   if (!occ || !occ.title || !occ.iscoCode) {
@@ -1697,6 +2217,7 @@ app.post('/api/admin/occupations', apiRateLimiter(60, 60000), requireAdminSessio
     status: 'SUCCESS',
   });
   writeStore(store);
+  void syncOccupationToSupabase(normalized);
   res.json({ occupation: normalized });
 });
 
@@ -1707,6 +2228,7 @@ app.post('/api/admin/occupations/bulk', apiRateLimiter(20, 60000), requireAdminS
   }
   const store = readStore();
   let importedCount = 0;
+  const importedRows: any[] = [];
   for (const occ of items.slice(0, 250)) {
     if (!occ?.title || !occ?.iscoCode) continue;
     const id = sanitizeInput(occ.id, 60) || `occ_${crypto.randomBytes(4).toString('hex')}`;
@@ -1736,6 +2258,7 @@ app.post('/api/admin/occupations/bulk', apiRateLimiter(20, 60000), requireAdminS
     const idx = store.occupations.findIndex((o: any) => o.id === id);
     if (idx >= 0) store.occupations[idx] = normalized;
     else store.occupations.unshift(normalized);
+    importedRows.push(normalized);
     importedCount += 1;
   }
 
@@ -1746,6 +2269,9 @@ app.post('/api/admin/occupations/bulk', apiRateLimiter(20, 60000), requireAdminS
     status: 'SUCCESS',
   });
   writeStore(store);
+  for (const row of importedRows) {
+    void syncOccupationToSupabase(row);
+  }
   return res.json({ importedCount, occupations: store.occupations });
 });
 
@@ -1760,6 +2286,7 @@ app.delete('/api/admin/occupations/:id', apiRateLimiter(60, 60000), requireAdmin
     status: 'SUCCESS',
   });
   writeStore(store);
+  void deleteOccupationInSupabase(occId);
   res.json({ deleted: true });
 });
 
@@ -1784,6 +2311,7 @@ app.post('/api/admin/campaigns', apiRateLimiter(60, 60000), requireAdminSession,
     status: 'SUCCESS',
   });
   writeStore(store);
+  void syncCampaignToSupabase(normalized);
   res.json({ campaign: normalized });
 });
 
@@ -1802,6 +2330,7 @@ app.post('/api/admin/gov-indicators', apiRateLimiter(60, 60000), requireAdminSes
     status: 'SUCCESS',
   });
   writeStore(store);
+  void syncGovIndicatorToSupabase(cleanCode, metrics);
   res.json({ countryCode: cleanCode, metrics });
 });
 
@@ -1812,10 +2341,12 @@ app.post('/api/admin/gov-indicators/bulk', apiRateLimiter(20, 60000), requireAdm
   }
   const store = readStore();
   let importedCount = 0;
+  const importedEntries: Array<[string, any]> = [];
   for (const [rawCode, metrics] of Object.entries<any>(payload)) {
     const cleanCode = sanitizeInput(rawCode, 40).toLowerCase().replace(/\s+/g, '_');
     if (!cleanCode || !metrics?.countryName) continue;
     store.govIndicators[cleanCode] = metrics;
+    importedEntries.push([cleanCode, metrics]);
     importedCount += 1;
   }
   appendSecurityLog(store, {
@@ -1825,6 +2356,9 @@ app.post('/api/admin/gov-indicators/bulk', apiRateLimiter(20, 60000), requireAdm
     status: 'SUCCESS',
   });
   writeStore(store);
+  for (const [code, metrics] of importedEntries) {
+    void syncGovIndicatorToSupabase(code, metrics);
+  }
   return res.json({ importedCount, govIndicators: store.govIndicators });
 });
 
@@ -1847,6 +2381,7 @@ app.post('/api/admin/dif-audits', apiRateLimiter(60, 60000), requireAdminSession
     status: audit.invarianceConfirmed ? 'INVARIANT' : 'REVIEW',
   });
   writeStore(store);
+  void syncDifAuditToSupabase(normalized);
   res.json({ audit: normalized });
 });
 
@@ -1874,16 +2409,47 @@ if (geminiApiKey) {
 }
 
 app.get('/api/health', apiRateLimiter(60, 60000), (_req, res) => {
+  const store = readStore();
+  const activeSlot = store?.visaKeyRotation?.activeSlot === 'secondary' ? 'secondary' : 'primary';
+  const visaCreds = getVisaCredentials(activeSlot);
+  const tremendousCreds = getTremendousCredentials();
+  const supabaseDiag = getSupabaseServerDiagnostics();
   res.json({
     status: 'ok',
     platform: 'Vantage Psychometric Platform',
     version: '1.3.0',
     geminiConfigured: !!ai,
+    openaiConfigured: Boolean((process.env.OPENAI_API_KEY || '').trim()),
+    supabaseServiceRoleConfigured: supabaseDiag.configured,
+    supabaseDiagnostics: supabaseDiag,
+    activePayoutProvider: tremendousCreds.configured
+      ? 'tremendous'
+      : visaCreds.configured
+        ? 'visa'
+        : 'tremendous_pending',
+    tremendousConfigured: tremendousCreds.configured,
+    tremendousEnvironment: tremendousCreds.environment,
+    tremendousDiagnostics: {
+      configured: tremendousCreds.configured,
+      environment: tremendousCreds.environment,
+      baseUrl: tremendousCreds.baseUrl,
+      keyPrefix: tremendousCreds.keyPrefix,
+      keySource: tremendousCreds.keySource,
+      containsUrlPlaceholder: tremendousCreds.containsUrlPlaceholder,
+    },
+    visaConfigured: visaCreds.configured,
+    visaAuthModes: {
+      mtlsConfigured: visaCreds.mtlsConfigured,
+      basicAuthConfigured: visaCreds.basicAuthConfigured,
+      xPayTokenConfigured: visaCreds.xPayTokenConfigured,
+      containsUrlPlaceholder: visaCreds.containsUrlPlaceholder,
+    },
     security: {
       headersEnforced: true,
       rateLimitingActive: true,
       hmacAdminSessions: true,
       scryptPasswordHashing: true,
+      csrfOriginGuard: true,
       payloadCap: '768kb',
       xssMitigation: 'active',
       dataSovereignty: ['POPIA', 'NDPA', 'GDPR', 'Kenya DPA'],
@@ -1910,15 +2476,49 @@ app.get('/api/security/posture', apiRateLimiter(30, 60000), (_req, res) => {
   });
 });
 
-app.get('/api/supabase/status', apiRateLimiter(60, 60000), (_req, res) => {
-  const supabaseUrl = process.env.VITE_SUPABASE_URL || 'https://xlsyepfvlwwwaovivlaw.supabase.co';
+app.get('/api/supabase/status', apiRateLimiter(60, 60000), async (req, res) => {
+  const supabaseUrl = (
+    process.env.SUPABASE_URL ||
+    process.env.VITE_SUPABASE_URL ||
+    'https://xlsyepfvlwwwaovivlaw.supabase.co'
+  )
+    .trim()
+    .replace(/\/+$/, '');
+  const diagnostics = getSupabaseServerDiagnostics();
+  const runLive = req.query.live === 'true' || req.query.live === '1';
+  const liveBridge = runLive ? await verifySupabaseAdminBridge() : undefined;
+
   res.json({
     connected: true,
+    serviceRoleConfigured: diagnostics.configured,
+    diagnostics,
+    ...(liveBridge ? { liveBridge } : {}),
     projectName: 'Vantage',
     projectId: 'xlsyepfvlwwwaovivlaw',
     projectUrl: supabaseUrl,
     authProvider: 'Supabase GoTrue (v2.x)',
     databaseEngine: 'PostgreSQL 15+ with Row Level Security (RLS)',
+    timestamp: new Date().toISOString(),
+  });
+});
+
+app.get('/api/admin/supabase/verify', apiRateLimiter(20, 60000), requireAdminSession, async (_req, res) => {
+  const report = await verifySupabaseAdminBridge();
+  return res.status(report.configured ? 200 : 400).json(report);
+});
+
+app.post('/api/admin/supabase/sync', apiRateLimiter(10, 60000), requireAdminSession, async (_req, res) => {
+  const store = readStore();
+  const hydrated = await hydrateStoreFromSupabase(store);
+  if (hydrated) {
+    writeStore(store);
+  }
+  const syncReport = await syncFullStoreToSupabase(store);
+  const bridge = await verifySupabaseAdminBridge();
+  return res.status(syncReport.configured ? 200 : 400).json({
+    ...syncReport,
+    hydratedFromSupabase: hydrated,
+    bridge,
     timestamp: new Date().toISOString(),
   });
 });
@@ -1993,8 +2593,9 @@ app.post('/api/commercial/institutional-checkout', apiRateLimiter(15, 60000), (r
   const transactionId = `VTG-TX-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
   const invoiceNumber = `INV-${new Date().getFullYear()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
   const issuedAt = new Date().toISOString();
+  const caller = extractCallerAuth(req);
 
-  store.intakeRequests.unshift({
+  const invoiceRecord = {
     id: `in_${crypto.randomBytes(4).toString('hex')}`,
     type: 'b2b_invoice',
     referenceId: transactionId,
@@ -2007,25 +2608,33 @@ app.post('/api/commercial/institutional-checkout', apiRateLimiter(15, 60000), (r
     amount,
     currency,
     paymentMethod: method || 'eft',
-    paymentStatus: method === 'gpay' ? 'settled' : 'pending',
-    status: method === 'gpay' ? 'resolved' : 'in_review',
+    paymentStatus: method === 'gpay' || method === 'google_pay' ? 'settled' : 'pending',
+    status: method === 'gpay' || method === 'google_pay' ? 'resolved' : 'in_review',
+    userId: caller.userId || null,
     notes: `Invoice ${invoiceNumber} provisioned for ${maxSeats.toLocaleString()} annual cohort seats.`,
     createdAt: issuedAt,
-  });
+  };
+  store.intakeRequests.unshift(invoiceRecord);
 
   appendSecurityLog(store, {
+    userId: caller.userId,
     actor: `billing.${billingEmail}`,
     eventType: 'COMMERCIAL_CHECKOUT_PROVISIONED',
     targetEntity: `organizations/${org.id} (${transactionId}, ${method || 'checkout'})`,
     status: 'SUCCESS',
   });
   writeStore(store);
+  void syncOrganizationToSupabase(org);
+  void syncCommercialIntakeToSupabase(invoiceRecord);
+
+  const checkoutProofToken = createCheckoutProofToken(transactionId, billingEmail);
 
   return res.json({
     status: 'provisioned',
     transactionId,
     invoiceNumber,
-    paymentStatus: method === 'gpay' ? 'settled' : 'pending',
+    checkoutProofToken,
+    paymentStatus: invoiceRecord.paymentStatus,
     institutionName,
     billingEmail,
     method,
@@ -2034,41 +2643,79 @@ app.post('/api/commercial/institutional-checkout', apiRateLimiter(15, 60000), (r
     maxSeats,
     licenseTier,
     organization: org,
+    invoice: {
+      invoiceNumber,
+      issuedAt,
+      paymentStatus: invoiceRecord.paymentStatus,
+    },
     issuedAt,
   });
 });
 
-// Commercial payment settlement callback / verification
+// Commercial payment settlement callback / verification (requires Superadmin, invoice owner, or signed checkoutProofToken)
 app.post('/api/commercial/payment-verify', apiRateLimiter(20, 60000), (req, res) => {
   const transactionId = sanitizeInput(req.body?.transactionId, 60);
-  const externalRef = sanitizeInput(req.body?.externalReference, 100);
+  const externalRef = sanitizeInput(req.body?.externalReference || req.body?.settlementReference, 100);
+  const checkoutProofToken = req.body?.checkoutProofToken;
   if (!transactionId) {
     return res.status(400).json({ error: 'transactionId is required.' });
   }
+
+  const caller = extractCallerAuth(req);
+  const hasValidProof = verifyCheckoutProofToken(checkoutProofToken, transactionId);
 
   const store = readStore();
   const inv = store.intakeRequests.find(
     (r: any) => r.type === 'b2b_invoice' && r.referenceId === transactionId
   );
   if (!inv) {
+    if (!caller.isAdmin && !hasValidProof) {
+      return res.status(401).json({ error: 'Unauthorized: settlement verification requires signed checkout proof or administrator authentication.' });
+    }
     return res.status(404).json({ error: 'Invoice transaction not found.' });
   }
 
-  inv.paymentStatus = 'verified';
-  inv.status = 'resolved';
+  const isOwnerCaller =
+    caller.isAdmin ||
+    (caller.isUser && caller.email && inv.contactEmail && caller.email.toLowerCase() === String(inv.contactEmail).toLowerCase());
+
+  if (!isOwnerCaller && !hasValidProof) {
+    return res.status(401).json({
+      error: 'Unauthorized: settlement verification requires signed checkout proof or administrator authentication.',
+    });
+  }
+
+  inv.paymentStatus = caller.isAdmin ? 'verified' : 'settled';
+  inv.status = caller.isAdmin ? 'resolved' : 'in_review';
   if (externalRef) {
-    inv.notes = `${inv.notes || ''} Verified Ref: ${externalRef}`.trim();
+    inv.notes = `${inv.notes || ''} Settlement Ref: ${externalRef}`.trim();
   }
 
   appendSecurityLog(store, {
-    actor: 'billing.settlement',
-    eventType: 'COMMERCIAL_PAYMENT_VERIFIED',
+    userId: caller.userId,
+    actor: caller.email ? `billing.${caller.email}` : 'billing.settlement',
+    eventType: caller.isAdmin ? 'COMMERCIAL_PAYMENT_VERIFIED' : 'COMMERCIAL_SETTLEMENT_SUBMITTED',
     targetEntity: `invoices/${transactionId}`,
-    status: 'VERIFIED',
+    status: caller.isAdmin ? 'VERIFIED' : 'SETTLED_PENDING_AUDIT',
   });
   writeStore(store);
+  void syncCommercialIntakeToSupabase(inv);
 
   return res.json({ verified: true, transactionId, paymentStatus: inv.paymentStatus });
+});
+
+// Scoped Commercial Intake & Invoice Lookup (Superadmin sees all; users see own email/userId records)
+app.get('/api/commercial/intake', apiRateLimiter(40, 60000), requireAuthenticatedCaller, (req, res) => {
+  const caller = (req as any).callerAuth;
+  const store = readStore();
+  const list = caller.isAdmin
+    ? store.intakeRequests
+    : store.intakeRequests.filter(
+        (r: any) =>
+          (caller.userId && r.userId === caller.userId) ||
+          (caller.email && r.contactEmail && String(r.contactEmail).toLowerCase() === caller.email.toLowerCase())
+      );
+  return res.json({ intakeRequests: list.slice(0, 100) });
 });
 
 // Commercial Government Consultation Request Intake -> persisted into intakeRequests & Audit Logs
@@ -2086,8 +2733,9 @@ app.post('/api/commercial/government-consultation', apiRateLimiter(15, 60000), (
   const store = readStore();
   const referenceId = `GOV-REQ-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
   const loggedAt = new Date().toISOString();
+  const caller = extractCallerAuth(req);
 
-  store.intakeRequests.unshift({
+  const govIntake = {
     id: `in_${crypto.randomBytes(4).toString('hex')}`,
     type: 'b2g_consultation',
     referenceId,
@@ -2098,11 +2746,14 @@ app.post('/api/commercial/government-consultation', apiRateLimiter(15, 60000), (
     country: country || 'Unspecified',
     volumeOrTier: 'National B2G Deployment',
     status: 'new',
+    userId: caller.userId || null,
     notes: scope || 'National youth/TVET labour intelligence consultation request.',
     createdAt: loggedAt,
-  });
+  };
+  store.intakeRequests.unshift(govIntake);
 
   appendSecurityLog(store, {
+    userId: caller.userId,
     actor: `gov.${governmentEmail}`,
     eventType: 'GOV_CONSULTATION_REQUEST',
     targetEntity: `${ministryOrAgency} (${country || 'Unspecified'}) [${referenceId}]`,
@@ -2110,6 +2761,7 @@ app.post('/api/commercial/government-consultation', apiRateLimiter(15, 60000), (
     status: 'LOGGED',
   });
   writeStore(store);
+  void syncCommercialIntakeToSupabase(govIntake);
 
   return res.json({
     status: 'logged',
@@ -2135,8 +2787,9 @@ app.post('/api/commercial/rfp', apiRateLimiter(15, 60000), (req, res) => {
   const store = readStore();
   const referenceId = `RFP-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
   const loggedAt = new Date().toISOString();
+  const caller = extractCallerAuth(req);
 
-  store.intakeRequests.unshift({
+  const rfpIntake = {
     id: `in_${crypto.randomBytes(4).toString('hex')}`,
     type: 'b2b_rfp',
     referenceId,
@@ -2146,11 +2799,14 @@ app.post('/api/commercial/rfp', apiRateLimiter(15, 60000), (req, res) => {
     organizationName,
     volumeOrTier: candidateVolume || 'Standard Cohort',
     status: 'new',
+    userId: caller.userId || null,
     notes: 'Enterprise licensing RFP submission.',
     createdAt: loggedAt,
-  });
+  };
+  store.intakeRequests.unshift(rfpIntake);
 
   appendSecurityLog(store, {
+    userId: caller.userId,
     actor: `b2b.${workEmail}`,
     eventType: 'B2B_RFP_REQUEST',
     targetEntity: `${organizationName} (${candidateVolume || 'Standard Cohort'}) [${referenceId}]`,
@@ -2158,6 +2814,7 @@ app.post('/api/commercial/rfp', apiRateLimiter(15, 60000), (req, res) => {
     status: 'LOGGED',
   });
   writeStore(store);
+  void syncCommercialIntakeToSupabase(rfpIntake);
 
   return res.json({
     status: 'logged',
@@ -2182,10 +2839,12 @@ app.post('/api/ai/extract-skills', apiRateLimiter(15, 60000), async (req, res) =
       });
     }
 
+    const groundingBrief = buildLaborMarketGroundingPrompt();
     const response = await ai.models.generateContent({
       model: 'gemini-4-hydrogen',
-      contents: `Extract verifiable professional skills, academic credentials summary, and relevant industry sectors from this candidate CV/transcript text:\n\n${documentText}`,
+      contents: `Extract verifiable professional skills, academic credentials summary, and high-growth industry sectors from this candidate CV/transcript text. Normalize technical/analytical capabilities against AI-augmented industry needs and high-demand African & global corridors:\n\n${documentText}`,
       config: {
+        systemInstruction: `You are Vantage's Workforce Taxonomy & Competency Extractor.\n${groundingBrief}\nRecognize both domain fundamentals and AI-augmented / digital-export capabilities.`,
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -2231,7 +2890,7 @@ app.post('/api/ai/extract-skills', apiRateLimiter(15, 60000), async (req, res) =
 // AI Career Intelligence deep analysis endpoint — strictly real Gemini output, zero fabricated fallbacks
 app.post('/api/ai/career-analysis', apiRateLimiter(20, 60000), async (req, res) => {
   try {
-    const { profile, assessmentScores, targetCareer } = req.body || {};
+    const { profile, assessmentScores, targetCareer, language: rawLanguage } = req.body || {};
 
     const safeTargetCareer = sanitizeInput(targetCareer, 120);
     if (!safeTargetCareer) {
@@ -2245,6 +2904,8 @@ app.post('/api/ai/career-analysis', apiRateLimiter(20, 60000), async (req, res) 
       });
     }
 
+    const langCode = String(rawLanguage || 'en').toLowerCase();
+    const languageName = langCode === 'fr' ? 'French' : langCode === 'pt' ? 'Portuguese' : 'English';
     const safeEducation = sanitizeInput(profile?.educationalBackground || profile?.education, 80) || 'Not specified';
     const safeStatus = sanitizeInput(profile?.currentStatus || profile?.status, 80) || 'Not specified';
     const safeCountry = sanitizeInput(profile?.country, 50) || 'Not specified';
@@ -2253,48 +2914,101 @@ app.post('/api/ai/career-analysis', apiRateLimiter(20, 60000), async (req, res) 
     const safeCognitive = Number.isFinite(rawCog) ? Math.min(99, Math.max(1, rawCog)) : 50;
     const safeEq = Number(assessmentScores?.emotionalCompetencies?.overallPct);
     const safeSkills = Array.isArray(profile?.extractedSkills) ? profile.extractedSkills.slice(0, 12).join(', ') : '';
+    const measuredSkills = Array.isArray(assessmentScores?.skills)
+      ? assessmentScores.skills.slice(0, 8).map((s: any) => `${s.name}: ${s.level}%`).join(', ')
+      : '';
+    const aiReadiness = assessmentScores?.aiIndustrialAlignment?.overallReadinessPct;
+    const aiBand = sanitizeInput(assessmentScores?.aiIndustrialAlignment?.alignmentBand, 60);
 
-    const prompt = `You are the AI Career Intelligence Engine for Vantage, an enterprise-grade psychometric platform with an Africa-first strategy.
-Analyze the following candidate assessment evidence and provide an explainable, evidence-backed career evaluation:
+    const groundingBrief = buildLaborMarketGroundingPrompt();
+
+    const prompt = `Write all text fields strictly in ${languageName}.
+Analyze the following candidate psychometric profile for the target occupation "${safeTargetCareer}" and evaluate how it aligns with both current AI-driven industrial transformation and African/global youth labor market realities.
 
 Candidate Background:
 - Educational Level: ${safeEducation}
 - Current Status: ${safeStatus}
 - Country/Region: ${safeCountry}
-${safeSkills ? `- Verified Skills: ${safeSkills}` : ''}
+${safeSkills ? `- Verified CV Skills: ${safeSkills}` : ''}
+${measuredSkills ? `- Measured Workplace Skills: ${measuredSkills}` : ''}
 
 Psychometric Evidence:
 - Primary Holland Code: ${safeHolland}
 - Cognitive Aptitude Percentile: ${safeCognitive}%
 ${Number.isFinite(safeEq) ? `- Emotional & Social Competency Index: ${safeEq}%` : ''}
-- Target Career under evaluation: ${safeTargetCareer}
-
-Provide a rigorous, scientifically grounded JSON response adhering to this structure:
-{
-  "traceableFitExplanation": "String explaining specifically how candidate's traits and Holland interests correlate with the occupation requirements",
-  "psychometricCongruency": {
-    "riasecAlignment": "High / Moderate / Developing",
-    "traitCompatibility": "Explanation of Big Five trait fit",
-    "cognitiveSuitability": "Assessment of cognitive demands vs test performance"
-  },
-  "africanMarketOutlook": {
-    "growthTier": "High Growth / Stable / Transformational",
-    "topHubs": ["City 1", "City 2"],
-    "economicDrivers": "Key sectors driving demand in African economies"
-  },
-  "actionableRoadmap": [
-    { "phase": "0-6 Months", "milestone": "Short description", "keySkills": ["Skill 1", "Skill 2"] },
-    { "phase": "6-18 Months", "milestone": "Medium-term milestone", "keySkills": ["Skill 3"] }
-  ],
-  "disclaimer": "This analysis translates measured psychometric evidence and labour-market trends into guidance and must not be used as the sole determinant for high-stakes employment or educational exclusion."
-}
-Only return valid raw JSON.`;
+${Number.isFinite(aiReadiness) ? `- AI-Industrial Alignment Index: ${aiReadiness}% (${aiBand})` : ''}
+- Target Career under evaluation: ${safeTargetCareer}`;
 
     const response = await ai.models.generateContent({
       model: 'gemini-4-hydrogen',
       contents: prompt,
       config: {
+        systemInstruction: `You are the Career & Labor-Market Intelligence Engine for Vantage, an Africa-first, globally calibrated psychometric platform.\n${groundingBrief}\nTranslate psychometric evidence honestly into AI-era positioning and concrete pathways that overcome youth unemployment and formal-job scarcity.`,
         responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            traceableFitExplanation: { type: Type.STRING },
+            psychometricCongruency: {
+              type: Type.OBJECT,
+              properties: {
+                riasecAlignment: { type: Type.STRING },
+                traitCompatibility: { type: Type.STRING },
+                cognitiveSuitability: { type: Type.STRING },
+              },
+              required: ['riasecAlignment', 'traitCompatibility', 'cognitiveSuitability'],
+            },
+            aiIndustrialImpact: {
+              type: Type.OBJECT,
+              properties: {
+                augmentationFitPct: { type: Type.INTEGER },
+                automationResilienceRating: { type: Type.STRING },
+                humanAiEdge: { type: Type.STRING },
+                roleTransformationOutlook: { type: Type.STRING },
+                displacementMitigation: { type: Type.STRING },
+              },
+              required: [
+                'augmentationFitPct',
+                'automationResilienceRating',
+                'humanAiEdge',
+                'roleTransformationOutlook',
+                'displacementMitigation',
+              ],
+            },
+            africanMarketOutlook: {
+              type: Type.OBJECT,
+              properties: {
+                growthTier: { type: Type.STRING },
+                topHubs: { type: Type.ARRAY, items: { type: Type.STRING } },
+                economicDrivers: { type: Type.STRING },
+                youthEmploymentStrategy: { type: Type.STRING },
+              },
+              required: ['growthTier', 'topHubs', 'economicDrivers', 'youthEmploymentStrategy'],
+            },
+            actionableRoadmap: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  phase: { type: Type.STRING },
+                  milestone: { type: Type.STRING },
+                  focus: { type: Type.STRING },
+                  keySkills: { type: Type.ARRAY, items: { type: Type.STRING } },
+                },
+                required: ['phase', 'milestone', 'focus', 'keySkills'],
+              },
+            },
+            disclaimer: { type: Type.STRING },
+          },
+          required: [
+            'traceableFitExplanation',
+            'psychometricCongruency',
+            'aiIndustrialImpact',
+            'africanMarketOutlook',
+            'actionableRoadmap',
+            'disclaimer',
+          ],
+        },
       },
     });
 
@@ -2445,7 +3159,7 @@ app.post('/api/badges/generate', apiRateLimiter(15, 60000), async (req, res) => 
     const originBase = resolveSafeVerificationOrigin(body.origin, req);
     const verificationUrl = `${originBase}/?verify=${encodeURIComponent(verificationId)}`;
 
-    const credentialBrief = `Write in ${languageName}. Generate an authoritative psychometric credential badge summary for a candidate who successfully completed the full 6-module Vantage Psychometric Battery (Five-Factor Personality, Holland RIASEC Interests, General Cognitive Aptitude, Workplace Skills, Career Values, and Emotional Competencies).
+    const credentialBrief = `Write in ${languageName}. Generate an authoritative psychometric credential badge summary for a candidate who successfully completed the full 6-module Vantage Psychometric Battery (Five-Factor Personality, Holland RIASEC Interests, General Cognitive Aptitude, Workplace Skills, Career Values, and Emotional Competencies), calibrated for modern AI-transformed industries and competitive African and global talent markets.
 
 Candidate Summary:
 - Candidate Name: ${candidateName}
@@ -2460,9 +3174,9 @@ ${topCareerTitle ? `- Aligned Career Pathway: ${topCareerTitle}` : ''}
 
 Constraints:
 - Strictly write in ${languageName}.
-- Never mention "AI", "artificial intelligence", "Gemini", or "OpenAI" anywhere in the output.
+- Never mention "Gemini" or "OpenAI" or "AI-generated" anywhere in the output. Emphasize readiness for high-growth, technology-forward African and global economies.
 - successTitle: A crisp 4-7 word executive achievement title (e.g. "Verified Psychometric Excellence Credential").
-- successDescription: A compelling, human-centric 2-sentence professional summary suitable for employers, universities, and formal certification PDFs.
+- successDescription: A compelling 2-sentence professional summary suitable for employers, universities, and formal certification PDFs.
 - socialPostCopy: A first-person professional LinkedIn/social announcement (2-3 sentences) highlighting the achievement without including any URL (the verification URL will be appended cleanly in the UI).
 - competencyHighlights: Exactly 3 short 2-4 word verified strength phrases.`;
 
@@ -2541,11 +3255,14 @@ Constraints:
       .slice(0, 20)
       .toUpperCase();
 
+    const caller = extractCallerAuth(req);
     const badgeRecord = {
       verificationId,
       verificationUrl,
       digest,
       issuedAt,
+      userId: caller.userId || null,
+      ownerEmail: caller.email || null,
       language,
       candidateName,
       country: country || 'Global',
@@ -2572,6 +3289,7 @@ Constraints:
     }
 
     appendSecurityLog(store, {
+      userId: caller.userId,
       actor: candidateName,
       eventType: 'VANTAGE_SUCCESS_BADGE_ISSUED',
       targetEntity: `badges/${verificationId} (${hollandCode})`,
@@ -2580,8 +3298,10 @@ Constraints:
       status: 'VERIFIED',
     });
     writeStore(store);
+    void syncVerifiedBadgeToSupabase(badgeRecord);
 
-    return res.json({ badge: badgeRecord });
+    const { ownerEmail: _omitEmail, ...publicBadge } = badgeRecord;
+    return res.json({ badge: publicBadge });
   } catch (error: any) {
     console.error('Error issuing Vantage Success Badge:', error?.message || error);
     return res.status(502).json({
@@ -2591,16 +3311,37 @@ Constraints:
   }
 });
 
-app.get('/api/badges/verify/:verificationId', apiRateLimiter(60, 60000), (req, res) => {
+// Lists issued Vantage Success Badges belonging to the authenticated caller (or all for Superadmin)
+app.get('/api/badges', apiRateLimiter(60, 60000), requireAuthenticatedCaller, (req, res) => {
+  const caller = (req as any).callerAuth;
+  const store = readStore();
+  const badges = caller.isAdmin
+    ? store.verifiedBadges
+    : store.verifiedBadges.filter(
+        (b: any) =>
+          (caller.userId && b.userId === caller.userId) ||
+          (caller.email && b.ownerEmail && String(b.ownerEmail).toLowerCase() === caller.email.toLowerCase())
+      );
+
+  return res.json({
+    badges: badges.map(({ ownerEmail: _omit, ...rest }: any) => rest),
+  });
+});
+
+app.get('/api/badges/verify/:verificationId', apiRateLimiter(60, 60000), async (req, res) => {
   const verificationId = sanitizeInput(req.params.verificationId, 60).toUpperCase();
   if (!verificationId) {
     return res.status(400).json({ verified: false, error: 'Verification ID is required.' });
   }
 
   const store = readStore();
-  const found = store.verifiedBadges.find(
+  let found = store.verifiedBadges.find(
     (b: any) => String(b.verificationId).toUpperCase() === verificationId
   );
+
+  if (!found) {
+    found = await verifyBadgeFromSupabase(verificationId);
+  }
 
   if (!found) {
     return res.status(404).json({
@@ -2636,6 +3377,217 @@ app.get('/api/badges/verify/:verificationId', apiRateLimiter(60, 60000), (req, r
   });
 });
 
+// Mount Tremendous Payouts & Institutional Treasury Gateway (/api/tremendous/*)
+app.use(
+  '/api/tremendous',
+  createTremendousRouter({
+    apiRateLimiter,
+    requireAuthenticatedCaller,
+    readStore,
+    writeStore,
+    appendSecurityLog,
+    sanitizeInput,
+  })
+);
+
+// Mount Visa Developer Sandbox Gateway (/api/visa/*)
+app.use(
+  '/api/visa',
+  createVisaRouter({
+    apiRateLimiter,
+    requireAuthenticatedCaller,
+    readStore,
+    writeStore,
+    appendSecurityLog,
+    sanitizeInput,
+    onVisaTxRecorded: (tx) => {
+      void syncVisaTransactionToSupabase(tx);
+    },
+    onVisaRotationUpdated: (state) => {
+      void syncVisaRotationToSupabase(state);
+    },
+  })
+);
+
+function escapeHtmlAttr(value: string): string {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getRequestOrigin(req: express.Request): string {
+  if (process.env.APP_URL) {
+    return process.env.APP_URL.replace(/\/+$/, '');
+  }
+  const protoHeader = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'https';
+  const proto = protoHeader.split(',')[0].trim();
+  const hostHeader = (req.headers['x-forwarded-host'] as string) || req.get('host') || 'localhost:3000';
+  const host = hostHeader.split(',')[0].trim();
+  return `${proto}://${host}`;
+}
+
+function injectRouteSeoIntoHtml(
+  html: string,
+  pathname: string,
+  search: string,
+  origin: string
+): string {
+  const parsed = parseLocationToRoute(pathname, search);
+  const seo = resolveSeoMetadata(parsed, origin, 'en');
+  const ogImageUrl = `${origin}/og-image.jpg`;
+
+  let out = html;
+  out = out.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtmlAttr(seo.title)}</title>`);
+  out = out.replace(
+    /<meta\s+name="description"[\s\S]*?\/>/i,
+    `<meta name="description" content="${escapeHtmlAttr(seo.description)}" />`
+  );
+  out = out.replace(
+    /<meta\s+name="keywords"[\s\S]*?\/>/i,
+    `<meta name="keywords" content="${escapeHtmlAttr(seo.keywords)}" />`
+  );
+  out = out.replace(
+    /<meta\s+name="robots"[\s\S]*?\/>/i,
+    `<meta name="robots" content="${escapeHtmlAttr(seo.robots)}" />`
+  );
+  out = out.replace(
+    /<meta\s+name="googlebot"[\s\S]*?\/>/i,
+    `<meta name="googlebot" content="${escapeHtmlAttr(seo.robots)}" />`
+  );
+  out = out.replace(
+    /<meta\s+property="og:type"[\s\S]*?\/>/i,
+    `<meta property="og:type" content="${escapeHtmlAttr(seo.ogType)}" />`
+  );
+  out = out.replace(
+    /<meta\s+property="og:title"[\s\S]*?\/>/i,
+    `<meta property="og:title" content="${escapeHtmlAttr(seo.title)}" />`
+  );
+  out = out.replace(
+    /<meta\s+property="og:description"[\s\S]*?\/>/i,
+    `<meta property="og:description" content="${escapeHtmlAttr(seo.description)}" />`
+  );
+  out = out.replace(
+    /<meta\s+property="og:url"[\s\S]*?\/>/i,
+    `<meta property="og:url" content="${escapeHtmlAttr(seo.canonicalUrl)}" />`
+  );
+  out = out.replace(
+    /<meta\s+property="og:image"\s+content="[^"]*"\s*\/>/i,
+    `<meta property="og:image" content="${escapeHtmlAttr(ogImageUrl)}" />`
+  );
+  out = out.replace(
+    /<meta\s+name="twitter:title"[\s\S]*?\/>/i,
+    `<meta name="twitter:title" content="${escapeHtmlAttr(seo.title)}" />`
+  );
+  out = out.replace(
+    /<meta\s+name="twitter:description"[\s\S]*?\/>/i,
+    `<meta name="twitter:description" content="${escapeHtmlAttr(seo.description)}" />`
+  );
+  out = out.replace(
+    /<meta\s+name="twitter:image"[\s\S]*?\/>/i,
+    `<meta name="twitter:image" content="${escapeHtmlAttr(ogImageUrl)}" />`
+  );
+
+  const canonicalAndHreflangTags = [
+    `<link rel="canonical" href="${escapeHtmlAttr(seo.canonicalUrl)}" />`,
+    `<link rel="alternate" hreflang="x-default" href="${escapeHtmlAttr(seo.canonicalUrl)}" />`,
+    `<link rel="alternate" hreflang="en" href="${escapeHtmlAttr(seo.canonicalUrl)}" />`,
+    `<link rel="alternate" hreflang="fr" href="${escapeHtmlAttr(seo.canonicalUrl)}" />`,
+    `<link rel="alternate" hreflang="pt" href="${escapeHtmlAttr(seo.canonicalUrl)}" />`,
+  ].join('\n    ');
+
+  out = out.replace(/<\/head>/i, `    ${canonicalAndHreflangTags}\n  </head>`);
+
+  return out;
+}
+
+// Dynamic Search Engine Crawler Directives (/robots.txt)
+app.get('/robots.txt', (req, res) => {
+  const origin = getRequestOrigin(req);
+  res.type('text/plain; charset=utf-8');
+  res.send(
+    [
+      'User-agent: *',
+      'Allow: /',
+      'Disallow: /api/',
+      'Disallow: /admin',
+      'Disallow: /settings',
+      'Disallow: /profile/edit',
+      'Disallow: /assessments/session',
+      'Disallow: /security-audit',
+      `Sitemap: ${origin}/sitemap.xml`,
+      '',
+    ].join('\n')
+  );
+});
+
+// Dynamic XML Sitemap (/sitemap.xml) covering all canonical public pages & research essays
+app.get('/sitemap.xml', (req, res) => {
+  const origin = getRequestOrigin(req);
+  const lastmod = new Date().toISOString().split('T')[0];
+  const entries = getPublicSitemapEntries();
+
+  const urlNodes = entries
+    .map((entry) => {
+      const fullLoc = `${origin}${entry.path}`;
+      const escapedLoc = escapeHtmlAttr(fullLoc);
+      return [
+        '  <url>',
+        `    <loc>${escapedLoc}</loc>`,
+        `    <lastmod>${lastmod}</lastmod>`,
+        `    <changefreq>${entry.changefreq}</changefreq>`,
+        `    <priority>${entry.priority.toFixed(2)}</priority>`,
+        `    <xhtml:link rel="alternate" hreflang="x-default" href="${escapedLoc}" />`,
+        `    <xhtml:link rel="alternate" hreflang="en" href="${escapedLoc}" />`,
+        `    <xhtml:link rel="alternate" hreflang="fr" href="${escapedLoc}" />`,
+        `    <xhtml:link rel="alternate" hreflang="pt" href="${escapedLoc}" />`,
+        '  </url>',
+      ].join('\n');
+    })
+    .join('\n');
+
+  const xml = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">',
+    urlNodes,
+    '</urlset>',
+  ].join('\n');
+
+  res.type('application/xml; charset=utf-8');
+  res.send(xml);
+});
+
+// Canonical Redirect Middleware for Legacy/Shortcut URLs (301 Permanent Redirects)
+app.use((req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  if (
+    req.path.startsWith('/api/') ||
+    req.path.startsWith('/assets/') ||
+    req.path.startsWith('/@') ||
+    req.path.startsWith('/src/') ||
+    req.path.startsWith('/node_modules/') ||
+    req.path.includes('.') ||
+    req.path === '/robots.txt' ||
+    req.path === '/sitemap.xml'
+  ) {
+    return next();
+  }
+
+  const queryStr = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
+  const parsed = parseLocationToRoute(req.path, queryStr);
+  if (parsed.wasRedirectAlias && parsed.canonicalPath !== req.path) {
+    const incomingParams = new URLSearchParams(queryStr);
+    const inviteToken = incomingParams.get('invite');
+    const redirectTarget = inviteToken
+      ? `${parsed.canonicalPath}?invite=${encodeURIComponent(inviteToken)}`
+      : parsed.canonicalPath;
+    return res.redirect(301, redirectTarget);
+  }
+  return next();
+});
+
 // Start server
 async function startServer() {
   const PORT = process.env.PORT || 3000;
@@ -2646,16 +3598,69 @@ async function startServer() {
       server: { middlewareMode: true },
       appType: 'spa',
     });
+
+    app.use(async (req, res, next) => {
+      if (
+        req.method !== 'GET' ||
+        req.path.startsWith('/api/') ||
+        req.path.startsWith('/@') ||
+        req.path.startsWith('/src/') ||
+        req.path.startsWith('/node_modules/') ||
+        req.path.includes('.')
+      ) {
+        return next();
+      }
+
+      try {
+        const rawHtml = fs.readFileSync(path.resolve(__dirname, 'index.html'), 'utf-8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+        const searchStr = req.originalUrl.includes('?')
+          ? req.originalUrl.slice(req.originalUrl.indexOf('?'))
+          : '';
+        const injected = injectRouteSeoIntoHtml(
+          transformed,
+          req.path,
+          searchStr,
+          getRequestOrigin(req)
+        );
+        res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(injected);
+      } catch (err) {
+        return next(err);
+      }
+    });
+
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(path.resolve(__dirname, 'dist')));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir, { index: false }));
+    app.get('*', (req, res) => {
+      const distIndex = fs.readFileSync(path.join(distDir, 'index.html'), 'utf-8');
+      const searchStr = req.originalUrl.includes('?')
+        ? req.originalUrl.slice(req.originalUrl.indexOf('?'))
+        : '';
+      const injected = injectRouteSeoIntoHtml(
+        distIndex,
+        req.path,
+        searchStr,
+        getRequestOrigin(req)
+      );
+      res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).send(injected);
     });
   }
 
   app.listen(Number(PORT), '0.0.0.0', () => {
     console.log(`Vantage Enterprise Platform running on http://0.0.0.0:${PORT}`);
+    if (isSupabaseAdminConfigured()) {
+      const store = readStore();
+      void hydrateStoreFromSupabase(store).then((hydrated) => {
+        if (hydrated) writeStore(store);
+      });
+      void verifySupabaseAdminBridge().then((bridge) => {
+        console.log(
+          `[Startup] Supabase Admin Bridge: configured=${bridge.configured}, reachable=${bridge.reachable}, schemaReady=${bridge.schemaReady}`
+        );
+      });
+    }
   });
 }
 

@@ -7,12 +7,13 @@
 
 import React from 'react';
 import { BlogArticle, getLocalizedBlogArticles } from '../../data/blogArticles';
+import { buildViewPath } from '../../services/routeRegistry';
 import { useI18n } from '../../services/i18nContext';
 
 interface ArticleReaderPageProps {
   article: BlogArticle | null;
   onBack: () => void;
-  onNavigate: (view: string) => void;
+  onNavigate: (view: string, opts?: { article?: BlogArticle }) => void;
 }
 
 export const ArticleReaderPage: React.FC<ArticleReaderPageProps> = ({
@@ -21,31 +22,64 @@ export const ArticleReaderPage: React.FC<ArticleReaderPageProps> = ({
   onNavigate,
 }) => {
   const { language, tr } = useI18n();
+  const allLocalizedArticles = getLocalizedBlogArticles(language);
   const localizedArticle = article
-    ? getLocalizedBlogArticles(language).find((a) => a.id === article.id) || article
+    ? allLocalizedArticles.find((a) => a.id === article.id) || article
     : null;
 
   if (!localizedArticle) {
     return (
-      <div className="w-full px-6 sm:px-10 lg:px-16 py-16 flex items-center justify-center">
-        <div className="w-full max-w-lg bg-slate-900 rounded-2xl p-8 text-center space-y-4 shadow-2xl">
-          <h1 className="text-xl font-bold text-white">
-            {tr('No Publication Selected', 'Aucune publication sélectionnée', 'Nenhuma publicação selecionada')}
-          </h1>
-          <p className="text-xs text-slate-400">
-            {tr(
-              'Choose one of the scientific essays on the platform overview to read the complete paper.',
-              'Choisissez l’un des essais scientifiques depuis l’accueil de la plateforme pour lire l’article complet.',
-              'Escolha um dos ensaios científicos na visão geral da plataforma para ler o artigo completo.'
-            )}
-          </p>
-          <button
-            type="button"
-            onClick={onBack}
-            className="px-5 py-2.5 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors"
-          >
-            {tr('← Back to Overview', '← Retour à l’accueil', '← Voltar à Visão Geral')}
-          </button>
+      <div className="w-full px-6 sm:px-10 lg:px-16 py-12">
+        <div className="max-w-5xl mx-auto space-y-8 text-left">
+          <div className="bg-slate-900/70 rounded-2xl p-6 sm:p-8 flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-2">
+              <span className="text-xs font-mono text-teal-400 uppercase tracking-widest block">
+                {tr('Vantage Scientific Publications', 'Publications scientifiques Vantage', 'Publicações Científicas Vantage')}
+              </span>
+              <h1 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight">
+                {tr('Research & Psychometric Whitepapers', 'Recherche & Livres Blancs Psychométriques', 'Investigação e Artigos Psicométricos')}
+              </h1>
+            </div>
+            <button
+              type="button"
+              onClick={onBack}
+              className="px-4 py-2 text-xs font-semibold text-slate-200 bg-slate-900 hover:bg-slate-800 rounded-xl transition-colors"
+            >
+              {tr('← Back', '← Retour', '← Voltar')}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {allLocalizedArticles.map((item) => {
+              const href = `/research/${item.slug}`;
+              return (
+                <a
+                  key={item.id}
+                  href={href}
+                  onClick={(e) => {
+                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                      e.preventDefault();
+                      onNavigate('article', { article: item });
+                    }
+                  }}
+                  className="bg-slate-900 hover:bg-slate-850 rounded-2xl p-6 space-y-3 transition-colors group block"
+                >
+                  <div className="flex items-center gap-2 text-xs text-teal-400 font-mono">
+                    <span>{item.category}</span>
+                    <span>·</span>
+                    <span className="text-slate-400">{item.readTime}</span>
+                  </div>
+                  <h2 className="text-lg font-bold text-white group-hover:text-teal-300 transition-colors">
+                    {item.title}
+                  </h2>
+                  <p className="text-xs text-slate-300 leading-relaxed">{item.summary}</p>
+                  <span className="inline-block text-xs font-semibold text-teal-400 pt-1">
+                    {tr('Read Paper →', 'Lire l’article →', 'Ler Artigo →')}
+                  </span>
+                </a>
+              );
+            })}
+          </div>
         </div>
       </div>
     );
@@ -66,7 +100,18 @@ export const ArticleReaderPage: React.FC<ArticleReaderPageProps> = ({
                 {tr('← Back', '← Retour', '← Voltar')}
               </button>
               <span aria-hidden="true">/</span>
-              <span>{localizedArticle.category}</span>
+              <a
+                href="/research"
+                onClick={(e) => {
+                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                    e.preventDefault();
+                    onNavigate('article', { article: undefined });
+                  }
+                }}
+                className="hover:underline"
+              >
+                {localizedArticle.category}
+              </a>
               <span aria-hidden="true">·</span>
               <span>{localizedArticle.readTime}</span>
               <span aria-hidden="true">·</span>
@@ -140,16 +185,21 @@ export const ArticleReaderPage: React.FC<ArticleReaderPageProps> = ({
             onClick={onBack}
             className="text-xs text-slate-400 hover:text-white transition-colors order-2 sm:order-1"
           >
-            {tr('← Return to Scientific Publications', '← Retour aux publications scientifiques', '← Voltar às Publicações Científicas')}
+            {tr('← Return to Previous Page', '← Retour à la page précédente', '← Voltar à Página Anterior')}
           </button>
 
-          <button
-            type="button"
-            onClick={() => onNavigate(localizedArticle.relatedAction.targetView)}
-            className="px-6 py-3 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors shadow-sm order-1 sm:order-2"
+          <a
+            href={buildViewPath(localizedArticle.relatedAction.targetView)}
+            onClick={(e) => {
+              if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                e.preventDefault();
+                onNavigate(localizedArticle.relatedAction.targetView);
+              }
+            }}
+            className="px-6 py-3 text-xs font-semibold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors shadow-sm order-1 sm:order-2 inline-block"
           >
             {localizedArticle.relatedAction.label} →
-          </button>
+          </a>
         </div>
       </div>
     </article>

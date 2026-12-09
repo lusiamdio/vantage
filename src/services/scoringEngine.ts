@@ -566,9 +566,11 @@ export function calculatePsychometricScores(
 
   // 5. Workplace Skills (strictly derived from attempted skills & attempted sub-domains)
   const skillLabelMap: Record<string, string> = {
-    critical_thinking: 'Critical Problem Solving',
+    critical_thinking: 'Critical Algorithmic & Strategic Verification',
     digital_literacy: 'Digital & Cloud Systems Literacy',
     leadership: 'Strategic Leadership & Vision',
+    ai_workflow_fluency: 'AI Workflow Orchestration & Governance',
+    industrial_agility: 'Adaptive AI-Industrial & Global Agility',
   };
 
   const mapReadiness = (level: number): WorkplaceSkillScore['readiness'] => {
@@ -648,7 +650,7 @@ export function calculatePsychometricScores(
     id: `res_${Date.now()}`,
     userId,
     completedAt: new Date().toISOString(),
-    assessmentVersion: '2026.2 Enterprise Release (2PL-IRT + ESII)',
+    assessmentVersion: '2026.4 AI-Industrial & Pan-African Calibration (2PL-IRT + ESII)',
     normGroupId: normSpec.id,
     assessedCategories: Array.from(respondedCategoriesSet),
     validity,

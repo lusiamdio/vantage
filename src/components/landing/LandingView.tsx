@@ -15,6 +15,7 @@ import {
 } from '../../types';
 import { BlogArticle } from '../../data/blogArticles';
 import { PlatformLiveStats } from '../../services/supabase';
+import { GLOBAL_AFRICA_MACRO_BENCHMARKS } from '../../data/laborMarketKnowledge';
 import {
   Radar,
   RadarChart,
@@ -28,6 +29,7 @@ import { LandingFaqSection } from './LandingFaqSection';
 import { MicroAssessmentWidget } from './MicroAssessmentWidget';
 import { getTranslator, SupportedLanguage } from '../../services/i18n';
 import { useI18n } from '../../services/i18nContext';
+import { buildViewPath } from '../../services/routeRegistry';
 import { CinematicHeroSequence, ScrollJourneyLine } from '../motion/CinematicHeroSequence';
 import {
   KineticHeadline,
@@ -269,10 +271,16 @@ export const LandingView: React.FC<LandingViewProps> = ({
               </div>
             </div>
 
-            {/* Conversion Action Strip (Primary CTA with subtle breathing glow) */}
+            {/* Conversion Action Strip (Primary CTA with subtle breathing glow + Crawlable Links) */}
             <div className="mt-7 flex flex-wrap items-center justify-center gap-3.5">
-              <motion.button
-                onClick={() => handleNavigate('auth_signup')}
+              <motion.a
+                href="/auth/signup"
+                onClick={(e) => {
+                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                    e.preventDefault();
+                    handleNavigate('auth_signup');
+                  }
+                }}
                 animate={
                   prefersReduced
                     ? {}
@@ -285,16 +293,22 @@ export const LandingView: React.FC<LandingViewProps> = ({
                       }
                 }
                 transition={prefersReduced ? {} : { duration: 3.4, repeat: Infinity, ease: 'easeInOut' }}
-                className="px-7 py-3.5 text-xs font-bold text-[#0B1026] bg-[#2DD4BF] hover:bg-teal-300 rounded-xl transition-colors active:scale-[0.98] whitespace-nowrap"
+                className="px-7 py-3.5 text-xs font-bold text-[#0B1026] bg-[#2DD4BF] hover:bg-teal-300 rounded-xl transition-colors active:scale-[0.98] whitespace-nowrap inline-block"
               >
                 {t.getAssessedNow}
-              </motion.button>
-              <button
-                onClick={() => handleNavigate('institutional')}
-                className="px-6 py-3.5 text-xs font-semibold text-slate-200 hover:text-white vantage-glass hover:bg-slate-800/80 rounded-xl transition-colors active:scale-[0.98] whitespace-nowrap"
+              </motion.a>
+              <a
+                href="/institutional"
+                onClick={(e) => {
+                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                    e.preventDefault();
+                    handleNavigate('institutional');
+                  }
+                }}
+                className="px-6 py-3.5 text-xs font-semibold text-slate-200 hover:text-white vantage-glass hover:bg-slate-800/80 rounded-xl transition-colors active:scale-[0.98] whitespace-nowrap inline-block"
               >
                 {t.institutionalDemo}
-              </button>
+              </a>
             </div>
 
             {/* Live Platform Counters (Tabular Figures Count-Up) */}
@@ -622,12 +636,18 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 </div>
               </div>
 
-              <button
-                onClick={() => handleNavigate(item.target)}
-                className={`mt-8 w-full py-3 px-4 text-xs font-bold rounded-xl transition-colors text-center ${item.ctaClass}`}
+              <a
+                href={buildViewPath(item.target)}
+                onClick={(e) => {
+                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                    e.preventDefault();
+                    handleNavigate(item.target);
+                  }
+                }}
+                className={`mt-8 w-full py-3 px-4 text-xs font-bold rounded-xl transition-colors text-center block ${item.ctaClass}`}
               >
                 {item.cta}
-              </button>
+              </a>
             </motion.div>
           ))}
         </div>
@@ -718,6 +738,104 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">{s.body}</p>
               </motion.div>
             ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ─────────────────────────────────────────────────────────────
+          3B. AFRICAN & GLOBAL LABOR REALITY · CALIBRATED FOR THE AI ERA
+      ───────────────────────────────────────────────────────────── */}
+      <section className="px-6 sm:px-10 w-full">
+        <div className="max-w-6xl mx-auto vantage-glass rounded-2xl p-8 sm:p-12 space-y-8">
+          <div className="text-center max-w-3xl mx-auto space-y-2.5">
+            <span className="text-[11px] font-mono text-[#2DD4BF] uppercase tracking-widest font-bold block">
+              {tr(
+                'Global & African Labor Market Grounding · 2025–2026',
+                'Ancrage Marché du Travail Mondial & Africain · 2025–2026',
+                'Ancoragem no Mercado de Trabalho Global e Africano · 2025–2026'
+              )}
+            </span>
+            <h2 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight">
+              {tr(
+                'African & Global Labor Reality, Calibrated for the AI Era',
+                'Réalité de l’Emploi Africain & Mondial, Calibrée pour l’Ère IA',
+                'Realidade Laboral Africana e Global, Calibrada para a Era da IA'
+              )}
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              {tr(
+                'Every Vantage assessment aligns cognitive adaptability, emotional intelligence, and vocational strengths against real continental youth employment dynamics and AI industrial restructuring.',
+                'Chaque bilan Vantage aligne adaptabilité cognitive, intelligence émotionnelle et forces professionnelles sur les réalités de l’emploi des jeunes en Afrique et la transformation industrielle par l’IA.',
+                'Cada avaliação Vantage alinha adaptabilidade cognitiva, inteligência emocional e forças vocacionais com a dinâmica real do emprego jovem e a reestruturação industrial por IA.'
+              )}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-left">
+            <div className="p-5 bg-[#0B1026]/65 rounded-xl space-y-1.5">
+              <span className="text-[11px] font-mono text-[#F5B544] uppercase font-bold block">
+                {tr('Africa Youth Wave', 'Vague Jeunesse Afrique', 'Onda Jovem em África')}
+              </span>
+              <div className="text-2xl sm:text-3xl font-extrabold text-white font-mono tabular-nums">
+                {GLOBAL_AFRICA_MACRO_BENCHMARKS.africa.annualYouthLaborEntrantsMillions}M vs{' '}
+                {GLOBAL_AFRICA_MACRO_BENCHMARKS.africa.annualFormalJobsCreatedMillions}M
+              </div>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                {tr(
+                  '11.5M young Africans enter the workforce yearly against 3.2M formal wage jobs—making high-leverage skills and borderless digital roles decisive.',
+                  '11,5 M de jeunes Africains entrent chaque année sur le marché face à 3,2 M d’emplois formels—rendant les compétences à fort levier décisives.',
+                  '11,5M de jovens africanos entram anualmente no mercado face a 3,2M de empregos formais—tornando competências de alto impacto decisivas.'
+                )}
+              </p>
+            </div>
+
+            <div className="p-5 bg-[#0B1026]/65 rounded-xl space-y-1.5">
+              <span className="text-[11px] font-mono text-rose-400 uppercase font-bold block">
+                {tr('Underemployment Reality', 'Réalité du Sous-Emploi', 'Realidade do Subemprego')}
+              </span>
+              <div className="text-2xl sm:text-3xl font-extrabold text-white font-mono tabular-nums">
+                {GLOBAL_AFRICA_MACRO_BENCHMARKS.africa.expandedYouthUnemployedOrUnderemployedPct}%
+              </div>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                {tr(
+                  'Expanded continental youth underutilization (alongside 78% informality and 13% global youth unemployment) demands precise, high-growth career targeting.',
+                  'La sous-utilisation élargie des jeunes (78 % d’informalité ; 13 % de chômage des jeunes mondial) exige un ciblage professionnel rigoureux.',
+                  'A subutilização alargada dos jovens (78% de informalidade e 13% de desemprego jovem global) exige orientação rigorosa para setores de procura real.'
+                )}
+              </p>
+            </div>
+
+            <div className="p-5 bg-[#0B1026]/65 rounded-xl space-y-1.5">
+              <span className="text-[11px] font-mono text-[#2DD4BF] uppercase font-bold block">
+                {tr('AI Industrial Shift', 'Mutation Industrielle IA', 'Mudança Industrial IA')}
+              </span>
+              <div className="text-2xl sm:text-3xl font-extrabold text-white font-mono tabular-nums">
+                {GLOBAL_AFRICA_MACRO_BENCHMARKS.global.jobsTransformedByAi2030Pct}% / {GLOBAL_AFRICA_MACRO_BENCHMARKS.global.coreReskillingRequiredPct}%
+              </div>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                {tr(
+                  '22% of global roles transform structurally by 2030 and 39% of core skills shift. Vantage scores your AI augmentation leverage and algorithmic verification.',
+                  '22 % des emplois mondiaux se transforment d’ici 2030 et 39 % des compétences clés évoluent. Vantage mesure votre levier d’augmentation IA.',
+                  '22% das funções globais transformam-se até 2030 e 39% das competências centrais mudam. A Vantage mede a sua alavancagem e verificação em IA.'
+                )}
+              </p>
+            </div>
+
+            <div className="p-5 bg-[#0B1026]/65 rounded-xl space-y-1.5">
+              <span className="text-[11px] font-mono text-emerald-400 uppercase font-bold block">
+                {tr('Human-Centric Moat', 'Rempart Humain', 'Diferencial Humano')}
+              </span>
+              <div className="text-2xl sm:text-3xl font-extrabold text-white font-mono tabular-nums">
+                EQ + GCAT
+              </div>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                {tr(
+                  'Routine clerical tasks automate first; high-EQ leadership, systems architecture, clean energy grids, fintech, and health informatics surge across Africa.',
+                  'Les tâches routinières s’automatisent ; le leadership à fort QE, l’architecture systèmes, les réseaux propres, la fintech et la santé numérique explosent.',
+                  'Tarefas rotineiras automatizam-se; liderança com alto QE, arquitetura de sistemas, energia limpa, fintech e saúde digital lideram a procura.'
+                )}
+              </p>
+            </div>
           </div>
         </div>
       </section>

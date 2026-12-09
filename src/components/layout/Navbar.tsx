@@ -8,8 +8,9 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { UserProfile, UserRole } from '../../types';
-import { SupportedLanguage, TRANSLATIONS } from '../../services/i18n';
+import { SupportedLanguage, SUPPORTED_LANGUAGES, TRANSLATIONS } from '../../services/i18n';
 import { useI18n } from '../../services/i18nContext';
+import { buildViewPath } from '../../services/routeRegistry';
 import { VantageLogo } from '../common/VantageLogo';
 
 interface NavbarProps {
@@ -24,6 +25,10 @@ interface NavbarProps {
   onEditProfile: () => void;
   onOpenSettings: () => void;
   onLogout: () => void;
+  canGoBack?: boolean;
+  canGoForward?: boolean;
+  onGoBack?: () => void;
+  onGoForward?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -32,11 +37,16 @@ export const Navbar: React.FC<NavbarProps> = ({
   userProfile,
   activeRole,
   currentLanguage,
+  onSelectLanguage,
   onOpenCommandPalette,
   onOpenAuth,
   onEditProfile,
   onOpenSettings,
   onLogout,
+  canGoBack = false,
+  canGoForward = false,
+  onGoBack,
+  onGoForward,
 }) => {
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -145,19 +155,68 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <header className="sticky top-0 z-40 bg-[#0B1026]/85 backdrop-blur-md">
       <div className="w-full px-6 sm:px-8 lg:px-12 h-16 flex items-center justify-between gap-4">
-        {/* Zone 1: Wordmark & Quick Search Trigger */}
-        <div className="flex items-center gap-3 sm:gap-4">
-          <button
-            type="button"
-            onClick={() => handleMobileNavigate('landing')}
+        {/* Zone 1: Wordmark, Back/Forward History & Quick Search Trigger */}
+        <div className="flex items-center gap-2.5 sm:gap-3.5">
+          <a
+            href="/"
+            onClick={(e) => {
+              if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                e.preventDefault();
+                handleMobileNavigate('landing');
+              }
+            }}
             className="text-left whitespace-nowrap shrink-0 cursor-pointer focus:outline-none group"
           >
             <VantageLogo animated wordmarkClassName="group-hover:text-teal-400 transition-colors" />
-          </button>
+          </a>
 
-          {/* Desktop Quick Command Palette Button */}
-          <button
-            onClick={onOpenCommandPalette}
+          {/* Back / Forward Navigation History Controls */}
+          {(onGoBack || onGoForward) && (
+            <div className="flex items-center gap-0.5 bg-slate-900/90 p-0.5 rounded-xl shrink-0">
+              <button
+                type="button"
+                onClick={onGoBack}
+                disabled={!canGoBack}
+                title={tr('Back', 'Précédent', 'Voltar')}
+                aria-label={tr('Back', 'Précédent', 'Voltar')}
+                className={`p-1.5 rounded-lg transition-colors ${
+                  canGoBack
+                    ? 'text-slate-200 hover:text-teal-300 hover:bg-slate-800 cursor-pointer'
+                    : 'text-slate-600 cursor-not-allowed'
+                }`}
+              >
+                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M15 19l-7-7 7-7" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                onClick={onGoForward}
+                disabled={!canGoForward}
+                title={tr('Forward', 'Suivant', 'Avançar')}
+                aria-label={tr('Forward', 'Suivant', 'Avançar')}
+                className={`p-1.5 rounded-lg transition-colors ${
+                  canGoForward
+                    ? 'text-slate-200 hover:text-teal-300 hover:bg-slate-800 cursor-pointer'
+                    : 'text-slate-600 cursor-not-allowed'
+                }`}
+              >
+                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M9 5l7 7-7 7" />
+                </svg>
+              </button>
+            </div>
+          )}
+
+          {/* Desktop Quick Command Palette Link */}
+          <a
+            href="/directory"
+            onClick={(e) => {
+              if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                e.preventDefault();
+                onOpenCommandPalette();
+              }
+            }}
             className="hidden sm:flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-850 text-slate-400 hover:text-slate-200 text-xs transition-colors"
             title={t.searchPlaceholder}
           >
@@ -168,26 +227,38 @@ export const Navbar: React.FC<NavbarProps> = ({
             <kbd className="px-1.5 py-0.5 text-[9px] font-mono bg-slate-950 text-slate-400 rounded">
               ⌘K
             </kbd>
-          </button>
+          </a>
 
           {/* Mobile Search Icon Trigger */}
-          <button
-            onClick={onOpenCommandPalette}
+          <a
+            href="/directory"
+            onClick={(e) => {
+              if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                e.preventDefault();
+                onOpenCommandPalette();
+              }
+            }}
             className="sm:hidden p-2 rounded-xl bg-slate-900 hover:bg-slate-850 text-teal-400 transition-colors"
             aria-label={t.commandKHint}
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
             </svg>
-          </button>
+          </a>
         </div>
 
-        {/* Zone 2: Desktop Navigation Links (Strictly Role Separated) */}
-        <nav className="hidden lg:flex items-center gap-5 text-xs font-semibold text-slate-300">
+        {/* Zone 2: Desktop Navigation Links (Crawlable <a> tags + SPA pushState) */}
+        <nav className="hidden lg:flex items-center gap-5 text-xs font-semibold text-slate-300" aria-label="Primary">
           {roleNavLinks.map((item) => (
-            <button
+            <a
               key={item.view}
-              onClick={() => setActiveView(item.view)}
+              href={buildViewPath(item.view)}
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                  e.preventDefault();
+                  setActiveView(item.view);
+                }
+              }}
               className={`whitespace-nowrap shrink-0 hover:text-white transition-colors ${
                 item.isActive
                   ? activeRole === 'government_analyst'
@@ -199,12 +270,39 @@ export const Navbar: React.FC<NavbarProps> = ({
               }`}
             >
               {item.label}
-            </button>
+            </a>
           ))}
         </nav>
 
-        {/* Zone 3: Profile Dropbox & Mobile Menu Button */}
+        {/* Zone 3: Language Switcher, Profile Dropbox & Mobile Menu Button */}
         <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+          {onSelectLanguage && (
+            <div
+              className="hidden xl:flex items-center gap-0.5 bg-slate-900/90 p-0.5 rounded-xl text-[11px] font-mono shrink-0"
+              role="group"
+              aria-label={tr('Select language', 'Choisir la langue', 'Selecionar idioma')}
+            >
+              {SUPPORTED_LANGUAGES.filter(
+                (l) => l.code === 'en' || l.code === 'fr' || l.code === 'pt'
+              ).map((l) => (
+                <button
+                  key={l.code}
+                  type="button"
+                  onClick={() => onSelectLanguage(l.code)}
+                  title={`${l.nativeName} (${l.name})`}
+                  aria-pressed={currentLanguage === l.code}
+                  className={`px-2 py-1 rounded-lg uppercase transition-colors cursor-pointer ${
+                    currentLanguage === l.code
+                      ? 'bg-slate-800 text-teal-400 font-bold'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {l.code}
+                </button>
+              ))}
+            </div>
+          )}
+
           {/* Profile Dropdown */}
           <div className="relative" ref={dropdownRef}>
             {userProfile ? (
@@ -305,6 +403,31 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <span>{tr('Switch Role / Workspace', 'Changer de rôle / espace', 'Mudar de perfil / espaço')}</span>
                     </button>
 
+                    {onSelectLanguage && (
+                      <div className="px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-mono">
+                        <span className="text-slate-400">{tr('Language:', 'Langue :', 'Idioma:')}</span>
+                        <div className="flex items-center gap-1 bg-slate-950/80 p-0.5 rounded-lg">
+                          {SUPPORTED_LANGUAGES.filter(
+                            (l) => l.code === 'en' || l.code === 'fr' || l.code === 'pt'
+                          ).map((l) => (
+                            <button
+                              key={l.code}
+                              type="button"
+                              onClick={() => onSelectLanguage(l.code)}
+                              aria-pressed={currentLanguage === l.code}
+                              className={`px-2 py-0.5 rounded uppercase transition-colors ${
+                                currentLanguage === l.code
+                                  ? 'bg-slate-800 text-teal-400 font-bold'
+                                  : 'text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              {l.code}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     <div className="pt-1" />
 
                     {/* Menu Option 4: Logout */}
@@ -325,18 +448,30 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
             ) : (
               <div className="hidden sm:flex items-center gap-2">
-                <button
-                  onClick={() => onOpenAuth('signin')}
+                <a
+                  href="/auth"
+                  onClick={(e) => {
+                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                      e.preventDefault();
+                      onOpenAuth('signin');
+                    }
+                  }}
                   className="px-3 py-1.5 text-xs font-semibold text-slate-300 hover:text-white bg-slate-900 hover:bg-slate-850 rounded-xl transition-colors whitespace-nowrap shrink-0"
                 >
                   {t.signIn}
-                </button>
-                <button
-                  onClick={() => onOpenAuth('signup')}
+                </a>
+                <a
+                  href="/auth/signup"
+                  onClick={(e) => {
+                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                      e.preventDefault();
+                      onOpenAuth('signup');
+                    }
+                  }}
                   className="px-3.5 py-1.5 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-colors whitespace-nowrap shrink-0 shadow-sm"
                 >
                   {t.createAccount}
-                </button>
+                </a>
               </div>
             )}
           </div>
@@ -367,28 +502,63 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="lg:hidden bg-slate-950/98 px-6 pb-6 pt-2 space-y-2 shadow-2xl">
           <div className="space-y-1">
             {roleNavLinks.map((item) => (
-              <button
+              <a
                 key={item.view}
-                onClick={() => handleMobileNavigate(item.view)}
-                className={`w-full text-left px-4 py-2.5 rounded-xl text-xs font-semibold transition-colors ${
+                href={buildViewPath(item.view)}
+                onClick={(e) => {
+                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                    e.preventDefault();
+                    handleMobileNavigate(item.view);
+                  }
+                }}
+                className={`block w-full text-left px-4 py-2.5 rounded-xl text-xs font-semibold transition-colors ${
                   item.isActive
                     ? 'bg-slate-900 text-teal-400 font-bold'
                     : 'text-slate-300 hover:bg-slate-900/60 hover:text-white'
                 }`}
               >
                 {item.label}
-              </button>
+              </a>
             ))}
-            <button
-              onClick={() => {
-                setIsMobileMenuOpen(false);
-                onOpenCommandPalette();
+            <a
+              href="/directory"
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                  e.preventDefault();
+                  setIsMobileMenuOpen(false);
+                  onOpenCommandPalette();
+                }
               }}
-              className="w-full text-left px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-300 hover:bg-slate-900/60 hover:text-white transition-colors"
+              className="block w-full text-left px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-300 hover:bg-slate-900/60 hover:text-white transition-colors"
             >
               {tr('Platform Search & Directory', 'Recherche & Répertoire', 'Pesquisa e Diretório')}
-            </button>
+            </a>
           </div>
+
+          {onSelectLanguage && (
+            <div className="pt-2 flex items-center justify-between px-2 text-xs font-mono">
+              <span className="text-slate-400">{tr('Language:', 'Langue :', 'Idioma:')}</span>
+              <div className="flex items-center gap-1.5">
+                {SUPPORTED_LANGUAGES.filter(
+                  (l) => l.code === 'en' || l.code === 'fr' || l.code === 'pt'
+                ).map((l) => (
+                  <button
+                    key={l.code}
+                    type="button"
+                    onClick={() => onSelectLanguage(l.code)}
+                    aria-pressed={currentLanguage === l.code}
+                    className={`px-2.5 py-1 rounded-lg transition-colors ${
+                      currentLanguage === l.code
+                        ? 'bg-slate-900 text-teal-400 font-bold'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {l.flag} {l.nativeName}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {!userProfile && (
             <div className="pt-2 grid grid-cols-2 gap-2">

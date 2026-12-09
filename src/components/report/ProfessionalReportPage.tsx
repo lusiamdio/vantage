@@ -368,81 +368,156 @@ export const ProfessionalReportPage: React.FC<ProfessionalReportPageProps> = ({
         {/* Section 6: Longitudinal Educational & Career Success Forecasting */}
         {showForecasts &&
           (() => {
-            const forecast =
-              results.harmonicForecast ||
-              generateHarmonicPredictiveProfile(results, userProfile || undefined);
+            const forecast = results.harmonicForecast?.aiIndustrialAlignment
+              ? results.harmonicForecast
+              : generateHarmonicPredictiveProfile(results, userProfile || undefined);
+            const aiAlignment = forecast.aiIndustrialAlignment;
             return (
-              <div className="mb-8 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-bold uppercase tracking-wider text-slate-900 pb-1">
-                    {tr('05. Longitudinal Educational & Career Trajectory Forecast', '05. Prévision longitudinale académique & carrière', '05. Previsão Longitudinal de Trajetória Académica e Profissional')}
-                  </h2>
-                  <span className="text-xs font-mono font-bold text-teal-800">
-                    IPQ: {forecast.inherentPotentialQuotient}/100
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-3 gap-3 text-xs mb-3">
-                  <div className="p-3.5 bg-slate-100 rounded-xl">
-                    <span className="text-slate-500 block text-[11px]">{tr('Inception Momentum', 'Élan initial', 'Impulso Inicial')}</span>
-                    <strong className="text-slate-900 font-mono text-sm">
-                      {forecast.triadicResonance.inceptionMomentum}%
-                    </strong>
-                    <span className="text-slate-500 block text-[10px] mt-0.5">{tr('Autonomy & Initiation', 'Autonomie & initiative', 'Autonomia e Iniciativa')}</span>
-                  </div>
-                  <div className="p-3.5 bg-slate-100 rounded-xl">
-                    <span className="text-slate-500 block text-[11px]">{tr('Structural Fortitude', 'Robustesse structurelle', 'Fortitude Estrutural')}</span>
-                    <strong className="text-slate-900 font-mono text-sm">
-                      {forecast.triadicResonance.structuralFortitude}%
-                    </strong>
-                    <span className="text-slate-500 block text-[10px] mt-0.5">
-                      {tr('Cognitive Grit & Stability', 'Persévérance & stabilité', 'Persistência e Estabilidade')}
+              <>
+                <div className="mb-8 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-bold uppercase tracking-wider text-slate-900 pb-1">
+                      {tr('05. Longitudinal Educational & Career Trajectory Forecast', '05. Prévision longitudinale académique & carrière', '05. Previsão Longitudinal de Trajetória Académica e Profissional')}
+                    </h2>
+                    <span className="text-xs font-mono font-bold text-teal-800">
+                      IPQ: {forecast.inherentPotentialQuotient}/100
                     </span>
                   </div>
-                  <div className="p-3.5 bg-slate-100 rounded-xl">
-                    <span className="text-slate-500 block text-[11px]">{tr('Sovereign Mastery', 'Maîtrise souveraine', 'Maestria Soberana')}</span>
-                    <strong className="text-slate-900 font-mono text-sm">
-                      {forecast.triadicResonance.sovereignMastery}%
-                    </strong>
-                    <span className="text-slate-500 block text-[10px] mt-0.5">{tr('Strategic Command', 'Maîtrise stratégique', 'Comando Estratégico')}</span>
+
+                  <div className="grid grid-cols-3 gap-3 text-xs mb-3">
+                    <div className="p-3.5 bg-slate-100 rounded-xl">
+                      <span className="text-slate-500 block text-[11px]">{tr('Inception Momentum', 'Élan initial', 'Impulso Inicial')}</span>
+                      <strong className="text-slate-900 font-mono text-sm">
+                        {forecast.triadicResonance.inceptionMomentum}%
+                      </strong>
+                      <span className="text-slate-500 block text-[10px] mt-0.5">{tr('Autonomy & Initiation', 'Autonomie & initiative', 'Autonomia e Iniciativa')}</span>
+                    </div>
+                    <div className="p-3.5 bg-slate-100 rounded-xl">
+                      <span className="text-slate-500 block text-[11px]">{tr('Structural Fortitude', 'Robustesse structurelle', 'Fortitude Estrutural')}</span>
+                      <strong className="text-slate-900 font-mono text-sm">
+                        {forecast.triadicResonance.structuralFortitude}%
+                      </strong>
+                      <span className="text-slate-500 block text-[10px] mt-0.5">
+                        {tr('Cognitive Grit & Stability', 'Persévérance & stabilité', 'Persistência e Estabilidade')}
+                      </span>
+                    </div>
+                    <div className="p-3.5 bg-slate-100 rounded-xl">
+                      <span className="text-slate-500 block text-[11px]">{tr('Sovereign Mastery', 'Maîtrise souveraine', 'Maestria Soberana')}</span>
+                      <strong className="text-slate-900 font-mono text-sm">
+                        {forecast.triadicResonance.sovereignMastery}%
+                      </strong>
+                      <span className="text-slate-500 block text-[10px] mt-0.5">{tr('Strategic Command', 'Maîtrise stratégique', 'Comando Estratégico')}</span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                    <div className="p-4 bg-teal-50/60 rounded-xl space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <strong className="text-slate-900">{tr('Academic Completion Probability', 'Probabilité de réussite académique', 'Probabilidade de Conclusão Académica')}</strong>
+                        <span className="font-mono text-teal-800 font-bold">
+                          {forecast.educationalForecast.successProbability}%
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-600">
+                        {tr('Optimal Learning Modality:', 'Modalité d’apprentissage optimale :', 'Modalidade Ótima de Aprendizagem:')}{' '}
+                        <strong className="text-slate-800">
+                          {forecast.educationalForecast.optimalLearningCadence}
+                        </strong>
+                        {tr('. Projected mastery horizon: ~', '. Horizon de maîtrise projeté : ~', '. Horizonte de domínio projetado: ~')}
+                        {forecast.educationalForecast.projectedMasteryMonths} {tr('months', 'mois', 'meses')}.
+                      </p>
+                    </div>
+
+                    <div className="p-4 bg-teal-50/60 rounded-xl space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <strong className="text-slate-900">{tr('5-Year Career Ascent Velocity', 'Vélocité de progression à 5 ans', 'Velocidade de Ascensão a 5 Anos')}</strong>
+                        <span className="font-mono text-teal-800 font-bold">
+                          {forecast.careerForecast.fiveYearAscentProbability}%
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-600">
+                        {tr('Cadence:', 'Cadence :', 'Cadência:')}{' '}
+                        <strong className="text-slate-800">
+                          {forecast.careerForecast.cyclicalTimingPhase}
+                        </strong>
+                        . {tr('Trajectory:', 'Trajectoire :', 'Trajetória:')} {forecast.careerForecast.longitudinalVelocity}.
+                      </p>
+                    </div>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                  <div className="p-4 bg-teal-50/60 rounded-xl space-y-1.5">
+                {aiAlignment && (
+                  <div className="mb-8 space-y-3">
                     <div className="flex items-center justify-between">
-                      <strong className="text-slate-900">{tr('Academic Completion Probability', 'Probabilité de réussite académique', 'Probabilidade de Conclusão Académica')}</strong>
-                      <span className="font-mono text-teal-800 font-bold">
-                        {forecast.educationalForecast.successProbability}%
+                      <h2 className="text-sm font-bold uppercase tracking-wider text-slate-900 pb-1">
+                        {tr(
+                          '05B. AI-Era Industrial Alignment & Labor Market Positioning',
+                          '05B. Alignement Industriel Ère IA & Positionnement Marché',
+                          '05B. Alinhamento Industrial Era IA e Posicionamento Laboral'
+                        )}
+                      </h2>
+                      <span className="text-xs font-mono font-bold text-teal-800">
+                        {aiAlignment.alignmentBand} · {aiAlignment.overallReadinessPct}%
                       </span>
                     </div>
-                    <p className="text-[11px] text-slate-600">
-                      {tr('Optimal Learning Modality:', 'Modalité d’apprentissage optimale :', 'Modalidade Ótima de Aprendizagem:')}{' '}
-                      <strong className="text-slate-800">
-                        {forecast.educationalForecast.optimalLearningCadence}
-                      </strong>
-                      {tr('. Projected mastery horizon: ~', '. Horizon de maîtrise projeté : ~', '. Horizonte de domínio projetado: ~')}
-                      {forecast.educationalForecast.projectedMasteryMonths} {tr('months', 'mois', 'meses')}.
-                    </p>
-                  </div>
 
-                  <div className="p-4 bg-teal-50/60 rounded-xl space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <strong className="text-slate-900">{tr('5-Year Career Ascent Velocity', 'Vélocité de progression à 5 ans', 'Velocidade de Ascensão a 5 Anos')}</strong>
-                      <span className="font-mono text-teal-800 font-bold">
-                        {forecast.careerForecast.fiveYearAscentProbability}%
-                      </span>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                      <div className="p-3.5 bg-slate-100 rounded-xl">
+                        <span className="text-slate-500 block text-[11px]">
+                          {tr('AI-Era Readiness', 'Préparation Ère IA', 'Prontidão Era IA')}
+                        </span>
+                        <strong className="text-slate-900 font-mono text-sm">
+                          {aiAlignment.overallReadinessPct}%
+                        </strong>
+                      </div>
+                      <div className="p-3.5 bg-slate-100 rounded-xl">
+                        <span className="text-slate-500 block text-[11px]">
+                          {tr('Augmentation Leverage', 'Levier d’Augmentation', 'Alavancagem IA')}
+                        </span>
+                        <strong className="text-slate-900 font-mono text-sm">
+                          {aiAlignment.augmentationLeveragePct}%
+                        </strong>
+                      </div>
+                      <div className="p-3.5 bg-slate-100 rounded-xl">
+                        <span className="text-slate-500 block text-[11px]">
+                          {tr('Human-Centric Moat', 'Rempart Humain (QE)', 'Diferencial Humano')}
+                        </span>
+                        <strong className="text-slate-900 font-mono text-sm">
+                          {aiAlignment.humanCentricMoatPct}%
+                        </strong>
+                      </div>
+                      <div className="p-3.5 bg-slate-100 rounded-xl">
+                        <span className="text-slate-500 block text-[11px]">
+                          {tr('Adaptive Agility', 'Agilité Adaptative', 'Agilidade Adaptativa')}
+                        </span>
+                        <strong className="text-slate-900 font-mono text-sm">
+                          {aiAlignment.adaptiveLearningAgilityPct}%
+                        </strong>
+                      </div>
                     </div>
-                    <p className="text-[11px] text-slate-600">
-                      {tr('Cadence:', 'Cadence :', 'Cadência:')}{' '}
-                      <strong className="text-slate-800">
-                        {forecast.careerForecast.cyclicalTimingPhase}
-                      </strong>
-                      . {tr('Trajectory:', 'Trajectoire :', 'Trajetória:')} {forecast.careerForecast.longitudinalVelocity}.
-                    </p>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <div className="p-4 bg-slate-100 rounded-xl space-y-1">
+                        <strong className="text-slate-900 block">
+                          {tr('Global & African Market Positioning', 'Positionnement Marché Mondial & Africain', 'Posicionamento Global e Africano')}
+                        </strong>
+                        <p className="text-[11px] text-slate-600 leading-relaxed">
+                          {aiAlignment.globalAfricaPositioning}
+                        </p>
+                      </div>
+                      <div className="p-4 bg-slate-100 rounded-xl space-y-1">
+                        <strong className="text-slate-900 block">
+                          {tr('Automation Risk & Human-in-the-Loop Edge', 'Risque d’Automatisation & Avantage Humain', 'Risco de Automação e Vantagem Humana')}
+                        </strong>
+                        <p className="text-[11px] text-slate-600 leading-relaxed">
+                          <span className="font-semibold text-teal-800">{aiAlignment.automationExposureRisk}:</span>{' '}
+                          {aiAlignment.humanInTheLoopAdvantage}
+                        </p>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
+                )}
+              </>
             );
           })()}
 

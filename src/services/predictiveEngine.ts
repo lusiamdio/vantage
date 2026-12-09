@@ -13,7 +13,9 @@ import {
   HarmonicPredictiveProfile,
   EducationalSuccessForecast,
   CareerSuccessForecast,
+  AiIndustrialAlignmentProfile,
 } from '../types';
+import { GLOBAL_AFRICA_MACRO_BENCHMARKS, AFRICAN_YOUTH_LABOR_BENCHMARKS } from '../data/laborMarketKnowledge';
 
 /**
  * Empirically derived professional archetype mappings indexed by dominant trait + Holland cluster
@@ -271,6 +273,18 @@ export function generateHarmonicPredictiveProfile(
     strategicRiskMitigations,
   };
 
+  const aiIndustrialAlignment = computeAiIndustrialAlignment(results, triadic, profile);
+
+  const enhancedCatalysts = [
+    ...coreGrowthCatalysts,
+    `AI-Industrial Alignment (${aiIndustrialAlignment.overallReadinessPct}% — ${aiIndustrialAlignment.alignmentBand}): ${aiIndustrialAlignment.humanInTheLoopAdvantage}`,
+  ];
+
+  const enhancedMitigations = [
+    ...strategicRiskMitigations,
+    aiIndustrialAlignment.strategicShiftAdvice[0],
+  ];
+
   return {
     inherentPotentialQuotient,
     harmonicBaseFrequency: baseCluster,
@@ -278,7 +292,128 @@ export function generateHarmonicPredictiveProfile(
     cyclicalCadenceStage: cadenceStage,
     expressionArchetype: archetype.title,
     educationalForecast,
-    careerForecast,
+    careerForecast: {
+      ...careerForecast,
+      coreGrowthCatalysts: enhancedCatalysts,
+      strategicRiskMitigations: enhancedMitigations,
+    },
+    aiIndustrialAlignment,
+  };
+}
+
+/**
+ * Evaluates candidate readiness against the 2026 AI-driven industrial transformation
+ * and Africa/Global youth employment dynamics strictly from measured psychometric scores.
+ */
+export function computeAiIndustrialAlignment(
+  results: AssessmentResultRecord,
+  triadic: { inceptionMomentum: number; structuralFortitude: number; sovereignMastery: number },
+  profile?: UserProfile
+): AiIndustrialAlignmentProfile {
+  const o = results.bigFive.openness.percentile;
+  const c = results.bigFive.conscientiousness.percentile;
+  const e = results.bigFive.extraversion.percentile;
+  const a = results.bigFive.agreeableness.percentile;
+  const es = results.bigFive.emotionalStability.percentile;
+  const cog = results.cognitive.overallPercentile;
+  const eq = results.emotionalCompetencies?.overallPct ?? Math.round((a * 0.55 + es * 0.45));
+
+  const digitalSkill =
+    results.skills.find((s) => /digital|cloud|ai|workflow/i.test(s.name))?.level ??
+    Math.round((cog * 0.5 + o * 0.5));
+  const aiSkill =
+    results.skills.find((s) => /ai workflow|algorithmic|agility/i.test(s.name))?.level ??
+    digitalSkill;
+  const criticalSkill =
+    results.skills.find((s) => /critical|analytical/i.test(s.name))?.level ?? cog;
+
+  const adaptiveLearningAgilityPct = Math.min(
+    99,
+    Math.max(25, Math.round(cog * 0.52 + o * 0.33 + aiSkill * 0.15))
+  );
+
+  const augmentationLeveragePct = Math.min(
+    99,
+    Math.max(25, Math.round(aiSkill * 0.3 + digitalSkill * 0.25 + criticalSkill * 0.25 + cog * 0.2))
+  );
+
+  const humanCentricMoatPct = Math.min(
+    99,
+    Math.max(
+      28,
+      Math.round(
+        eq * 0.45 +
+          e * 0.15 +
+          a * 0.15 +
+          ((results.riasec.social + results.riasec.enterprising) / 2) * 0.25
+      )
+    )
+  );
+
+  const overallReadinessPct = Math.min(
+    99,
+    Math.max(
+      30,
+      Math.round(
+        augmentationLeveragePct * 0.35 +
+          humanCentricMoatPct * 0.28 +
+          adaptiveLearningAgilityPct * 0.25 +
+          triadic.sovereignMastery * 0.12
+      )
+    )
+  );
+
+  const automationExposureRisk: AiIndustrialAlignmentProfile['automationExposureRisk'] =
+    overallReadinessPct >= 72
+      ? 'Low (Human-AI Multiplier)'
+      : overallReadinessPct >= 52
+      ? 'Moderate (Co-Pilot Upskilling Advisable)'
+      : 'Elevated (Urgent AI Fluency Bridge)';
+
+  let alignmentBand: AiIndustrialAlignmentProfile['alignmentBand'] = 'Adaptive Transitioner';
+  if (augmentationLeveragePct >= 75 && adaptiveLearningAgilityPct >= 74) {
+    alignmentBand = 'AI-Native Strategist';
+  } else if (humanCentricMoatPct >= 74 && augmentationLeveragePct >= 58) {
+    alignmentBand = 'Human-Centric Anchor';
+  } else if (overallReadinessPct >= 62) {
+    alignmentBand = 'AI-Augmented Specialist';
+  }
+
+  const countryMatch = profile?.country
+    ? AFRICAN_YOUTH_LABOR_BENCHMARKS.find(
+        (b) => b.countryName.toLowerCase() === profile.country.toLowerCase()
+      )
+    : undefined;
+
+  const globalAfricaPositioning = countryMatch
+    ? `In ${countryMatch.countryName} (headline youth unemployment ${countryMatch.headlineYouthUnemploymentPct}%, expanded underemployment ${countryMatch.expandedYouthUnderemploymentPct}%), candidates scoring ${overallReadinessPct}% in AI-industrial readiness outpace routine-task competition across ${countryMatch.highDemandCorridors.slice(0, 2).join(' and ')} as well as global remote markets.`
+    : `Across Africa (~${GLOBAL_AFRICA_MACRO_BENCHMARKS.africa.annualYouthLaborEntrantsMillions}M annual youth labor entrants vs ~${GLOBAL_AFRICA_MACRO_BENCHMARKS.africa.annualFormalJobsCreatedMillions}M formal jobs; ${GLOBAL_AFRICA_MACRO_BENCHMARKS.global.youthUnemploymentPct}% global youth unemployment), a ${overallReadinessPct}% AI-industrial readiness index positions you toward high-leverage formal and cross-border remote pathways.`;
+
+  const humanInTheLoopAdvantage =
+    humanCentricMoatPct >= augmentationLeveragePct
+      ? `Strong human-centric moat (${humanCentricMoatPct}% EQ & stakeholder influence) protects against automation while directing AI tools.`
+      : `High algorithmic & cognitive leverage (${augmentationLeveragePct}% AI augmentation vs ${c}% execution discipline) multiplies productivity in complex technical workflows.`;
+
+  const strategicShiftAdvice: string[] = [
+    augmentationLeveragePct < 68
+      ? 'Pair domain fundamentals with daily AI-copilot auditing and automated workflow scripting to eliminate routine clerical exposure.'
+      : 'Focus on system architecture, AI output verification, and cross-border portfolio proof rather than routine syntax.',
+    humanCentricMoatPct < 65
+      ? 'Invest in cross-cultural stakeholder negotiation and team mediation—skills AI cannot commoditize.'
+      : 'Anchor leadership around ethical AI governance, client advisory, and multidisciplinary coordination.',
+    'Target high-growth Pan-African deficits (fintech rails, climate-smart agri-logistics, clean energy grids, health data) or global remote product delivery.',
+  ];
+
+  return {
+    overallReadinessPct,
+    augmentationLeveragePct,
+    humanCentricMoatPct,
+    adaptiveLearningAgilityPct,
+    automationExposureRisk,
+    alignmentBand,
+    globalAfricaPositioning,
+    humanInTheLoopAdvantage,
+    strategicShiftAdvice,
   };
 }
 
@@ -332,6 +467,39 @@ export function calculateCareerPredictiveForecast(
     )
   );
 
+  const aiAlignment =
+    profileHarmonics.aiIndustrialAlignment ||
+    computeAiIndustrialAlignment(results, profileHarmonics.triadicResonance);
+
+  const isRoutineConventional = career.riasecCode.startsWith('C') && !career.riasecCode.includes('I');
+  const isHighTechOrHuman =
+    career.riasecCode.includes('I') ||
+    career.riasecCode.includes('S') ||
+    career.riasecCode.includes('E') ||
+    /cloud|data|ai|software|energy|solar|health|fintech|engineer/i.test(
+      `${career.title} ${career.industry}`
+    );
+
+  const baseRoleResilience = isHighTechOrHuman ? 82 : isRoutineConventional ? 58 : 72;
+  const automationResiliencePct = Math.min(
+    99,
+    Math.max(
+      38,
+      Math.round(baseRoleResilience * 0.55 + aiAlignment.humanCentricMoatPct * 0.25 + aiAlignment.adaptiveLearningAgilityPct * 0.2)
+    )
+  );
+  const aiAugmentationFitPct = Math.min(
+    99,
+    Math.max(
+      40,
+      Math.round(aiAlignment.augmentationLeveragePct * 0.5 + career.cognitiveSuitabilityPct * 0.3 + career.skillsReadinessPct * 0.2)
+    )
+  );
+  const aiShiftOutlook =
+    aiAugmentationFitPct >= 75
+      ? `High AI-Augmented Multiplier (${aiAugmentationFitPct}% fit) · Resilient across global remote & African formal hubs`
+      : `Co-Pilot Transition Path (${aiAugmentationFitPct}% fit) · Combine domain execution with AI verification fluency`;
+
   const eqBonusFactor =
     results.emotionalCompetencies && results.emotionalCompetencies.overallPct >= 75 ? 0.28 : 0.22;
 
@@ -343,7 +511,10 @@ export function calculateCareerPredictiveForecast(
     optimalLearningCadence: profileHarmonics.educationalForecast.optimalLearningCadence,
     projectedMasteryMonths: profileHarmonics.educationalForecast.projectedMasteryMonths,
     expressionArchetype: profileHarmonics.expressionArchetype,
-    growthCatalyst: `Empirical RIASEC & trait fit (${resonance}%) reduces ramp-up horizon in ${career.industry} by ~${Math.max(
+    aiAugmentationFitPct,
+    automationResiliencePct,
+    aiShiftOutlook,
+    growthCatalyst: `Empirical RIASEC & AI-era alignment (${resonance}% fit · ${automationResiliencePct}% automation resilience) reduces ramp-up horizon in ${career.industry} by ~${Math.max(
       2,
       Math.round(profileHarmonics.educationalForecast.projectedMasteryMonths * eqBonusFactor)
     )} months.`,

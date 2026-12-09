@@ -35,7 +35,7 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
   onAddToRoadmap,
   onSaveAiMilestones,
 }) => {
-  const { tr } = useI18n();
+  const { language, tr } = useI18n();
   const [currency, setCurrency] = useState<'usd' | 'zar' | 'kes' | 'ngn'>(
     preferredCurrency.toLowerCase() as 'usd' | 'zar' | 'kes' | 'ngn'
   );
@@ -94,7 +94,8 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
     setLoadingAi(true);
     setAiError(null);
     try {
-      const data = await fetchAiCareerIntelligence(career.title, results, userProfile || undefined);
+      const targetLang = language === 'fr' || language === 'pt' ? language : 'en';
+      const data = await fetchAiCareerIntelligence(career.title, results, userProfile || undefined, targetLang);
       setAiAnalysis(data);
     } catch (err: any) {
       setAiAnalysis(null);
@@ -177,6 +178,32 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
             </span>
             <p className="text-slate-400 leading-relaxed">{career.psychometricEvidenceExplanation}</p>
           </div>
+
+          {career.predictiveForecast && (career.predictiveForecast.aiAugmentationFitPct !== undefined || career.predictiveForecast.automationResiliencePct !== undefined) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 bg-slate-950/70 rounded-xl text-xs">
+              <div>
+                <span className="text-slate-400 block">
+                  {tr('AI Augmentation Multiplier Fit', 'Adéquation Multiplicateur IA', 'Ajuste de Multiplicador IA')}
+                </span>
+                <strong className="text-teal-400 font-mono text-base tabular-nums">
+                  {career.predictiveForecast.aiAugmentationFitPct ?? 75}%
+                </strong>
+              </div>
+              <div>
+                <span className="text-slate-400 block">
+                  {tr('Automation Resilience Index', 'Indice de Résilience Automatisation', 'Índice de Resiliência à Automação')}
+                </span>
+                <strong className="text-cyan-300 font-mono text-base tabular-nums">
+                  {career.predictiveForecast.automationResiliencePct ?? 78}%
+                </strong>
+              </div>
+              {career.predictiveForecast.aiShiftOutlook && (
+                <p className="sm:col-span-2 text-[11px] text-slate-300 leading-relaxed pt-1">
+                  {career.predictiveForecast.aiShiftOutlook}
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Compensation & Currency */}
@@ -332,13 +359,21 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
             {(aiAnalysis.africanMarketOutlook || aiAnalysis.actionableRoadmap?.length > 0) && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
                 {aiAnalysis.africanMarketOutlook && (
-                  <div>
-                    <span className="text-slate-400 font-medium block mb-1">
-                      {tr('Market Drivers:', 'Moteurs du marché :', 'Fatores de Mercado:')}
+                  <div className="space-y-2">
+                    <span className="text-slate-400 font-medium block">
+                      {tr('Global & African Market Drivers:', 'Moteurs du Marché Mondial & Africain :', 'Fatores do Mercado Global e Africano:')}
                     </span>
-                    <p className="text-slate-300">{aiAnalysis.africanMarketOutlook.economicDrivers}</p>
+                    <p className="text-slate-300 leading-relaxed">{aiAnalysis.africanMarketOutlook.economicDrivers}</p>
+                    {aiAnalysis.africanMarketOutlook.youthEmploymentStrategy && (
+                      <p className="text-teal-300/90 leading-relaxed">
+                        <strong className="text-teal-300">
+                          {tr('Youth Employment Strategy:', 'Stratégie Emploi Jeunes :', 'Estratégia de Emprego Jovem:')}{' '}
+                        </strong>
+                        {aiAnalysis.africanMarketOutlook.youthEmploymentStrategy}
+                      </p>
+                    )}
                     {aiAnalysis.africanMarketOutlook.topHubs?.length > 0 && (
-                      <span className="text-slate-500 mt-1 block">
+                      <span className="text-slate-400 mt-1 block">
                         {tr('Key Hubs:', 'Pôles clés :', 'Polos Principais:')} {aiAnalysis.africanMarketOutlook.topHubs.join(', ')}
                       </span>
                     )}
@@ -358,6 +393,46 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
                       ))}
                     </ul>
                   </div>
+                )}
+              </div>
+            )}
+
+            {aiAnalysis.aiIndustrialImpact && (
+              <div className="p-4 bg-slate-900/75 rounded-xl space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-teal-300 font-semibold uppercase tracking-wider text-[11px]">
+                    {tr('AI Industrial Transition & Resilience Outlook', 'Transition Industrielle IA & Résilience', 'Transição Industrial por IA e Resiliência')}
+                  </span>
+                  <div className="flex items-center gap-3 font-mono text-[11px]">
+                    <span className="text-cyan-300">
+                      {tr('Augmentation Fit:', 'Ajustement IA :', 'Ajuste IA:')} {aiAnalysis.aiIndustrialImpact.augmentationFitPct}%
+                    </span>
+                    <span className="text-amber-300">
+                      {aiAnalysis.aiIndustrialImpact.automationResilienceRating}
+                    </span>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-slate-300 leading-relaxed">
+                  <div>
+                    <strong className="text-white block mb-0.5">
+                      {tr('Human-AI Advantage:', 'Avantage Humain-IA :', 'Vantagem Humano-IA:')}
+                    </strong>
+                    {aiAnalysis.aiIndustrialImpact.humanAiEdge}
+                  </div>
+                  <div>
+                    <strong className="text-white block mb-0.5">
+                      {tr('2026–2030 Role Evolution:', 'Évolution du Métier 2026–2030 :', 'Evolução da Função 2026–2030:')}
+                    </strong>
+                    {aiAnalysis.aiIndustrialImpact.roleTransformationOutlook}
+                  </div>
+                </div>
+                {aiAnalysis.aiIndustrialImpact.displacementMitigation && (
+                  <p className="text-slate-400">
+                    <strong className="text-slate-200">
+                      {tr('Displacement Mitigation:', 'Atténuation du Risque :', 'Mitigação de Substituição:')}{' '}
+                    </strong>
+                    {aiAnalysis.aiIndustrialImpact.displacementMitigation}
+                  </p>
                 )}
               </div>
             )}

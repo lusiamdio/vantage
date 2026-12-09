@@ -701,7 +701,10 @@ export const PsychometricResultsDashboard: React.FC<PsychometricResultsDashboard
 
       {/* PREDICTIVE TRAJECTORY & LONGITUDINAL SUCCESS INTELLIGENCE */}
       {showForecasts && (() => {
-        const forecast = results.harmonicForecast || generateHarmonicPredictiveProfile(results, userProfile || undefined);
+        const forecast = results.harmonicForecast?.aiIndustrialAlignment
+          ? results.harmonicForecast
+          : generateHarmonicPredictiveProfile(results, userProfile || undefined);
+        const aiAlignment = forecast.aiIndustrialAlignment;
         return (
           <motion.div
             initial={prefersReduced ? { opacity: 1, y: 0 } : { opacity: 0, y: 14 }}
@@ -907,6 +910,121 @@ export const PsychometricResultsDashboard: React.FC<PsychometricResultsDashboard
                 </div>
               </div>
             </div>
+
+            {aiAlignment && (
+              <div className="mt-8 bg-[#0B1026]/65 p-6 sm:p-7 rounded-xl space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <span className="text-[11px] font-mono text-[#2DD4BF] uppercase tracking-wider font-semibold block mb-1">
+                      {tr(
+                        'AI-Era Industrial Alignment · Global & African Labor Positioning',
+                        'Alignement Industriel Ère IA · Positionnement Marché Mondial & Africain',
+                        'Alinhamento Industrial Era IA · Posicionamento Global e Africano'
+                      )}
+                    </span>
+                    <h3 className="text-base font-bold text-white">
+                      {aiAlignment.alignmentBand}
+                    </h3>
+                  </div>
+                  <div className="flex items-center gap-4 bg-slate-900/80 px-4 py-2.5 rounded-xl shrink-0">
+                    <div className="text-right">
+                      <span className="text-[10px] text-slate-400 block uppercase tracking-wider">
+                        {tr('AI-Era Readiness', 'Préparation Ère IA', 'Prontidão Era IA')}
+                      </span>
+                      <span className="text-lg font-bold text-[#2DD4BF] font-mono tabular-nums">
+                        <TabularCounter value={aiAlignment.overallReadinessPct} suffix="%" />
+                      </span>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-[10px] text-slate-400 block uppercase tracking-wider">
+                        {tr('Automation Exposure', 'Exposition Automatisation', 'Exposição Automação')}
+                      </span>
+                      <span className="text-xs font-semibold text-[#F5B544]">
+                        {aiAlignment.automationExposureRisk}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                  {[
+                    {
+                      label: tr('AI-Era Readiness', 'Préparation Ère IA', 'Prontidão Era IA'),
+                      val: aiAlignment.overallReadinessPct,
+                      bar: 'bg-[#2DD4BF]',
+                    },
+                    {
+                      label: tr('AI Augmentation Leverage', 'Levier d’Augmentation IA', 'Alavancagem de IA'),
+                      val: aiAlignment.augmentationLeveragePct,
+                      bar: 'bg-cyan-400',
+                    },
+                    {
+                      label: tr('Human-Centric Moat (EQ & Leadership)', 'Rempart Humain (QE & Leadership)', 'Diferencial Humano (QE e Liderança)'),
+                      val: aiAlignment.humanCentricMoatPct,
+                      bar: 'bg-emerald-400',
+                    },
+                    {
+                      label: tr('Adaptive Learning Agility', 'Agilité d’Apprentissage', 'Agilidade de Aprendizagem'),
+                      val: aiAlignment.adaptiveLearningAgilityPct,
+                      bar: 'bg-[#F5B544]',
+                    },
+                  ].map((item) => (
+                    <div key={item.label} className="p-3.5 bg-slate-900/75 rounded-xl space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-300 font-medium">{item.label}</span>
+                        <span className="font-mono text-white font-bold tabular-nums">{item.val}%</span>
+                      </div>
+                      <div className="w-full bg-[#0B1026] h-1.5 rounded-full overflow-hidden">
+                        <div className={`${item.bar} h-full rounded-full`} style={{ width: `${item.val}%` }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+                  <div className="p-4 bg-slate-900/60 rounded-xl space-y-1.5">
+                    <span className="text-[#F5B544] font-semibold block">
+                      {tr(
+                        'Global & African Youth Labor Positioning',
+                        'Positionnement Marché Mondial & Emploi Jeunes Afrique',
+                        'Posicionamento no Mercado Global e Emprego Jovem Africano'
+                      )}
+                    </span>
+                    <p className="text-slate-300 leading-relaxed">{aiAlignment.globalAfricaPositioning}</p>
+                  </div>
+                  <div className="p-4 bg-slate-900/60 rounded-xl space-y-1.5">
+                    <span className="text-[#2DD4BF] font-semibold block">
+                      {tr(
+                        'Human-in-the-Loop Advantage',
+                        'Avantage Humain-dans-la-Boucle',
+                        'Vantagem Humano-no-Circuito'
+                      )}
+                    </span>
+                    <p className="text-slate-300 leading-relaxed">{aiAlignment.humanInTheLoopAdvantage}</p>
+                  </div>
+                </div>
+
+                {aiAlignment.strategicShiftAdvice.length > 0 && (
+                  <div className="p-4 bg-slate-900/50 rounded-xl space-y-2 text-xs">
+                    <span className="text-slate-200 font-semibold block">
+                      {tr(
+                        'Priority AI-Industrial Shift Actions',
+                        'Actions Prioritaires de Transition Industrielle IA',
+                        'Ações Prioritárias de Transição Industrial com IA'
+                      )}
+                    </span>
+                    <ul className="space-y-1.5 text-slate-300">
+                      {aiAlignment.strategicShiftAdvice.slice(0, 3).map((advice, idx) => (
+                        <li key={idx} className="flex items-start gap-2">
+                          <span className="text-[#2DD4BF] font-mono font-bold">0{idx + 1}.</span>
+                          <span>{advice}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
           </motion.div>
         );
       })()}

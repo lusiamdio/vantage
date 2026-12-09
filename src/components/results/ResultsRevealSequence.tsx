@@ -51,7 +51,10 @@ export const ResultsRevealSequence: React.FC<ResultsRevealSequenceProps> = ({
   );
 
   const forecast = useMemo(
-    () => results.harmonicForecast || generateHarmonicPredictiveProfile(results, userProfile || undefined),
+    () =>
+      results.harmonicForecast?.aiIndustrialAlignment
+        ? results.harmonicForecast
+        : generateHarmonicPredictiveProfile(results, userProfile || undefined),
     [results, userProfile]
   );
 
@@ -216,10 +219,13 @@ export const ResultsRevealSequence: React.FC<ResultsRevealSequenceProps> = ({
         ),
       },
       {
-        title: tr('Priority Growth Areas', 'Axes de Développement', 'Áreas Prioritárias de Crescimento'),
+        title: tr('AI-Era & Priority Growth', 'Croissance & Ère IA', 'Crescimento e Era IA'),
         accent: 'text-emerald-300',
-        metric: `~${forecast.educationalForecast.projectedMasteryMonths} ${tr('mo Horizon', 'mois', 'meses')}`,
+        metric: forecast.aiIndustrialAlignment
+          ? `${forecast.aiIndustrialAlignment.overallReadinessPct}% ${tr('AI Ready', 'Prêt IA', 'Pronto IA')} · ~${forecast.educationalForecast.projectedMasteryMonths} ${tr('mo', 'mois', 'meses')}`
+          : `~${forecast.educationalForecast.projectedMasteryMonths} ${tr('mo Horizon', 'mois', 'meses')}`,
         body:
+          forecast.aiIndustrialAlignment?.strategicShiftAdvice[0] ||
           forecast.careerForecast.coreGrowthCatalysts[0] ||
           tr(
             'Targeted project execution and measurable applied benchmarks over the next 90 days.',
@@ -441,6 +447,15 @@ export const ResultsRevealSequence: React.FC<ResultsRevealSequenceProps> = ({
                   <strong className="text-[#2DD4BF] font-mono tabular-nums">
                     {forecast.inherentPotentialQuotient}/100
                   </strong>
+                  {forecast.aiIndustrialAlignment && (
+                    <>
+                      {' · '}
+                      {tr('AI-Era Readiness:', 'Préparation IA :', 'Prontidão IA:')}{' '}
+                      <strong className="text-[#F5B544] font-mono tabular-nums">
+                        {forecast.aiIndustrialAlignment.overallReadinessPct}% ({forecast.aiIndustrialAlignment.alignmentBand})
+                      </strong>
+                    </>
+                  )}
                 </p>
               </div>
             )}

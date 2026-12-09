@@ -8,8 +8,13 @@
 
 import React, { useState } from 'react';
 import { useI18n } from '../../../services/i18nContext';
+import {
+  fetchTremendousFundingSources,
+  createTremendousInvoice,
+} from '../../../services/tremendousClient';
+import { getAuthRequestHeaders } from '../../../services/supabase';
 
-type PaymentMethodType = 'mpesa' | 'eft' | 'bank_transfer' | 'google_pay';
+type PaymentMethodType = 'mpesa' | 'eft' | 'bank_transfer' | 'google_pay' | 'tremendous';
 type CurrencyType = 'USD' | 'ZAR' | 'KES' | 'NGN';
 
 interface InstitutionalPaymentPageProps {
@@ -28,6 +33,7 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
   const [isProcessing, setIsProcessing] = useState(false);
   const [paymentCompleted, setPaymentCompleted] = useState(false);
   const [transactionId, setTransactionId] = useState<string>('');
+  const [checkoutProofToken, setCheckoutProofToken] = useState<string>('');
   const [invoiceRecord, setInvoiceRecord] = useState<any>(null);
   const [settlementRef, setSettlementRef] = useState('');
   const [verificationStatus, setVerificationStatus] = useState<string | null>(null);
@@ -38,6 +44,14 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
   const [billingEmail, setBillingEmail] = useState('');
   const [mpesaPhone, setMpesaPhone] = useState('');
   const [bankReference, setBankReference] = useState('');
+  const [tremendousPoNumber, setTremendousPoNumber] = useState('');
+  const [tremendousMemo, setTremendousMemo] = useState('');
+  const [tremendousCheckLoading, setTremendousCheckLoading] = useState(false);
+  const [tremendousCheckFeedback, setTremendousCheckFeedback] = useState<{
+    ok: boolean;
+    message: string;
+    detail?: string;
+  } | null>(null);
 
   // Currency pricing calculations
   const basePriceUsd = candidateScale === '1000' ? 3500 : candidateScale === '2500' ? 7500 : 12000;
@@ -82,8 +96,13 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
         return;
       }
       setTransactionId(data.transactionId || `VTG-TX-${Date.now().toString().slice(-8)}`);
+      setCheckoutProofToken(data.checkoutProofToken || '');
       setInvoiceRecord(data.invoice || null);
-      setSettlementRef(bankReference || mpesaPhone || '');
+      const maskedTremendousRef =
+        selectedMethod === 'tremendous'
+          ? tremendousPoNumber.trim() || `TRM-${currency}-${calculatedAmount}`
+          : '';
+      setSettlementRef(maskedTremendousRef || bankReference || mpesaPhone || '');
       setPaymentCompleted(true);
       if (onPaymentSuccess) {
         onPaymentSuccess();
@@ -101,16 +120,80 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
     }
   };
 
+  const handleRunTremendousAction = async (mode: 'sources' | 'invoice') => {
+    setTremendousCheckLoading(true);
+    setTremendousCheckFeedback(null);
+    try {
+      const res =
+        mode === 'sources'
+          ? await fetchTremendousFundingSources()
+          : await createTremendousInvoice({
+              amount: basePriceUsd,
+              po_number: tremendousPoNumber.trim() || undefined,
+              memo:
+                tremendousMemo.trim() ||
+                `Vantage Institutional License (${institutionName || 'Enterprise'} · ${candidateScale} seats)`,
+            });
+
+      if (res.status === 401) {
+        setTremendousCheckFeedback({
+          ok: false,
+          message: tr(
+            'Sign in to your Vantage account to execute authenticated Tremendous treasury calls.',
+            'Connectez-vous à votre compte Vantage pour exécuter les appels Tremendous authentifiés.',
+            'Inicie sessão na sua conta Vantage para executar chamadas Tremendous autenticadas.'
+          ),
+        });
+      } else if (res.unconfigured) {
+        setTremendousCheckFeedback({
+          ok: false,
+          message: tr(
+            'Tremendous API key is not configured on the server yet. Invoice provisioning can still proceed.',
+            'La clé API Tremendous n’est pas encore configurée côté serveur. La facturation peut tout de même continuer.',
+            'A chave API Tremendous ainda não está configurada no servidor. O provisionamento da fatura pode continuar.'
+          ),
+          detail: res.missingEnvVars?.join(', '),
+        });
+      } else if (res.ok) {
+        setTremendousCheckFeedback({
+          ok: true,
+          message:
+            mode === 'sources'
+              ? tr(
+                  'Tremendous funding sources verified.',
+                  'Sources de financement Tremendous vérifiées.',
+                  'Fontes de financiamento Tremendous verificadas.'
+                )
+              : tr(
+                  'Tremendous B2B pre-funding invoice created.',
+                  'Facture de financement B2B Tremendous créée.',
+                  'Fatura de pré-financiamento B2B Tremendous criada.'
+                ),
+          detail: JSON.stringify(res.data || {}),
+        });
+      } else {
+        setTremendousCheckFeedback({
+          ok: false,
+          message: res.message || res.error || 'Tremendous API returned an error.',
+        });
+      }
+    } finally {
+      setTremendousCheckLoading(false);
+    }
+  };
+
   const handleVerifySettlement = async () => {
     if (!transactionId) return;
     setVerificationStatus('verifying');
     try {
       const res = await fetch('/api/commercial/payment-verify', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthRequestHeaders({ 'Content-Type': 'application/json' }),
+        credentials: 'include',
         body: JSON.stringify({
           transactionId,
           settlementReference: settlementRef.trim() || transactionId,
+          checkoutProofToken: checkoutProofToken || undefined,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -294,7 +377,7 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
             </div>
 
             {/* Payment Method Selector Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
               {/* MPESA */}
               <button
                 type="button"
@@ -388,6 +471,23 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
                 </div>
                 <span className="text-xs font-bold font-mono">Google Pay</span>
                 <span className="text-[10px] text-slate-500">{tr('1-Click Pay', 'Paiement 1 clic', 'Pagamento 1 Clique')}</span>
+              </button>
+
+              {/* Tremendous Treasury & Payouts */}
+              <button
+                type="button"
+                onClick={() => setSelectedMethod('tremendous')}
+                className={`p-3.5 rounded-2xl flex flex-col items-center justify-center text-center gap-2 transition-all ${
+                  selectedMethod === 'tremendous'
+                    ? 'bg-indigo-950/60 ring-2 ring-teal-400 text-white'
+                    : 'bg-slate-950 text-slate-400 hover:text-white'
+                }`}
+              >
+                <span className="text-xs font-black font-mono tracking-wider text-teal-300 h-6 flex items-center">
+                  TREMENDOUS
+                </span>
+                <span className="text-xs font-bold font-mono">{tr('Tremendous', 'Tremendous', 'Tremendous')}</span>
+                <span className="text-[10px] text-slate-500">Treasury · Invoices</span>
               </button>
             </div>
 
@@ -556,6 +656,73 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
                       'Pagamento biométrico encriptado num toque usando a sua conta Google Enterprise ou cartão corporativo registado.'
                     )}
                   </p>
+                </div>
+              )}
+
+              {selectedMethod === 'tremendous' && (
+                <div className="p-4 bg-slate-950/80 rounded-2xl space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-teal-300 font-bold text-xs">
+                      {tr(
+                        'Tremendous Institutional Treasury & Invoice Settlement',
+                        'Règlement Trésorerie & Facture Tremendous',
+                        'Liquidação de Tesouraria e Fatura Tremendous'
+                      )}
+                    </span>
+                    <span className="text-[10px] font-mono text-slate-400">
+                      API v2 · /funding_sources · /invoices
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      value={tremendousPoNumber}
+                      onChange={(e) => setTremendousPoNumber(e.target.value)}
+                      placeholder={tr('Purchase Order / Reference (Optional)', 'N° Bon de Commande (Optionnel)', 'Ordem de Compra (Opcional)')}
+                      className="bg-slate-900 text-white font-mono rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-teal-400"
+                    />
+                    <input
+                      type="text"
+                      value={tremendousMemo}
+                      onChange={(e) => setTremendousMemo(e.target.value)}
+                      placeholder={tr('Invoice Memo (Optional)', 'Libellé Facture (Optionnel)', 'Nota da Fatura (Opcional)')}
+                      className="bg-slate-900 text-white rounded-xl px-3 py-2 text-xs focus:outline-none"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={tremendousCheckLoading}
+                      onClick={() => handleRunTremendousAction('sources')}
+                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-teal-300 disabled:opacity-50"
+                    >
+                      {tr('Verify Funding Sources', 'Vérifier Sources', 'Verificar Fontes')}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={tremendousCheckLoading}
+                      onClick={() => handleRunTremendousAction('invoice')}
+                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white disabled:opacity-50"
+                    >
+                      {tr('Create Tremendous Invoice', 'Créer Facture Tremendous', 'Criar Fatura Tremendous')}
+                    </button>
+                  </div>
+                  {tremendousCheckFeedback && (
+                    <div
+                      className={`p-3 rounded-xl text-xs space-y-1 ${
+                        tremendousCheckFeedback.ok
+                          ? 'bg-emerald-950/40 text-emerald-200'
+                          : 'bg-amber-950/40 text-amber-200'
+                      }`}
+                    >
+                      <div>{tremendousCheckFeedback.message}</div>
+                      {tremendousCheckFeedback.detail && (
+                        <div className="font-mono text-[10px] text-slate-300 break-all max-h-32 overflow-y-auto">
+                          {tremendousCheckFeedback.detail}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 

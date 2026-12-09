@@ -23,11 +23,17 @@ import {
   RoadmapMilestone,
 } from './types';
 import { FULL_ASSESSMENT_SECTIONS } from './data/assessments';
-import { BlogArticle } from './data/blogArticles';
+import { BlogArticle, PLATFORM_BLOG_ARTICLES } from './data/blogArticles';
 import { I18nProvider } from './services/i18nContext';
 import { generateCareerRecommendations } from './services/recommendationEngine';
 import { generateHarmonicPredictiveProfile } from './services/predictiveEngine';
 import { applyNormGroupCalibration } from './services/scoringEngine';
+import {
+  buildViewPath,
+  parseLocationToRoute,
+  ParsedRouteLocation,
+} from './services/routeRegistry';
+import { syncDocumentSeo } from './services/seo';
 import {
   supabase,
   getSupabaseCurrentUser,
@@ -54,6 +60,7 @@ import {
 // Core Components & Layout
 import { Navbar } from './components/layout/Navbar';
 import { Footer } from './components/layout/Footer';
+import { PageNavigationBar } from './components/common/PageNavigationBar';
 import { LandingView } from './components/landing/LandingView';
 import { ArticleReaderPage } from './components/landing/ArticleReaderPage';
 import { AuthPage } from './components/auth/AuthPage';
@@ -137,11 +144,42 @@ function applyProfileOverrideIfMatching(profile: UserProfile): UserProfile {
   }
 }
 
+interface HistorySnapshot {
+  view: string;
+  path: string;
+  authMode?: 'signin' | 'signup';
+  articleSlug?: string | null;
+  verifyBadgeId?: string | null;
+  careerId?: string | null;
+}
+
+interface NavigateOptions {
+  authMode?: 'signin' | 'signup';
+  article?: BlogArticle | null;
+  verifyBadgeId?: string | null;
+  career?: CareerMatch | null;
+  replace?: boolean;
+}
+
+function resolveInitialRoute(): ParsedRouteLocation {
+  if (typeof window === 'undefined') {
+    return { view: 'landing', canonicalPath: '/', wasRedirectAlias: false };
+  }
+  return parseLocationToRoute(window.location.pathname, window.location.search);
+}
+
 export default function App() {
+  const initialRouteRef = useRef<ParsedRouteLocation | null>(null);
+  if (!initialRouteRef.current) {
+    initialRouteRef.current = resolveInitialRoute();
+  }
+  const initialRoute = initialRouteRef.current;
+
   // Navigation & Role State
-  const [activeView, setActiveView] = useState<string>('landing');
+  const [activeView, setActiveView] = useState<string>(initialRoute.view);
   const [previousView, setPreviousView] = useState<string>('landing');
   const [activeRole, setActiveRole] = useState<UserRole>('individual');
+  const [currentCanonicalPath, setCurrentCanonicalPath] = useState<string>(initialRoute.canonicalPath);
 
   const activeViewRef = useRef(activeView);
   const previousViewRef = useRef(previousView);
@@ -150,7 +188,9 @@ export default function App() {
 
   // Candidate Profile State - Starts null so Landing Page appears first for unauthenticated visitors
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
-  const [authInitialMode, setAuthInitialMode] = useState<'signin' | 'signup'>('signin');
+  const [authInitialMode, setAuthInitialMode] = useState<'signin' | 'signup'>(
+    initialRoute.authMode || 'signin'
+  );
   const [preferredAuthRole, setPreferredAuthRole] = useState<UserRole>('individual');
 
   // Persistent Live User Settings (propagates immediately across the entire platform)
@@ -163,10 +203,19 @@ export default function App() {
 
   // Sub-page contextual selection state
   const [selectedDetailCareer, setSelectedDetailCareer] = useState<CareerMatch | null>(null);
+  const [pendingDeepCareerId, setPendingDeepCareerId] = useState<string | null>(
+    initialRoute.careerId || null
+  );
   const [selectedComparisonIds, setSelectedComparisonIds] = useState<string[]>([]);
-  const [activeArticle, setActiveArticle] = useState<BlogArticle | null>(null);
+  const [activeArticle, setActiveArticle] = useState<BlogArticle | null>(
+    initialRoute.articleSlug
+      ? PLATFORM_BLOG_ARTICLES.find((a) => a.slug === initialRoute.articleSlug) || null
+      : null
+  );
   const [aiSeedMilestones, setAiSeedMilestones] = useState<RoadmapMilestone[] | null>(null);
-  const [verifyBadgeId, setVerifyBadgeId] = useState<string | null>(null);
+  const [verifyBadgeId, setVerifyBadgeId] = useState<string | null>(
+    initialRoute.verifyBadgeId || null
+  );
 
   // Campaign Invite Token context from ?invite=TOKEN
   const [activeInviteToken, setActiveInviteToken] = useState<string | null>(null);
@@ -207,25 +256,179 @@ export default function App() {
     : [];
   const [targetCareer, setTargetCareer] = useState<CareerMatch | null>(null);
 
-  const navigateTo = useCallback((nextView: string) => {
-    if (nextView === 'auth_signup') {
-      if (!SECONDARY_SUBPAGES.has(activeViewRef.current)) {
+  // Bidirectional Browser + In-App Navigation History Stack
+  const initialSnapshot: HistorySnapshot = {
+    view: initialRoute.view,
+    path: initialRoute.canonicalPath,
+    authMode: initialRoute.authMode,
+    articleSlug: initialRoute.articleSlug || null,
+    verifyBadgeId: initialRoute.verifyBadgeId || null,
+    careerId: initialRoute.careerId || null,
+  };
+  const historyStackRef = useRef<HistorySnapshot[]>([initialSnapshot]);
+  const [historyIndex, setHistoryIndex] = useState<number>(0);
+  const historyIndexRef = useRef<number>(0);
+
+  const applyHistorySnapshot = useCallback(
+    (snap: HistorySnapshot) => {
+      if (!SECONDARY_SUBPAGES.has(activeViewRef.current) && activeViewRef.current !== snap.view) {
         setPreviousView(activeViewRef.current);
       }
-      setAuthInitialMode('signup');
-      setActiveView('auth');
+      if (snap.authMode) {
+        setAuthInitialMode(snap.authMode);
+      }
+      if (snap.view === 'article') {
+        const matched = snap.articleSlug
+          ? PLATFORM_BLOG_ARTICLES.find((a) => a.slug === snap.articleSlug) || null
+          : null;
+        setActiveArticle(matched);
+      }
+      if (snap.view === 'verify_badge') {
+        setVerifyBadgeId(snap.verifyBadgeId || null);
+      }
+      if (snap.view === 'career_detail' && snap.careerId) {
+        const foundCareer =
+          masterOccupations.find((o) => o.id === snap.careerId) ||
+          careerMatches.find((o) => o.id === snap.careerId) ||
+          null;
+        if (foundCareer) {
+          setSelectedDetailCareer(foundCareer);
+        } else {
+          setPendingDeepCareerId(snap.careerId);
+        }
+      }
+      setActiveView(snap.view);
+      setCurrentCanonicalPath(snap.path);
       window.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
-    }
+    },
+    [masterOccupations, careerMatches]
+  );
 
-    if (!SECONDARY_SUBPAGES.has(activeViewRef.current) && activeViewRef.current !== nextView) {
-      setPreviousView(activeViewRef.current);
+  const navigateTo = useCallback(
+    (nextViewInput: string, opts?: NavigateOptions) => {
+      const resolvedView = nextViewInput === 'auth_signup' ? 'auth' : nextViewInput;
+      const resolvedAuthMode: 'signin' | 'signup' | undefined =
+        nextViewInput === 'auth_signup'
+          ? 'signup'
+          : opts?.authMode || (resolvedView === 'auth' ? authInitialMode : undefined);
+
+      if (resolvedAuthMode) {
+        setAuthInitialMode(resolvedAuthMode);
+      }
+      if (opts?.article !== undefined) {
+        setActiveArticle(opts.article);
+      }
+      if (opts?.verifyBadgeId !== undefined) {
+        setVerifyBadgeId(opts.verifyBadgeId);
+      }
+      if (opts?.career !== undefined) {
+        setSelectedDetailCareer(opts.career);
+      }
+
+      const nextArticleSlug =
+        resolvedView === 'article'
+          ? opts?.article?.slug || activeArticle?.slug || null
+          : null;
+      const nextVerifyId =
+        resolvedView === 'verify_badge'
+          ? opts?.verifyBadgeId || verifyBadgeId || null
+          : null;
+      const nextCareerId =
+        resolvedView === 'career_detail'
+          ? opts?.career?.id || selectedDetailCareer?.id || null
+          : null;
+
+      const canonicalPath = buildViewPath(resolvedView, {
+        authMode: resolvedAuthMode,
+        articleSlug: nextArticleSlug,
+        verifyBadgeId: nextVerifyId,
+        careerId: nextCareerId,
+      });
+
+      if (!SECONDARY_SUBPAGES.has(activeViewRef.current) && activeViewRef.current !== resolvedView) {
+        setPreviousView(activeViewRef.current);
+      }
+
+      const snapshot: HistorySnapshot = {
+        view: resolvedView,
+        path: canonicalPath,
+        authMode: resolvedAuthMode,
+        articleSlug: nextArticleSlug,
+        verifyBadgeId: nextVerifyId,
+        careerId: nextCareerId,
+      };
+
+      const currentSnap = historyStackRef.current[historyIndexRef.current];
+      const isSameLocation =
+        currentSnap &&
+        currentSnap.view === snapshot.view &&
+        currentSnap.path === snapshot.path &&
+        currentSnap.authMode === snapshot.authMode;
+
+      if (typeof window !== 'undefined') {
+        if (opts?.replace || isSameLocation) {
+          historyStackRef.current[historyIndexRef.current] = snapshot;
+          window.history.replaceState(
+            { vantageIdx: historyIndexRef.current, snapshot },
+            '',
+            canonicalPath
+          );
+        } else {
+          const nextStack = historyStackRef.current.slice(0, historyIndexRef.current + 1);
+          nextStack.push(snapshot);
+          const nextIdx = nextStack.length - 1;
+          historyStackRef.current = nextStack;
+          historyIndexRef.current = nextIdx;
+          setHistoryIndex(nextIdx);
+          window.history.pushState({ vantageIdx: nextIdx, snapshot }, '', canonicalPath);
+        }
+      }
+
+      setActiveView(resolvedView);
+      setCurrentCanonicalPath(canonicalPath);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [activeArticle?.slug, authInitialMode, selectedDetailCareer?.id, verifyBadgeId]
+  );
+
+  const canGoBack = historyIndex > 0;
+  const canGoForward = historyIndex < historyStackRef.current.length - 1;
+
+  const handleHistoryBack = useCallback(() => {
+    if (historyIndexRef.current > 0) {
+      const nextIdx = historyIndexRef.current - 1;
+      const targetSnap = historyStackRef.current[nextIdx];
+      historyIndexRef.current = nextIdx;
+      setHistoryIndex(nextIdx);
+      if (targetSnap) {
+        applyHistorySnapshot(targetSnap);
+      }
+      if (typeof window !== 'undefined' && window.history.state?.vantageIdx !== undefined) {
+        window.history.back();
+      }
     }
-    setActiveView(nextView);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  }, [applyHistorySnapshot]);
+
+  const handleHistoryForward = useCallback(() => {
+    if (historyIndexRef.current < historyStackRef.current.length - 1) {
+      const nextIdx = historyIndexRef.current + 1;
+      const targetSnap = historyStackRef.current[nextIdx];
+      historyIndexRef.current = nextIdx;
+      setHistoryIndex(nextIdx);
+      if (targetSnap) {
+        applyHistorySnapshot(targetSnap);
+      }
+      if (typeof window !== 'undefined' && window.history.state?.vantageIdx !== undefined) {
+        window.history.forward();
+      }
+    }
+  }, [applyHistorySnapshot]);
 
   const navigateBack = useCallback(() => {
+    if (historyIndexRef.current > 0) {
+      handleHistoryBack();
+      return;
+    }
     const fallback =
       activeRole === 'platform_superadmin'
         ? 'admin'
@@ -240,15 +443,87 @@ export default function App() {
       previousViewRef.current && !SECONDARY_SUBPAGES.has(previousViewRef.current)
         ? previousViewRef.current
         : fallback;
-    setActiveView(target);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [activeRole, userProfile]);
+    navigateTo(target);
+  }, [activeRole, handleHistoryBack, navigateTo, userProfile]);
 
   // Sync HTML document language & RTL direction whenever userSettings.language changes
   useEffect(() => {
     document.documentElement.lang = userSettings.language;
     document.documentElement.dir = userSettings.language === 'ar' ? 'rtl' : 'ltr';
   }, [userSettings.language]);
+
+  // Resolve deep-linked /careers/:id once occupation data loads
+  useEffect(() => {
+    if (!pendingDeepCareerId) return;
+    const match =
+      masterOccupations.find((o) => o.id === pendingDeepCareerId) ||
+      careerMatches.find((o) => o.id === pendingDeepCareerId);
+    if (match) {
+      setSelectedDetailCareer(match);
+      setPendingDeepCareerId(null);
+    }
+  }, [pendingDeepCareerId, masterOccupations, careerMatches]);
+
+  // Synchronize Document Title, Meta Description, Canonical, OpenGraph, Twitter & JSON-LD per page
+  useEffect(() => {
+    const parsedForSeo = parseLocationToRoute(currentCanonicalPath);
+    syncDocumentSeo(parsedForSeo, userSettings.language, {
+      articleTitle: activeArticle?.title,
+      articleDescription: activeArticle?.summary,
+      articleAuthor: activeArticle?.author?.name,
+      articleCategory: activeArticle?.category,
+      careerTitle: selectedDetailCareer?.title,
+      careerDescription: selectedDetailCareer?.jobDescription,
+      verifyBadgeId: verifyBadgeId || undefined,
+    });
+  }, [
+    activeView,
+    currentCanonicalPath,
+    userSettings.language,
+    activeArticle,
+    selectedDetailCareer,
+    verifyBadgeId,
+    authInitialMode,
+  ]);
+
+  // Initialize root history entry and listen to browser Back/Forward (popstate)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const urlParams = new URLSearchParams(window.location.search);
+    const inviteParam = urlParams.get('invite');
+    const cleanUrl = inviteParam
+      ? `${initialRoute.canonicalPath}?invite=${encodeURIComponent(inviteParam)}`
+      : initialRoute.canonicalPath;
+
+    window.history.replaceState(
+      { vantageIdx: 0, snapshot: historyStackRef.current[0] },
+      '',
+      cleanUrl
+    );
+
+    const handlePopState = (event: PopStateEvent) => {
+      const stateIdx = event.state?.vantageIdx;
+      if (typeof stateIdx === 'number' && historyStackRef.current[stateIdx]) {
+        historyIndexRef.current = stateIdx;
+        setHistoryIndex(stateIdx);
+        applyHistorySnapshot(historyStackRef.current[stateIdx]);
+        return;
+      }
+      const parsed = parseLocationToRoute(window.location.pathname, window.location.search);
+      applyHistorySnapshot({
+        view: parsed.view,
+        path: parsed.canonicalPath,
+        authMode: parsed.authMode,
+        articleSlug: parsed.articleSlug || null,
+        verifyBadgeId: parsed.verifyBadgeId || null,
+        careerId: parsed.careerId || null,
+      });
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleUpdateSettings = useCallback(
     async (patch: Partial<UserPlatformSettings>) => {
@@ -370,8 +645,10 @@ export default function App() {
     const hydrateSession = async () => {
       const urlVerify = new URLSearchParams(window.location.search).get('verify');
       if (urlVerify && isMounted) {
-        setVerifyBadgeId(urlVerify.trim().toUpperCase());
-        setActiveView('verify_badge');
+        navigateTo('verify_badge', {
+          verifyBadgeId: urlVerify.trim().toUpperCase(),
+          replace: true,
+        });
       }
 
       const urlInvite = new URLSearchParams(window.location.search).get('invite');
@@ -387,8 +664,7 @@ export default function App() {
           });
           setPendingAssessmentIntent('full');
           setPreferredAuthRole('individual');
-          setAuthInitialMode('signup');
-          setActiveView('auth');
+          navigateTo('auth', { authMode: 'signup', replace: true });
         }
       }
 
@@ -598,27 +874,25 @@ export default function App() {
         const matched = masterSections.filter((s) => s.category === intent);
         setActiveSections(matched.length > 0 ? matched : masterSections);
       }
-      setActiveView('session');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      navigateTo('session');
       return;
     }
 
     setPendingAssessmentIntent(null);
     switch (role) {
       case 'institution_admin':
-        setActiveView('institutional');
+        navigateTo('institutional');
         break;
       case 'government_analyst':
-        setActiveView('government');
+        navigateTo('government');
         break;
       case 'platform_superadmin':
-        setActiveView('admin');
+        navigateTo('admin');
         break;
       default:
-        setActiveView('results');
+        navigateTo('results');
         break;
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const tr = useCallback(
@@ -644,10 +918,7 @@ export default function App() {
             onAuthenticate={handleAuthenticate}
             platformStats={platformStats}
             inviteContext={inviteContext}
-            onNavigateHome={() => {
-              setActiveView('landing');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+            onNavigateHome={() => navigateTo('landing')}
             onNavigateToPolicy={(pol) => {
               navigateTo(pol);
             }}
@@ -674,11 +945,14 @@ export default function App() {
         onSelectLanguage={(lang) => handleUpdateSettings({ language: lang })}
         onOpenCommandPalette={() => navigateTo('search')}
         onOpenAuth={(mode?: 'signin' | 'signup') => {
-          setAuthInitialMode(mode || 'signin');
-          navigateTo('auth');
+          navigateTo('auth', { authMode: mode || 'signin' });
         }}
         onEditProfile={() => navigateTo('edit_profile')}
         onOpenSettings={() => navigateTo('settings')}
+        canGoBack={canGoBack}
+        canGoForward={canGoForward}
+        onGoBack={handleHistoryBack}
+        onGoForward={handleHistoryForward}
         onLogout={async () => {
           await logoutAdminServerSession();
           await supabaseSignOut();
@@ -693,9 +967,28 @@ export default function App() {
           setTargetCareer(null);
           setSelectedDetailCareer(null);
           setActiveRole('individual');
-          setActiveView('landing');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          navigateTo('landing');
         }}
+      />
+
+      {/* Sub-page Back/Forward History, Semantic Breadcrumb & Direct Redirect Link Bar */}
+      <PageNavigationBar
+        activeView={activeView}
+        canonicalPath={currentCanonicalPath}
+        canGoBack={canGoBack}
+        canGoForward={canGoForward}
+        onGoBack={handleHistoryBack}
+        onGoForward={handleHistoryForward}
+        onNavigate={(view) => navigateTo(view)}
+        customTitle={
+          activeView === 'article' && activeArticle
+            ? activeArticle.title
+            : activeView === 'career_detail' && selectedDetailCareer
+              ? selectedDetailCareer.title
+              : activeView === 'verify_badge' && verifyBadgeId
+                ? verifyBadgeId
+                : undefined
+        }
       />
 
       {/* Superadmin Cross-Role Inspection Banner */}
@@ -716,8 +1009,7 @@ export default function App() {
           <button
             onClick={() => {
               setInspectedUserLabel(null);
-              setActiveView('admin');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              navigateTo('admin');
             }}
             className="px-3 py-1 rounded-lg bg-cyan-400 text-slate-950 font-semibold hover:bg-cyan-300 transition-colors"
           >
@@ -737,8 +1029,7 @@ export default function App() {
             onOpenGovernance={() => navigateTo('gov_ethical_ai')}
             onNavigate={navigateTo}
             onSelectArticle={(article) => {
-              setActiveArticle(article);
-              navigateTo('article');
+              navigateTo('article', { article });
             }}
             platformStats={platformStats}
             latestResults={assessmentResults}
@@ -881,13 +1172,12 @@ export default function App() {
             onEditProfile={() => navigateTo('edit_profile')}
             onStartAssessment={handleStartFullAssessment}
             onOpenVerification={(id) => {
-              setVerifyBadgeId(id);
-              navigateTo('verify_badge');
+              navigateTo('verify_badge', { verifyBadgeId: id });
             }}
           />
         )}
 
-        {/* Public Credential Verification Page (?verify=VTG-BADGE-...) */}
+        {/* Public Credential Verification Page (/verify/:id or ?verify=VTG-BADGE-...) */}
         {activeView === 'verify_badge' && verifyBadgeId && (
           <BadgeVerificationPage
             verificationId={verifyBadgeId}
@@ -910,8 +1200,7 @@ export default function App() {
             }}
             onNavigateToRoadmap={() => navigateTo('roadmap')}
             onOpenCareerDetail={(career) => {
-              setSelectedDetailCareer(career);
-              navigateTo('career_detail');
+              navigateTo('career_detail', { career });
             }}
             onOpenComparison={(ids) => {
               setSelectedComparisonIds(ids);
