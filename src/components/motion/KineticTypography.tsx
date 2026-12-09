@@ -6,7 +6,7 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
+import { motion, AnimatePresence, useInView, useReducedMotion } from 'motion/react';
 
 export interface KineticSegment {
   text: string;
@@ -19,6 +19,7 @@ interface KineticHeadlineProps {
   className?: string;
   as?: 'h1' | 'h2' | 'h3';
   staggerMs?: number;
+  immediate?: boolean;
 }
 
 const EASE_CALIBRATED = [0.22, 1, 0.36, 1] as const;
@@ -30,9 +31,12 @@ export const HighlightedPhrase: React.FC<{
 }> = ({ children, tooltip, delay = 0.25 }) => {
   const prefersReduced = useReducedMotion();
   const [hovered, setHovered] = useState(false);
+  const phraseRef = useRef<HTMLSpanElement | null>(null);
+  const isInView = useInView(phraseRef, { once: true, amount: 'some' });
 
   return (
     <span
+      ref={phraseRef}
       className="relative inline-block px-1.5 py-0.5 rounded-md align-baseline cursor-default tracking-[0.015em] text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF]"
       tabIndex={tooltip ? 0 : undefined}
       onMouseEnter={() => setHovered(true)}
@@ -44,8 +48,7 @@ export const HighlightedPhrase: React.FC<{
       <motion.span
         aria-hidden="true"
         initial={prefersReduced ? { scaleX: 1, opacity: 1 } : { scaleX: 0, opacity: 0.85 }}
-        whileInView={{ scaleX: 1, opacity: 1 }}
-        viewport={{ once: true, amount: 0.4 }}
+        animate={isInView || prefersReduced ? { scaleX: 1, opacity: 1 } : undefined}
         transition={
           prefersReduced
             ? { duration: 0 }
@@ -58,7 +61,7 @@ export const HighlightedPhrase: React.FC<{
         className="pointer-events-none absolute inset-0 rounded-md bg-[#F5B544]/24"
       />
 
-      <span className="relative z-10">{children}</span>
+      <span className="relative z-10 text-white">{children}</span>
 
       {/* Tooltip scaling cleanly from 95% with soft shadow */}
       <AnimatePresence>
@@ -84,14 +87,30 @@ export const KineticHeadline: React.FC<KineticHeadlineProps> = ({
   className = '',
   as = 'h1',
   staggerMs = 40,
+  immediate,
 }) => {
   const prefersReduced = useReducedMotion();
+  const containerRef = useRef<HTMLHeadingElement | null>(null);
+  const isInView = useInView(containerRef, { once: true, amount: 'some' });
+  const shouldAnimateImmediately = immediate ?? as === 'h1';
+  const [fallbackVisible, setFallbackVisible] = useState(shouldAnimateImmediately);
+
+  useEffect(() => {
+    if (shouldAnimateImmediately || isInView) {
+      setFallbackVisible(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setFallbackVisible(true), 900);
+    return () => window.clearTimeout(timer);
+  }, [shouldAnimateImmediately, isInView]);
+
+  const revealed = Boolean(prefersReduced || shouldAnimateImmediately || isInView || fallbackVisible);
   const Tag = as;
 
   let runningIndex = 0;
 
   return (
-    <Tag className={`text-balance ${className}`}>
+    <Tag ref={containerRef} className={`text-balance ${className}`}>
       {segments.map((seg, sIdx) => {
         if (seg.variant === 'highlight') {
           const delay = (runningIndex * staggerMs) / 1000;
@@ -118,26 +137,23 @@ export const KineticHeadline: React.FC<KineticHeadlineProps> = ({
                 seg.variant === 'teal'
                   ? 'text-[#2DD4BF]'
                   : seg.variant === 'serif'
-                  ? 'font-serif italic text-[#F5B544] font-medium'
-                  : '';
+                  ? 'font-serif italic text-[#F5B544] font-medium pr-[0.06em]'
+                  : 'text-white';
 
               return (
                 <React.Fragment key={`w-${sIdx}-${wIdx}`}>
-                  <span className="inline-block overflow-clip align-baseline py-0.5 -my-0.5 px-1 -mx-1">
-                    <motion.span
-                      className={`inline-block ${variantClass}`}
-                      initial={prefersReduced ? { y: 0, opacity: 1 } : { y: '105%', opacity: 0 }}
-                      whileInView={{ y: '0%', opacity: 1 }}
-                      viewport={{ once: true, amount: 0.25 }}
-                      transition={
-                        prefersReduced
-                          ? { duration: 0 }
-                          : { duration: 0.5, delay: delaySec, ease: EASE_CALIBRATED }
-                      }
-                    >
-                      {word}
-                    </motion.span>
-                  </span>
+                  <motion.span
+                    className={`inline-block align-baseline ${variantClass}`}
+                    initial={prefersReduced ? { y: 0, opacity: 1 } : { y: 12, opacity: 0 }}
+                    animate={revealed ? { y: 0, opacity: 1 } : undefined}
+                    transition={
+                      prefersReduced
+                        ? { duration: 0 }
+                        : { duration: 0.45, delay: delaySec, ease: EASE_CALIBRATED }
+                    }
+                  >
+                    {word}
+                  </motion.span>
                   {wIdx < words.length - 1 ? ' ' : ''}
                 </React.Fragment>
               );
@@ -155,16 +171,17 @@ export const LineByLineReveal: React.FC<{
   lineClassName?: string;
 }> = ({ lines, className = '', lineClassName = '' }) => {
   const prefersReduced = useReducedMotion();
+  const ref = useRef<HTMLDivElement | null>(null);
+  const isInView = useInView(ref, { once: true, amount: 'some' });
 
   return (
-    <div className={className}>
+    <div ref={ref} className={className}>
       {lines.map((line, idx) => (
         <motion.span
           key={idx}
           className={`block ${lineClassName}`}
           initial={prefersReduced ? { opacity: 1, y: 0 } : { opacity: 0, y: 10 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.3 }}
+          animate={isInView || prefersReduced ? { opacity: 1, y: 0 } : undefined}
           transition={
             prefersReduced
               ? { duration: 0 }

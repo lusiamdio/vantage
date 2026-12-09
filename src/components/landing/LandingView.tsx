@@ -176,61 +176,78 @@ export const LandingView: React.FC<LandingViewProps> = ({
       {/* ─────────────────────────────────────────────────────────────
           1. HERO: Centralized Cinematic 12s Sequence & Kinetic Headline
       ───────────────────────────────────────────────────────────── */}
-      <section className="relative pt-10 sm:pt-14 lg:pt-16 px-6 sm:px-10 w-full text-center">
+      <section className="relative pt-12 sm:pt-16 lg:pt-20 px-6 sm:px-10 w-full text-center">
         {/* Subtle centered radial ambient glow */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute top-24 left-1/2 -translate-x-1/2 w-[680px] h-[340px] bg-[#2DD4BF]/10 blur-[150px] rounded-full"
+          className="pointer-events-none absolute top-20 left-1/2 -translate-x-1/2 w-[780px] h-[380px] bg-[#2DD4BF]/10 blur-[160px] rounded-full"
         />
 
-        <div className="w-full max-w-5xl mx-auto relative z-10 flex flex-col items-center">
-          {/* Centered Hero Copy Column */}
-          <div className="w-full max-w-4xl mx-auto flex flex-col items-center text-center">
-            {/* Headline & Paragraph grouped tightly together */}
-            <div className="w-full space-y-1.5">
+        <div className="w-full max-w-6xl mx-auto relative z-10 flex flex-col items-center">
+          {/* Centered Expanded Editorial Hero Copy Column */}
+          <div className="w-full max-w-5xl mx-auto flex flex-col items-center text-center">
+            {/* Quiet unboxed typographic eyebrow */}
+            <p className="text-xs sm:text-[13px] font-medium tracking-[0.04em] text-[#2DD4BF]/90 mb-5 text-balance">
+              {tr(
+                '2PL Item Response Theory · Holland RIASEC · Calibrated Career & Workforce Intelligence',
+                'Théorie de Réponse aux Items 2PL · Holland RIASEC · Intelligence Carrière & Main-d’Œuvre',
+                'Teoria de Resposta ao Item 2PL · RIASEC de Holland · Inteligência de Carreira e Talento'
+              )}
+            </p>
+
+            {/* Expanded Display Headline & Subheadline */}
+            <div className="w-full space-y-6">
               {language === 'en' ? (
                 <KineticHeadline
+                  key="hero-h1-en"
                   as="h1"
-                  className="text-[clamp(2.25rem,4.3vw,3.85rem)] font-extrabold text-white tracking-tight leading-[1.1] max-w-4xl mx-auto"
+                  immediate
+                  className="text-[clamp(2.45rem,4.7vw,4.15rem)] font-extrabold text-white tracking-[-0.025em] leading-[1.08] max-w-5xl mx-auto"
                   segments={[
                     { text: 'Know' },
                     { text: 'how you think.', variant: 'highlight', tooltip: 'Calibrated across Five-Factor traits & GCAT cognitive speed' },
                     { text: 'Surface' },
                     { text: 'hidden patterns', variant: 'serif' },
                     { text: 'and align' },
-                    { text: 'your strengths.', variant: 'teal' },
+                    { text: 'your strengths with real market demand.', variant: 'teal' },
                   ]}
                 />
               ) : language === 'fr' ? (
                 <KineticHeadline
+                  key="hero-h1-fr"
                   as="h1"
-                  className="text-[clamp(2.25rem,4.3vw,3.85rem)] font-extrabold text-white tracking-tight leading-[1.1] max-w-4xl mx-auto"
+                  immediate
+                  className="text-[clamp(2.45rem,4.7vw,4.15rem)] font-extrabold text-white tracking-[-0.025em] leading-[1.08] max-w-5xl mx-auto"
                   segments={[
                     { text: 'Apprenez' },
                     { text: 'comment vous pensez.', variant: 'highlight', tooltip: 'Calibré sur les cinq facteurs et la vitesse cognitive GCAT' },
                     { text: 'Révélez vos' },
                     { text: 'schémas cachés', variant: 'serif' },
                     { text: 'et alignez' },
-                    { text: 'vos forces.', variant: 'teal' },
+                    { text: 'vos forces sur la demande réelle.', variant: 'teal' },
                   ]}
                 />
               ) : language === 'pt' ? (
                 <KineticHeadline
+                  key="hero-h1-pt"
                   as="h1"
-                  className="text-[clamp(2.25rem,4.3vw,3.85rem)] font-extrabold text-white tracking-tight leading-[1.1] max-w-4xl mx-auto"
+                  immediate
+                  className="text-[clamp(2.45rem,4.7vw,4.15rem)] font-extrabold text-white tracking-[-0.025em] leading-[1.08] max-w-5xl mx-auto"
                   segments={[
                     { text: 'Saiba' },
                     { text: 'como pensa.', variant: 'highlight', tooltip: 'Calibrado pelos Cinco Fatores e rapidez cognitiva GCAT' },
                     { text: 'Revele' },
                     { text: 'padrões ocultos', variant: 'serif' },
                     { text: 'e alinhe' },
-                    { text: 'os seus pontos fortes.', variant: 'teal' },
+                    { text: 'os seus pontos fortes à procura real.', variant: 'teal' },
                   ]}
                 />
               ) : (
                 <KineticHeadline
+                  key={`hero-h1-${language}`}
                   as="h1"
-                  className="text-[clamp(2.25rem,4.3vw,3.85rem)] font-extrabold text-white tracking-tight leading-[1.1] max-w-4xl mx-auto"
+                  immediate
+                  className="text-[clamp(2.45rem,4.7vw,4.15rem)] font-extrabold text-white tracking-[-0.025em] leading-[1.08] max-w-5xl mx-auto"
                   segments={[
                     { text: t.heroTitle1 },
                     { text: t.heroTitleHighlight, variant: 'teal' },
@@ -239,31 +256,37 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 />
               )}
 
-              {/* Direct Subheadline tightly paired with Headline */}
-              <div className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-2xl mx-auto">
+              {/* Subtle hairline editorial accent */}
+              <div
+                aria-hidden="true"
+                className="h-px w-24 mx-auto bg-gradient-to-r from-transparent via-[#2DD4BF]/55 to-transparent"
+              />
+
+              {/* Expanded Subheadline with deeper scientific & commercial clarity */}
+              <div className="text-base sm:text-xl text-slate-200/90 leading-[1.65] max-w-4xl mx-auto font-normal tracking-[0.005em]">
                 {language === 'en' ? (
                   <p>
-                    Stop guessing degrees, hires, and career moves. Vantage measures{' '}
+                    Stop guessing degrees, graduate hires, and national workforce policy. Vantage calibrates cognitive aptitude, Five-Factor personality, emotional resilience, and{' '}
                     <HighlightedPhrase tooltip="Evaluated using 2PL Item Response Theory & Holland RIASEC congruence">
                       how you decide
                     </HighlightedPhrase>{' '}
-                    and delivers calibrated occupational matching and workforce intelligence in 25 minutes.
+                    — delivering ISCO-08 occupational matching, verified career roadmaps, and cohort intelligence in one 25-minute scientific battery.
                   </p>
                 ) : language === 'fr' ? (
                   <p>
-                    Fini les approximations sur les études, le recrutement et la carrière. Vantage mesure{' '}
+                    Fini les approximations sur les filières, le recrutement et les politiques d’emploi. Vantage calibre l’aptitude cognitive, les cinq facteurs, l’intelligence émotionnelle et{' '}
                     <HighlightedPhrase tooltip="Évalué par théorie de réponse aux items 2PL et congruence Holland RIASEC">
                       comment vous décidez
                     </HighlightedPhrase>{' '}
-                    et délivre un appariement professionnel calibré et une intelligence de cohorte en 25 minutes.
+                    — délivrant un appariement CITP-08, des feuilles de route vérifiées et une analytique de cohorte en 25 minutes.
                   </p>
                 ) : language === 'pt' ? (
                   <p>
-                    Chega de suposições sobre cursos, contratações e carreira. A Vantage mede{' '}
+                    Chega de suposições sobre cursos, contratações e políticas de emprego. A Vantage calibra aptidão cognitiva, Cinco Fatores, resiliência emocional e{' '}
                     <HighlightedPhrase tooltip="Avaliado com Teoria de Resposta ao Item 2PL e congruência RIASEC de Holland">
                       como decide
                     </HighlightedPhrase>{' '}
-                    e fornece alinhamento ocupacional calibrado e inteligência de talentos em 25 minutos.
+                    — entregando alinhamento ocupacional ISCO-08, roteiros verificados e inteligência de coorte em 25 minutos.
                   </p>
                 ) : (
                   <LineByLineReveal lines={[t.heroSubtitle]} />
@@ -271,8 +294,8 @@ export const LandingView: React.FC<LandingViewProps> = ({
               </div>
             </div>
 
-            {/* Conversion Action Strip (Primary CTA with subtle breathing glow + Crawlable Links) */}
-            <div className="mt-7 flex flex-wrap items-center justify-center gap-3.5">
+            {/* Conversion Action Strip (Primary CTA + Institutional Demo Link) */}
+            <div className="mt-9 flex flex-wrap items-center justify-center gap-4">
               <motion.a
                 href="/auth/signup"
                 onClick={(e) => {
@@ -293,7 +316,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                       }
                 }
                 transition={prefersReduced ? {} : { duration: 3.4, repeat: Infinity, ease: 'easeInOut' }}
-                className="px-7 py-3.5 text-xs font-bold text-[#0B1026] bg-[#2DD4BF] hover:bg-teal-300 rounded-xl transition-colors active:scale-[0.98] whitespace-nowrap inline-block"
+                className="px-8 py-4 text-xs sm:text-sm font-bold text-[#0B1026] bg-[#2DD4BF] hover:bg-teal-300 rounded-xl transition-colors active:scale-[0.98] whitespace-nowrap inline-block"
               >
                 {t.getAssessedNow}
               </motion.a>
@@ -305,30 +328,72 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     handleNavigate('institutional');
                   }
                 }}
-                className="px-6 py-3.5 text-xs font-semibold text-slate-200 hover:text-white vantage-glass hover:bg-slate-800/80 rounded-xl transition-colors active:scale-[0.98] whitespace-nowrap inline-block"
+                className="px-7 py-4 text-xs sm:text-sm font-semibold text-slate-100 hover:text-white vantage-glass border border-white/10 hover:border-white/20 hover:bg-slate-800/80 rounded-xl transition-colors active:scale-[0.98] whitespace-nowrap inline-block"
               >
                 {t.institutionalDemo}
               </a>
             </div>
 
             {/* Live Platform Counters (Tabular Figures Count-Up) */}
-            <div className="mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5 text-xs text-slate-400 font-medium">
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs sm:text-[13px] text-slate-400 font-medium">
               <span>
-                <TabularCounter value={assessedCount} className="text-slate-200 font-bold" /> {t.assessedCandidates}
+                <TabularCounter value={assessedCount} className="text-slate-100 font-bold" /> {t.assessedCandidates}
               </span>
               <span aria-hidden="true">·</span>
               <span>
-                <TabularCounter value={organizationsCount} className="text-slate-200 font-bold" /> {t.verifiedOrganizations}
+                <TabularCounter value={organizationsCount} className="text-slate-100 font-bold" /> {t.verifiedOrganizations}
               </span>
               <span aria-hidden="true">·</span>
               <span>
-                <TabularCounter value={occupationsCount} className="text-slate-200 font-bold" /> {t.indexedOccupations}
+                <TabularCounter value={occupationsCount} className="text-slate-100 font-bold" /> {t.indexedOccupations}
               </span>
+            </div>
+
+            {/* Expanded 3-Pillar Scientific Proof Strip (Clean editorial prose with hairline divider) */}
+            <div className="mt-10 pt-8 border-t border-white/10 w-full max-w-5xl grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8 text-left">
+              <div className="space-y-1.5">
+                <div className="text-xs font-semibold text-[#2DD4BF] tracking-wide">
+                  {tr('01. Psychometric Precision', '01. Précision Psychométrique', '01. Precisão Psicométrica')}
+                </div>
+                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                  {tr(
+                    'Five-Factor Sten norms, Holland RIASEC hexagonal congruence, Emotional Intelligence (ESII), and timed GCAT fluid reasoning.',
+                    'Normes Sten Big Five, congruence hexagonale RIASEC, intelligence émotionnelle (ESII) et raisonnement fluide chronométré GCAT.',
+                    'Normas Sten Big Five, congruência hexagonal RIASEC, Inteligência Emocional (ESII) e raciocínio fluido cronometrado GCAT.'
+                  )}
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-xs font-semibold text-[#F5B544] tracking-wide">
+                  {tr('02. Zero-Bias Calibration', '02. Calibration Sans Biais', '02. Calibração Sem Viés')}
+                </div>
+                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                  {tr(
+                    'Differential Item Functioning (DIF) audited across Anglophone, Francophone, and Lusophone cohorts with local African and global norms.',
+                    'Fonctionnement différentiel d’item (DIF) audité sur des cohortes anglophones, francophones et lusophones avec normes locales.',
+                    'Funcionamento Diferencial do Item (DIF) auditado em coortes anglófonas, francófonas e lusófonas com normas regionais e globais.'
+                  )}
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-xs font-semibold text-sky-300 tracking-wide">
+                  {tr('03. Verified Outcomes', '03. Résultats Vérifiés', '03. Resultados Verificados')}
+                </div>
+                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                  {tr(
+                    'Cryptographic SHA-256 credentials, multi-currency compensation benchmarks, and 4-phase ISCO-08 career transition roadmaps.',
+                    'Attestations cryptographiques SHA-256, repères salariaux multidevises et feuilles de route CITP-08 en 4 phases.',
+                    'Credenciais criptográficas SHA-256, referências salariais multimoeda e roteiros de transição ISCO-08 em 4 fases.'
+                  )}
+                </p>
+              </div>
             </div>
           </div>
 
-          {/* Hero 12-Second Cinematic Particle -> Silhouette -> Radar Sequence (aligned flush to max-w-5xl) */}
-          <div className="mt-10 w-full">
+          {/* Hero 12-Second Cinematic Particle -> Silhouette -> Radar Sequence (aligned flush to max-w-6xl) */}
+          <div className="mt-12 w-full">
             <CinematicHeroSequence
               assessedCount={assessedCount}
               occupationsCount={occupationsCount}
@@ -340,7 +405,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
           <motion.div
             initial={prefersReduced ? { opacity: 1, y: 0 } : { opacity: 0, y: 18 }}
             whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.15 }}
+            viewport={{ once: true, amount: 'some' }}
             transition={prefersReduced ? { duration: 0 } : { duration: 0.55, ease: EASE_CALIBRATED }}
             className="mt-8 w-full vantage-glass rounded-3xl p-6 sm:p-9 shadow-2xl text-left"
           >
@@ -617,7 +682,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
               key={item.target}
               initial={prefersReduced ? { opacity: 1, y: 0 } : { opacity: 0, y: 16 }}
               whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.2 }}
+              viewport={{ once: true, amount: 'some' }}
               transition={
                 prefersReduced
                   ? { duration: 0 }
@@ -725,7 +790,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 key={s.step}
                 initial={prefersReduced ? { opacity: 1, y: 0 } : { opacity: 0, y: 14 }}
                 whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.2 }}
+                viewport={{ once: true, amount: 'some' }}
                 transition={
                   prefersReduced
                     ? { duration: 0 }
