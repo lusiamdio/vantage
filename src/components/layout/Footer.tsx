@@ -27,6 +27,7 @@ export const Footer: React.FC<FooterProps> = ({
   const { tr } = useI18n();
   const prefersReduced = useReducedMotion();
   const t = TRANSLATIONS[currentLanguage] || TRANSLATIONS.en;
+
   return (
     <footer className="bg-[#0B1026] py-16 text-slate-400 text-xs">
       <div className="w-full px-6 sm:px-10 lg:px-16">

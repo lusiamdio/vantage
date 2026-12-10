@@ -11,24 +11,36 @@ import { useI18n } from '../../services/i18nContext';
 import { VantageLogo } from '../common/VantageLogo';
 
 interface BadgeVerificationPageProps {
-  verificationId: string;
+  verificationId: string | null;
+  onLookupId?: (id: string) => void;
   onBackHome: () => void;
   onStartAssessment: () => void;
 }
 
 export const BadgeVerificationPage: React.FC<BadgeVerificationPageProps> = ({
   verificationId,
+  onLookupId,
   onBackHome,
   onStartAssessment,
 }) => {
   const { tr } = useI18n();
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(verificationId));
   const [badge, setBadge] = useState<VantageSuccessBadge | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [lookupInput, setLookupInput] = useState(verificationId || '');
 
   useEffect(() => {
+    setLookupInput(verificationId || '');
+    if (!verificationId) {
+      setLoading(false);
+      setBadge(null);
+      setErrorMsg(null);
+      return;
+    }
+
     let active = true;
     setLoading(true);
+    setBadge(null);
     setErrorMsg(null);
     verifyVantageSuccessBadge(verificationId)
       .then((res) => {
@@ -64,6 +76,13 @@ export const BadgeVerificationPage: React.FC<BadgeVerificationPageProps> = ({
     };
   }, [tr, verificationId]);
 
+  const handleLookupSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = lookupInput.trim().toUpperCase();
+    if (!cleaned) return;
+    onLookupId?.(cleaned);
+  };
+
   return (
     <div className="w-full px-6 sm:px-10 lg:px-16 py-12 max-w-4xl mx-auto space-y-8">
       <div className="flex items-center justify-between gap-4">
@@ -76,10 +95,46 @@ export const BadgeVerificationPage: React.FC<BadgeVerificationPageProps> = ({
           <span>{tr('Return to Vantage', 'Retour à Vantage', 'Voltar à Vantage')}</span>
         </button>
 
-        <span className="text-xs font-mono text-slate-400">{verificationId}</span>
+        {verificationId && <span className="text-xs font-mono text-slate-400">{verificationId}</span>}
       </div>
 
-      {loading ? (
+      {!verificationId ? (
+        <div className="vantage-glass rounded-3xl p-8 sm:p-12 space-y-6 text-left">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-[#2DD4BF]/15 text-[#2DD4BF] flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
+                {tr('Verify a Vantage Credential', 'Vérifier un certificat Vantage', 'Verificar uma Credencial Vantage')}
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-400 mt-1">
+                {tr(
+                  'Enter a SHA-256 signed Vantage Success Badge identifier to verify candidate readiness and psychometric scores.',
+                  'Saisissez un identifiant de certificat Vantage signé en SHA-256 pour vérifier son authenticité.',
+                  'Introduza um identificador de credencial Vantage assinado em SHA-256 para verificar a sua autenticidade.'
+                )}
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleLookupSubmit} className="flex flex-col sm:flex-row gap-3">
+            <input
+              type="text"
+              value={lookupInput}
+              onChange={(e) => setLookupInput(e.target.value)}
+              placeholder="VTG-BADGE-..."
+              className="flex-1 px-4 py-3 rounded-xl bg-slate-950/90 text-slate-100 placeholder:text-slate-500 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-teal-400/50"
+            />
+            <button
+              type="submit"
+              className="px-6 py-3 rounded-xl bg-[#2DD4BF] hover:bg-teal-300 text-[#0B1026] text-xs font-bold transition-colors whitespace-nowrap"
+            >
+              {tr('Verify Credential →', 'Vérifier →', 'Verificar Credencial →')}
+            </button>
+          </form>
+        </div>
+      ) : loading ? (
         <div className="vantage-glass rounded-3xl p-12 text-center space-y-3">
           <div className="w-12 h-12 rounded-2xl bg-[#2DD4BF]/15 text-[#2DD4BF] flex items-center justify-center mx-auto animate-pulse">
             <ShieldCheck className="w-6 h-6" />

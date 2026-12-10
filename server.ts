@@ -3559,6 +3559,12 @@ app.get('/sitemap.xml', (req, res) => {
   res.send(xml);
 });
 
+const STATIC_ASSET_EXT_RE = /\.(?:js|mjs|cjs|ts|tsx|jsx|css|scss|less|map|json|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|eot|otf|mp4|webm|mp3|wav|pdf|txt|xml|webmanifest)$/i;
+
+function isStaticAssetRequest(reqPath: string): boolean {
+  return STATIC_ASSET_EXT_RE.test(reqPath);
+}
+
 // Canonical Redirect Middleware for Legacy/Shortcut URLs (301 Permanent Redirects)
 app.use((req, res, next) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') return next();
@@ -3568,7 +3574,7 @@ app.use((req, res, next) => {
     req.path.startsWith('/@') ||
     req.path.startsWith('/src/') ||
     req.path.startsWith('/node_modules/') ||
-    req.path.includes('.') ||
+    isStaticAssetRequest(req.path) ||
     req.path === '/robots.txt' ||
     req.path === '/sitemap.xml'
   ) {
@@ -3603,10 +3609,11 @@ async function startServer() {
       if (
         req.method !== 'GET' ||
         req.path.startsWith('/api/') ||
+        req.path.startsWith('/assets/') ||
         req.path.startsWith('/@') ||
         req.path.startsWith('/src/') ||
         req.path.startsWith('/node_modules/') ||
-        req.path.includes('.')
+        isStaticAssetRequest(req.path)
       ) {
         return next();
       }

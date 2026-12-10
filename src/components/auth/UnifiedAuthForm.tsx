@@ -31,6 +31,7 @@ interface UnifiedAuthFormProps {
     organizationName?: string;
   } | null;
   onConnectionMade?: () => void;
+  onModeChange?: (mode: 'signin' | 'signup') => void;
   onAuthenticate: (role: UserRole, profile: UserProfile) => void;
   onNavigateToPolicy?: (policyView: string) => void;
   compact?: boolean;
@@ -115,6 +116,7 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
   supabaseConnected = true,
   inviteContext = null,
   onConnectionMade,
+  onModeChange,
   onAuthenticate,
   onNavigateToPolicy,
   compact = false,
@@ -210,7 +212,7 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
     setShakeCount((c) => c + 1);
   };
 
-  const switchMode = (nextMode: 'signin' | 'signup') => {
+  const switchMode = (nextMode: 'signin' | 'signup', notifyParent = false) => {
     if (nextMode !== authMode && !prefersReduced) {
       setMorphTilt(nextMode === 'signup' ? 12 : -12);
       setTimeout(() => setMorphTilt(0), 180);
@@ -218,6 +220,9 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
     setAuthMode(nextMode);
     setAuthError(null);
     if (nextMode === 'signup') setInfoMessage(null);
+    if (notifyParent && nextMode !== initialMode) {
+      onModeChange?.(nextMode);
+    }
   };
 
   const completeWithPulse = (role: UserRole, profile: UserProfile) => {
@@ -609,7 +614,7 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
         <div className="flex items-center gap-1 p-1 bg-[#0B1026]/80 rounded-xl text-xs font-semibold">
           <button
             type="button"
-            onClick={() => switchMode('signin')}
+            onClick={() => switchMode('signin', true)}
             className={`flex-1 py-2 rounded-lg transition-all ${
               authMode === 'signin'
                 ? 'bg-slate-800/90 text-white shadow-sm'
@@ -620,7 +625,7 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => switchMode('signup')}
+            onClick={() => switchMode('signup', true)}
             className={`flex-1 py-2 rounded-lg transition-all ${
               authMode === 'signup'
                 ? 'bg-slate-800/90 text-white shadow-sm'

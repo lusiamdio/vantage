@@ -60,7 +60,6 @@ import {
 // Core Components & Layout
 import { Navbar } from './components/layout/Navbar';
 import { Footer } from './components/layout/Footer';
-import { PageNavigationBar } from './components/common/PageNavigationBar';
 import { LandingView } from './components/landing/LandingView';
 import { ArticleReaderPage } from './components/landing/ArticleReaderPage';
 import { AuthPage } from './components/auth/AuthPage';
@@ -168,6 +167,61 @@ function resolveInitialRoute(): ParsedRouteLocation {
   return parseLocationToRoute(window.location.pathname, window.location.search);
 }
 
+class RouteErrorBoundary extends React.Component<
+  { activeKey: string; onResetHome: () => void; children: React.ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { activeKey: string; onResetHome: () => void; children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidUpdate(prevProps: { activeKey: string }) {
+    if (prevProps.activeKey !== this.props.activeKey && this.state.hasError) {
+      this.setState({ hasError: false });
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="w-full px-6 py-20 flex items-center justify-center">
+          <div className="w-full max-w-md bg-slate-900 rounded-2xl p-8 text-center space-y-4 shadow-2xl">
+            <h1 className="text-lg font-bold text-white">Unable to display this page</h1>
+            <p className="text-xs text-slate-400">
+              Something went wrong while loading this view. You can reload or return to the home page.
+            </p>
+            <div className="flex items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="px-4 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-white rounded-xl transition-colors"
+              >
+                Reload
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  this.setState({ hasError: false });
+                  this.props.onResetHome();
+                }}
+                className="px-4 py-2 text-xs font-bold bg-teal-400 hover:bg-teal-300 text-slate-950 rounded-xl transition-colors"
+              >
+                Return Home
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   const initialRouteRef = useRef<ParsedRouteLocation | null>(null);
   if (!initialRouteRef.current) {
@@ -188,6 +242,7 @@ export default function App() {
 
   // Candidate Profile State - Starts null so Landing Page appears first for unauthenticated visitors
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [isHydratingSession, setIsHydratingSession] = useState<boolean>(true);
   const [authInitialMode, setAuthInitialMode] = useState<'signin' | 'signup'>(
     initialRoute.authMode || 'signin'
   );
@@ -304,6 +359,9 @@ export default function App() {
     [masterOccupations, careerMatches]
   );
 
+  const applyHistorySnapshotRef = useRef(applyHistorySnapshot);
+  applyHistorySnapshotRef.current = applyHistorySnapshot;
+
   const navigateTo = useCallback(
     (nextViewInput: string, opts?: NavigateOptions) => {
       const resolvedView = nextViewInput === 'auth_signup' ? 'auth' : nextViewInput;
@@ -395,34 +453,35 @@ export default function App() {
   const canGoForward = historyIndex < historyStackRef.current.length - 1;
 
   const handleHistoryBack = useCallback(() => {
-    if (historyIndexRef.current > 0) {
-      const nextIdx = historyIndexRef.current - 1;
-      const targetSnap = historyStackRef.current[nextIdx];
-      historyIndexRef.current = nextIdx;
-      setHistoryIndex(nextIdx);
-      if (targetSnap) {
-        applyHistorySnapshot(targetSnap);
-      }
-      if (typeof window !== 'undefined' && window.history.state?.vantageIdx !== undefined) {
-        window.history.back();
-      }
+    if (historyIndexRef.current <= 0) return;
+    if (typeof window !== 'undefined' && typeof window.history.state?.vantageIdx === 'number') {
+      // Let browser history drive popstate so native & in-app Back stay 100% in sync without double-applying
+      window.history.back();
+      return;
     }
-  }, [applyHistorySnapshot]);
+    const nextIdx = historyIndexRef.current - 1;
+    const targetSnap = historyStackRef.current[nextIdx];
+    historyIndexRef.current = nextIdx;
+    setHistoryIndex(nextIdx);
+    if (targetSnap) {
+      applyHistorySnapshotRef.current(targetSnap);
+    }
+  }, []);
 
   const handleHistoryForward = useCallback(() => {
-    if (historyIndexRef.current < historyStackRef.current.length - 1) {
-      const nextIdx = historyIndexRef.current + 1;
-      const targetSnap = historyStackRef.current[nextIdx];
-      historyIndexRef.current = nextIdx;
-      setHistoryIndex(nextIdx);
-      if (targetSnap) {
-        applyHistorySnapshot(targetSnap);
-      }
-      if (typeof window !== 'undefined' && window.history.state?.vantageIdx !== undefined) {
-        window.history.forward();
-      }
+    if (historyIndexRef.current >= historyStackRef.current.length - 1) return;
+    if (typeof window !== 'undefined' && typeof window.history.state?.vantageIdx === 'number') {
+      window.history.forward();
+      return;
     }
-  }, [applyHistorySnapshot]);
+    const nextIdx = historyIndexRef.current + 1;
+    const targetSnap = historyStackRef.current[nextIdx];
+    historyIndexRef.current = nextIdx;
+    setHistoryIndex(nextIdx);
+    if (targetSnap) {
+      applyHistorySnapshotRef.current(targetSnap);
+    }
+  }, []);
 
   const navigateBack = useCallback(() => {
     if (historyIndexRef.current > 0) {
@@ -503,14 +562,20 @@ export default function App() {
 
     const handlePopState = (event: PopStateEvent) => {
       const stateIdx = event.state?.vantageIdx;
-      if (typeof stateIdx === 'number' && historyStackRef.current[stateIdx]) {
-        historyIndexRef.current = stateIdx;
-        setHistoryIndex(stateIdx);
-        applyHistorySnapshot(historyStackRef.current[stateIdx]);
-        return;
+      if (typeof stateIdx === 'number') {
+        const targetSnap = historyStackRef.current[stateIdx] || event.state?.snapshot;
+        if (targetSnap) {
+          if (!historyStackRef.current[stateIdx]) {
+            historyStackRef.current[stateIdx] = targetSnap;
+          }
+          historyIndexRef.current = stateIdx;
+          setHistoryIndex(stateIdx);
+          applyHistorySnapshotRef.current(targetSnap);
+          return;
+        }
       }
       const parsed = parseLocationToRoute(window.location.pathname, window.location.search);
-      applyHistorySnapshot({
+      applyHistorySnapshotRef.current({
         view: parsed.view,
         path: parsed.canonicalPath,
         authMode: parsed.authMode,
@@ -643,91 +708,99 @@ export default function App() {
     window.addEventListener('keydown', handleKeyDown);
 
     const hydrateSession = async () => {
-      const urlVerify = new URLSearchParams(window.location.search).get('verify');
-      if (urlVerify && isMounted) {
-        navigateTo('verify_badge', {
-          verifyBadgeId: urlVerify.trim().toUpperCase(),
-          replace: true,
-        });
-      }
-
-      const urlInvite = new URLSearchParams(window.location.search).get('invite');
-      if (urlInvite) {
-        const verified = await verifyCampaignInvitationToken(urlInvite);
-        if (isMounted && verified?.valid) {
-          setActiveInviteToken(urlInvite);
-          setInviteContext({
-            token: urlInvite,
-            campaignName: verified.campaignName,
-            organizationName: verified.organizationName,
-            organizationId: verified.organizationId,
+      try {
+        const urlVerify = new URLSearchParams(window.location.search).get('verify');
+        if (urlVerify && isMounted) {
+          navigateTo('verify_badge', {
+            verifyBadgeId: urlVerify.trim().toUpperCase(),
+            replace: true,
           });
-          setPendingAssessmentIntent('full');
-          setPreferredAuthRole('individual');
-          navigateTo('auth', { authMode: 'signup', replace: true });
         }
-      }
 
-      await refreshPlatformBootstrap();
-
-      // 1. Check authoritative server-signed Admin session first
-      const adminSession = await restoreAdminServerSession();
-      if (isMounted && adminSession.authenticated && adminSession.profile) {
-        const hydratedAdmin = applyProfileOverrideIfMatching(adminSession.profile);
-        setUserProfile(hydratedAdmin);
-        setActiveRole('platform_superadmin');
-
-        const remoteAdminSettings = await fetchPlatformUserSettings({
-          userId: hydratedAdmin.id,
-          email: hydratedAdmin.email,
-        });
-        if (isMounted && remoteAdminSettings) {
-          const mergedSettings = { ...DEFAULT_USER_SETTINGS, ...remoteAdminSettings };
-          setUserSettings(mergedSettings);
-          try {
-            localStorage.setItem('vantage_user_settings', JSON.stringify(mergedSettings));
-          } catch {
-            // Ignore storage errors
+        const urlInvite = new URLSearchParams(window.location.search).get('invite');
+        if (urlInvite) {
+          const verified = await verifyCampaignInvitationToken(urlInvite);
+          if (isMounted && verified?.valid) {
+            setActiveInviteToken(urlInvite);
+            setInviteContext({
+              token: urlInvite,
+              campaignName: verified.campaignName,
+              organizationName: verified.organizationName,
+              organizationId: verified.organizationId,
+            });
+            setPendingAssessmentIntent('full');
+            setPreferredAuthRole('individual');
+            navigateTo('auth', { authMode: 'signup', replace: true });
           }
         }
 
         await refreshPlatformBootstrap();
-        return;
-      }
 
-      // 2. Otherwise check Supabase Auth session
-      const { user, profile, role } = await getSupabaseCurrentUser();
-      if (isMounted && user && profile) {
-        const remoteProfile = await fetchPlatformUserProfile({
-          userId: profile.id,
-          email: profile.email,
-        });
-        const mergedProfile = applyProfileOverrideIfMatching(
-          remoteProfile ? { ...profile, ...(remoteProfile as Partial<UserProfile>) } : profile
-        );
-        setUserProfile(mergedProfile);
-        setActiveRole(role);
+        // 1. Check authoritative server-signed Admin session first
+        const adminSession = await restoreAdminServerSession();
+        if (isMounted && adminSession.authenticated && adminSession.profile) {
+          const hydratedAdmin = applyProfileOverrideIfMatching(adminSession.profile);
+          setUserProfile(hydratedAdmin);
+          setActiveRole('platform_superadmin');
 
-        const remoteSettings = await fetchPlatformUserSettings({
-          userId: mergedProfile.id,
-          email: mergedProfile.email,
-        });
-        if (isMounted && remoteSettings) {
-          const mergedSettings = { ...DEFAULT_USER_SETTINGS, ...remoteSettings };
-          setUserSettings(mergedSettings);
-          try {
-            localStorage.setItem('vantage_user_settings', JSON.stringify(mergedSettings));
-          } catch {
-            // Ignore storage errors
+          const remoteAdminSettings = await fetchPlatformUserSettings({
+            userId: hydratedAdmin.id,
+            email: hydratedAdmin.email,
+          });
+          if (isMounted && remoteAdminSettings) {
+            const mergedSettings = { ...DEFAULT_USER_SETTINGS, ...remoteAdminSettings };
+            setUserSettings(mergedSettings);
+            try {
+              localStorage.setItem('vantage_user_settings', JSON.stringify(mergedSettings));
+            } catch {
+              // Ignore storage errors
+            }
           }
+
+          await refreshPlatformBootstrap();
+          return;
         }
 
-        const savedResult = await fetchAssessmentResultFromSupabase(profile.id);
-        if (isMounted && savedResult) {
-          setAssessmentResults({
-            ...savedResult,
-            harmonicForecast: generateHarmonicPredictiveProfile(savedResult, mergedProfile),
+        // 2. Otherwise check Supabase Auth session
+        const { user, profile, role } = await getSupabaseCurrentUser();
+        if (isMounted && user && profile) {
+          const remoteProfile = await fetchPlatformUserProfile({
+            userId: profile.id,
+            email: profile.email,
           });
+          const mergedProfile = applyProfileOverrideIfMatching(
+            remoteProfile ? { ...profile, ...(remoteProfile as Partial<UserProfile>) } : profile
+          );
+          setUserProfile(mergedProfile);
+          setActiveRole(role);
+
+          const remoteSettings = await fetchPlatformUserSettings({
+            userId: mergedProfile.id,
+            email: mergedProfile.email,
+          });
+          if (isMounted && remoteSettings) {
+            const mergedSettings = { ...DEFAULT_USER_SETTINGS, ...remoteSettings };
+            setUserSettings(mergedSettings);
+            try {
+              localStorage.setItem('vantage_user_settings', JSON.stringify(mergedSettings));
+            } catch {
+              // Ignore storage errors
+            }
+          }
+
+          const savedResult = await fetchAssessmentResultFromSupabase(profile.id);
+          if (isMounted && savedResult) {
+            setAssessmentResults({
+              ...savedResult,
+              harmonicForecast: generateHarmonicPredictiveProfile(savedResult, mergedProfile),
+            });
+          }
+        }
+      } catch (err) {
+        console.warn('Session hydration warning:', err);
+      } finally {
+        if (isMounted) {
+          setIsHydratingSession(false);
         }
       }
     };
@@ -765,8 +838,7 @@ export default function App() {
     if (!userProfile) {
       setPendingAssessmentIntent('full');
       setPreferredAuthRole('individual');
-      setAuthInitialMode('signup');
-      navigateTo('auth');
+      navigateTo('auth', { authMode: 'signup' });
       return;
     }
     setActiveSections(masterSections);
@@ -777,8 +849,7 @@ export default function App() {
     if (!userProfile) {
       setPendingAssessmentIntent(category);
       setPreferredAuthRole('individual');
-      setAuthInitialMode('signup');
-      navigateTo('auth');
+      navigateTo('auth', { authMode: 'signup' });
       return;
     }
     const matched = masterSections.filter((s) => s.category === category);
@@ -918,6 +989,7 @@ export default function App() {
             onAuthenticate={handleAuthenticate}
             platformStats={platformStats}
             inviteContext={inviteContext}
+            onModeChange={(mode) => navigateTo('auth', { authMode: mode })}
             onNavigateHome={() => navigateTo('landing')}
             onNavigateToPolicy={(pol) => {
               navigateTo(pol);
@@ -949,10 +1021,6 @@ export default function App() {
         }}
         onEditProfile={() => navigateTo('edit_profile')}
         onOpenSettings={() => navigateTo('settings')}
-        canGoBack={canGoBack}
-        canGoForward={canGoForward}
-        onGoBack={handleHistoryBack}
-        onGoForward={handleHistoryForward}
         onLogout={async () => {
           await logoutAdminServerSession();
           await supabaseSignOut();
@@ -969,26 +1037,6 @@ export default function App() {
           setActiveRole('individual');
           navigateTo('landing');
         }}
-      />
-
-      {/* Sub-page Back/Forward History, Semantic Breadcrumb & Direct Redirect Link Bar */}
-      <PageNavigationBar
-        activeView={activeView}
-        canonicalPath={currentCanonicalPath}
-        canGoBack={canGoBack}
-        canGoForward={canGoForward}
-        onGoBack={handleHistoryBack}
-        onGoForward={handleHistoryForward}
-        onNavigate={(view) => navigateTo(view)}
-        customTitle={
-          activeView === 'article' && activeArticle
-            ? activeArticle.title
-            : activeView === 'career_detail' && selectedDetailCareer
-              ? selectedDetailCareer.title
-              : activeView === 'verify_badge' && verifyBadgeId
-                ? verifyBadgeId
-                : undefined
-        }
       />
 
       {/* Superadmin Cross-Role Inspection Banner */}
@@ -1020,6 +1068,25 @@ export default function App() {
 
       {/* Main Content Router (100% Full Webpages — Zero Floating Modals) */}
       <main className="flex-1">
+        <RouteErrorBoundary
+          activeKey={currentCanonicalPath}
+          onResetHome={() => navigateTo('landing', { replace: true })}
+        >
+        {isHydratingSession &&
+        (activeView === 'institutional' ||
+          activeView === 'government' ||
+          activeView === 'admin' ||
+          (activeView === 'career_detail' && pendingDeepCareerId && !selectedDetailCareer)) ? (
+          <div className="min-h-[65vh] flex items-center justify-center px-6">
+            <div className="text-center space-y-3">
+              <div className="w-8 h-8 border-2 border-teal-400 border-t-transparent rounded-full animate-spin mx-auto" />
+              <p className="text-xs text-slate-400 font-mono">
+                {tr('Restoring workspace...', 'Chargement de l’espace...', 'A restaurar espaço...')}
+              </p>
+            </div>
+          </div>
+        ) : (
+        <>
         {/* Core View: Home Landing */}
         {activeView === 'landing' && (
           <LandingView
@@ -1177,10 +1244,11 @@ export default function App() {
           />
         )}
 
-        {/* Public Credential Verification Page (/verify/:id or ?verify=VTG-BADGE-...) */}
-        {activeView === 'verify_badge' && verifyBadgeId && (
+        {/* Public Credential Verification Page (/verify, /verify/:id or ?verify=VTG-BADGE-...) */}
+        {activeView === 'verify_badge' && (
           <BadgeVerificationPage
             verificationId={verifyBadgeId}
+            onLookupId={(id) => navigateTo('verify_badge', { verifyBadgeId: id })}
             onBackHome={() => navigateTo(assessmentResults ? 'results' : 'landing')}
             onStartAssessment={handleStartFullAssessment}
           />
@@ -1602,8 +1670,9 @@ export default function App() {
             onNavigate={(v) => {
               if (v === 'institutional' && (!userProfile || (activeRole !== 'institution_admin' && activeRole !== 'platform_superadmin'))) {
                 setPreferredAuthRole('institution_admin');
-                setAuthInitialMode('signin');
-                navigateTo('auth');
+                navigateTo('auth', { authMode: 'signin' });
+              } else if (v === 'auth') {
+                navigateTo('auth', { authMode: 'signin' });
               } else {
                 navigateTo(v);
               }
@@ -1621,6 +1690,9 @@ export default function App() {
             }}
           />
         )}
+        </>
+        )}
+        </RouteErrorBoundary>
       </main>
 
       {/* Editorial Footer */}

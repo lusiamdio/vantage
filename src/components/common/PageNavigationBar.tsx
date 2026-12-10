@@ -7,12 +7,13 @@
 
 import React, { useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Copy, Home, Link2 } from 'lucide-react';
-import { ROUTE_REGISTRY, RouteSeoEntry } from '../../services/routeRegistry';
+import { getPageRedirectPath, ROUTE_REGISTRY, RouteSeoEntry } from '../../services/routeRegistry';
 import { useI18n } from '../../services/i18nContext';
 
 interface PageNavigationBarProps {
   activeView: string;
   canonicalPath: string;
+  redirectPath?: string;
   canGoBack: boolean;
   canGoForward: boolean;
   onGoBack: () => void;
@@ -24,6 +25,7 @@ interface PageNavigationBarProps {
 export const PageNavigationBar: React.FC<PageNavigationBarProps> = ({
   activeView,
   canonicalPath,
+  redirectPath,
   canGoBack,
   canGoForward,
   onGoBack,
@@ -32,9 +34,11 @@ export const PageNavigationBar: React.FC<PageNavigationBarProps> = ({
   customTitle,
 }) => {
   const { language, tr } = useI18n();
-  const [copied, setCopied] = useState(false);
+  const [copiedMode, setCopiedMode] = useState<'canonical' | 'redirect' | null>(null);
 
   if (activeView === 'landing') return null;
+
+  const resolvedRedirectPath = redirectPath || getPageRedirectPath(activeView);
 
   // Build ancestor breadcrumb chain
   const trail: Array<{ view: string; label: string; path: string }> = [];
@@ -73,16 +77,17 @@ export const PageNavigationBar: React.FC<PageNavigationBarProps> = ({
     });
   }
 
-  const fullShareUrl =
-    typeof window !== 'undefined' ? `${window.location.origin}${canonicalPath}` : canonicalPath;
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const fullShareUrl = `${origin}${canonicalPath}`;
+  const fullRedirectUrl = `${origin}${resolvedRedirectPath}`;
 
-  const handleCopyLink = async () => {
+  const copyText = async (text: string, mode: 'canonical' | 'redirect') => {
     try {
       if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(fullShareUrl);
+        await navigator.clipboard.writeText(text);
       } else {
         const textarea = document.createElement('textarea');
-        textarea.value = fullShareUrl;
+        textarea.value = text;
         textarea.style.position = 'fixed';
         textarea.style.opacity = '0';
         document.body.appendChild(textarea);
@@ -90,17 +95,17 @@ export const PageNavigationBar: React.FC<PageNavigationBarProps> = ({
         document.execCommand('copy');
         document.body.removeChild(textarea);
       }
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2200);
+      setCopiedMode(mode);
+      setTimeout(() => setCopiedMode(null), 2200);
     } catch {
-      setCopied(false);
+      setCopiedMode(null);
     }
   };
 
   return (
     <nav
       aria-label={tr('Page navigation and breadcrumb', 'Navigation et fil d’Ariane', 'Navegação e trilha da página')}
-      className="bg-[#080C1D]/90 backdrop-blur-md px-6 sm:px-8 lg:px-12 py-2.5"
+      className="bg-[#080C1D]/90 backdrop-blur-md px-6 sm:px-8 lg:px-12 py-2.5 border-b border-slate-800/60"
     >
       <div className="w-full flex flex-wrap items-center justify-between gap-3">
         {/* Left: Back / Forward History Controls + Breadcrumb Trail */}
@@ -112,7 +117,7 @@ export const PageNavigationBar: React.FC<PageNavigationBarProps> = ({
               disabled={!canGoBack}
               title={tr('Go Back', 'Page précédente', 'Voltar')}
               aria-label={tr('Go Back', 'Page précédente', 'Voltar')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 canGoBack
                   ? 'text-slate-200 hover:text-white hover:bg-slate-800 cursor-pointer'
                   : 'text-slate-600 cursor-not-allowed'
@@ -128,7 +133,7 @@ export const PageNavigationBar: React.FC<PageNavigationBarProps> = ({
               disabled={!canGoForward}
               title={tr('Go Forward', 'Page suivante', 'Avançar')}
               aria-label={tr('Go Forward', 'Page suivante', 'Avançar')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 canGoForward
                   ? 'text-slate-200 hover:text-white hover:bg-slate-800 cursor-pointer'
                   : 'text-slate-600 cursor-not-allowed'
@@ -151,7 +156,7 @@ export const PageNavigationBar: React.FC<PageNavigationBarProps> = ({
                     </span>
                   )}
                   {isLast ? (
-                    <span className="text-teal-300 font-semibold truncate max-w-[220px] sm:max-w-[340px]">
+                    <span className="text-teal-300 font-semibold truncate max-w-[200px] sm:max-w-[300px]">
                       {crumb.label}
                     </span>
                   ) : (
@@ -175,41 +180,45 @@ export const PageNavigationBar: React.FC<PageNavigationBarProps> = ({
           </ol>
         </div>
 
-        {/* Right: Direct Redirect Link + Copy URL Button */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Right: Canonical Path, Page Redirect Link (/go/<view>), and 1-Click Copy */}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <a
-            href={canonicalPath}
+            href={resolvedRedirectPath}
             onClick={(e) => {
               if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
                 e.preventDefault();
-                handleCopyLink();
+                copyText(fullRedirectUrl, 'redirect');
               }
             }}
-            className="hidden md:inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-900/90 text-[11px] font-mono text-slate-300 hover:text-teal-300 transition-colors max-w-[280px] truncate"
-            title={fullShareUrl}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/90 text-[11px] font-mono text-teal-300 hover:text-white transition-colors max-w-[230px] truncate"
+            title={`${tr('Redirect Link', 'Lien de redirection', 'Link de redirecionamento')}: ${fullRedirectUrl}`}
           >
             <Link2 className="w-3 h-3 text-teal-400 shrink-0" />
-            <span className="truncate">{canonicalPath}</span>
+            <span className="truncate">{resolvedRedirectPath}</span>
           </a>
+
+          <span className="hidden xl:inline text-[11px] font-mono text-slate-500 max-w-[220px] truncate" title={fullShareUrl}>
+            → {canonicalPath}
+          </span>
 
           <button
             type="button"
-            onClick={handleCopyLink}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-colors ${
-              copied
+            onClick={() => copyText(fullRedirectUrl, 'redirect')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              copiedMode === 'redirect'
                 ? 'bg-emerald-500/20 text-emerald-300'
-                : 'bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white'
+                : 'bg-slate-900 hover:bg-slate-800 text-slate-200 hover:text-white'
             }`}
           >
-            {copied ? (
+            {copiedMode === 'redirect' ? (
               <>
                 <Check className="w-3.5 h-3.5 text-emerald-400" />
-                <span>{tr('Link Copied', 'Lien copié', 'Link Copiado')}</span>
+                <span>{tr('Redirect Copied', 'Redirection copiée', 'Redirecionamento copiado')}</span>
               </>
             ) : (
               <>
                 <Copy className="w-3.5 h-3.5 text-teal-400" />
-                <span>{tr('Copy Page Link', 'Copier le lien', 'Copiar Link')}</span>
+                <span>{tr('Copy Redirect Link', 'Copier redirection', 'Copiar Redirecionamento')}</span>
               </>
             )}
           </button>

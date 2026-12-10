@@ -3,6 +3,7 @@ import {
   ARTICLE_SEO_META,
   ROUTE_REGISTRY,
   buildViewPath,
+  getPageRedirectPath,
   getPublicSitemapEntries,
   parseLocationToRoute,
   resolveSeoMetadata,
@@ -21,6 +22,63 @@ describe('Vantage Page Redirect Links & SEO Registry', () => {
       expect(entry.title.length).toBeGreaterThan(20);
       expect(entry.description.length).toBeGreaterThan(50);
     }
+  });
+
+  it('provides a dedicated /go/<view> and /r/<view> redirect link for every registered view and auth_signup', () => {
+    for (const entry of Object.values(ROUTE_REGISTRY)) {
+      const redirectPath = getPageRedirectPath(entry.view);
+      expect(redirectPath).toBe(`/go/${entry.view}`);
+
+      const parsedGo = parseLocationToRoute(redirectPath);
+      expect(parsedGo.view).toBe(entry.view);
+      expect(parsedGo.canonicalPath).toBe(entry.path);
+      expect(parsedGo.wasRedirectAlias).toBe(true);
+
+      const parsedShort = parseLocationToRoute(`/r/${entry.view}`);
+      expect(parsedShort.view).toBe(entry.view);
+      expect(parsedShort.canonicalPath).toBe(entry.path);
+      expect(parsedShort.wasRedirectAlias).toBe(true);
+    }
+
+    const signupRedirect = getPageRedirectPath('auth', { authMode: 'signup' });
+    expect(signupRedirect).toBe('/go/auth_signup');
+    expect(parseLocationToRoute(signupRedirect)).toMatchObject({
+      view: 'auth',
+      authMode: 'signup',
+      canonicalPath: '/auth/signup',
+      wasRedirectAlias: true,
+    });
+  });
+
+  it('provides redirect links for dynamic article, verification badge, and career detail pages', () => {
+    const articleRedirect = getPageRedirectPath('article', {
+      articleSlug: 'science-of-25-minute-psychometric-precision',
+    });
+    expect(articleRedirect).toBe('/go/article/science-of-25-minute-psychometric-precision');
+    expect(parseLocationToRoute(articleRedirect)).toMatchObject({
+      view: 'article',
+      articleSlug: 'science-of-25-minute-psychometric-precision',
+      canonicalPath: '/research/science-of-25-minute-psychometric-precision',
+      wasRedirectAlias: true,
+    });
+
+    const verifyRedirect = getPageRedirectPath('verify_badge', { verifyBadgeId: 'vtg-badge-42' });
+    expect(verifyRedirect).toBe('/go/verify/VTG-BADGE-42');
+    expect(parseLocationToRoute(verifyRedirect)).toMatchObject({
+      view: 'verify_badge',
+      verifyBadgeId: 'VTG-BADGE-42',
+      canonicalPath: '/verify/VTG-BADGE-42',
+      wasRedirectAlias: true,
+    });
+
+    const careerRedirect = getPageRedirectPath('career_detail', { careerId: 'occ_ai_engineer' });
+    expect(careerRedirect).toBe('/go/career/occ_ai_engineer');
+    expect(parseLocationToRoute(careerRedirect)).toMatchObject({
+      view: 'career_detail',
+      careerId: 'occ_ai_engineer',
+      canonicalPath: '/careers/occ_ai_engineer',
+      wasRedirectAlias: true,
+    });
   });
 
   it('resolves legacy, shorthand, and query redirect links to canonical paths', () => {

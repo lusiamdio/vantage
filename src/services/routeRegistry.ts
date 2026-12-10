@@ -561,32 +561,51 @@ export interface ParsedRouteLocation {
 const STATIC_REDIRECT_ALIASES: Record<string, string> = {
   '/home': '/',
   '/index.html': '/',
+  '/start': '/',
   '/login': '/auth',
   '/signin': '/auth',
+  '/portal': '/auth',
   '/signup': '/auth/signup',
   '/register': '/auth/signup',
+  '/tests': '/assessments',
+  '/battery': '/assessments',
+  '/session': '/assessments/session',
+  '/dashboard': '/results',
+  '/dossier': '/results',
+  '/report': '/results/report',
+  '/norms': '/results/norm-groups',
+  '/jobs': '/careers',
+  '/occupations': '/careers',
+  '/compare': '/careers/compare',
+  '/badges': '/verify',
   '/b2c': '/plans/individual-pass',
   '/b2b': '/plans/institutional-licensing',
   '/b2g': '/plans/government-deployment',
   '/commercial/b2c': '/plans/individual-pass',
   '/commercial/b2b': '/plans/institutional-licensing',
   '/commercial/b2g': '/plans/government-deployment',
+  '/ethics': '/governance/ethical-ai',
   '/gov/ethical-ai': '/governance/ethical-ai',
+  '/dif': '/governance/dif-standards',
   '/gov/dif': '/governance/dif-standards',
   '/gov/dif-standards': '/governance/dif-standards',
+  '/privacy': '/governance/privacy-framework',
   '/gov/privacy': '/governance/privacy-framework',
   '/gov/privacy-framework': '/governance/privacy-framework',
+  '/youth': '/governance/youth-safeguarding',
   '/gov/youth': '/governance/youth-safeguarding',
   '/gov/youth-safeguarding': '/governance/youth-safeguarding',
   '/search': '/directory',
-  '/compare': '/careers/compare',
-  '/report': '/results/report',
-  '/norms': '/results/norm-groups',
   '/checkout': '/checkout/institutional',
   '/consultation': '/consultation/government',
   '/articles': '/research',
   '/blog': '/research',
+  '/hub': '/institutional',
+  '/ministry': '/government',
+  '/console': '/admin',
   '/edit-profile': '/profile/edit',
+  '/profile': '/profile/edit',
+  '/preferences': '/settings',
   '/security': '/security-audit',
 };
 
@@ -621,6 +640,33 @@ export function buildViewPath(
   return ROUTE_REGISTRY[view]?.path || '/';
 }
 
+/**
+ * Generates a dedicated short redirect link (/go/<view>) for every single page.
+ */
+export function getPageRedirectPath(
+  view: string,
+  params?: {
+    authMode?: 'signin' | 'signup';
+    articleSlug?: string | null;
+    verifyBadgeId?: string | null;
+    careerId?: string | null;
+  }
+): string {
+  if (view === 'auth_signup' || (view === 'auth' && params?.authMode === 'signup')) {
+    return '/go/auth_signup';
+  }
+  if (view === 'article' && params?.articleSlug) {
+    return `/go/article/${encodeURIComponent(params.articleSlug)}`;
+  }
+  if (view === 'verify_badge' && params?.verifyBadgeId) {
+    return `/go/verify/${encodeURIComponent(params.verifyBadgeId.trim().toUpperCase())}`;
+  }
+  if (view === 'career_detail' && params?.careerId) {
+    return `/go/career/${encodeURIComponent(params.careerId)}`;
+  }
+  return ROUTE_REGISTRY[view] ? `/go/${view}` : '/go/landing';
+}
+
 export function parseLocationToRoute(pathnameInput: string, searchInput = ''): ParsedRouteLocation {
   const searchParams = new URLSearchParams(searchInput || '');
   const rawPath = normalizePathname(pathnameInput);
@@ -639,13 +685,81 @@ export function parseLocationToRoute(pathnameInput: string, searchInput = ''): P
   }
 
   const urlView = searchParams.get('view');
-  if (urlView && ROUTE_REGISTRY[urlView]) {
-    const targetPath = buildViewPath(urlView);
+  if (urlView) {
+    const normalizedView = urlView.trim();
+    if (normalizedView === 'auth_signup') {
+      return {
+        view: 'auth',
+        authMode: 'signup',
+        canonicalPath: '/auth/signup',
+        wasRedirectAlias: rawPath !== '/auth/signup',
+      };
+    }
+    if (ROUTE_REGISTRY[normalizedView]) {
+      const targetPath = buildViewPath(normalizedView);
+      return {
+        view: normalizedView,
+        authMode: normalizedView === 'auth' ? 'signin' : undefined,
+        canonicalPath: targetPath,
+        wasRedirectAlias: rawPath !== targetPath,
+      };
+    }
+  }
+
+  // Dedicated universal /go/... and /r/... redirect links for every page
+  const goVerifyMatch = rawPath.match(/^\/(?:go|r)\/verify\/([^/]+)$/i);
+  if (goVerifyMatch) {
+    const cleanId = decodeURIComponent(goVerifyMatch[1]).trim().toUpperCase();
     return {
-      view: urlView,
-      canonicalPath: targetPath,
-      wasRedirectAlias: rawPath !== targetPath,
+      view: 'verify_badge',
+      verifyBadgeId: cleanId,
+      canonicalPath: `/verify/${encodeURIComponent(cleanId)}`,
+      wasRedirectAlias: true,
     };
+  }
+
+  const goArticleMatch = rawPath.match(/^\/(?:go|r)\/article\/([^/]+)$/i);
+  if (goArticleMatch) {
+    const slug = decodeURIComponent(goArticleMatch[1]);
+    return {
+      view: 'article',
+      articleSlug: slug,
+      canonicalPath: `/research/${encodeURIComponent(slug)}`,
+      wasRedirectAlias: true,
+    };
+  }
+
+  const goCareerMatch = rawPath.match(/^\/(?:go|r)\/career\/([^/]+)$/i);
+  if (goCareerMatch) {
+    const careerId = decodeURIComponent(goCareerMatch[1]);
+    return {
+      view: 'career_detail',
+      careerId,
+      canonicalPath: `/careers/${encodeURIComponent(careerId)}`,
+      wasRedirectAlias: true,
+    };
+  }
+
+  const goViewMatch = rawPath.match(/^\/(?:go|r)\/([a-z0-9_-]+)$/i);
+  if (goViewMatch) {
+    const targetKey = goViewMatch[1].toLowerCase().replace(/-/g, '_');
+    if (targetKey === 'auth_signup' || targetKey === 'signup') {
+      return {
+        view: 'auth',
+        authMode: 'signup',
+        canonicalPath: '/auth/signup',
+        wasRedirectAlias: true,
+      };
+    }
+    if (ROUTE_REGISTRY[targetKey]) {
+      const entry = ROUTE_REGISTRY[targetKey];
+      return {
+        view: entry.view,
+        authMode: entry.view === 'auth' ? 'signin' : undefined,
+        canonicalPath: entry.path,
+        wasRedirectAlias: true,
+      };
+    }
   }
 
   // Exact static alias redirect

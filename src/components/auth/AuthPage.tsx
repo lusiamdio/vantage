@@ -22,6 +22,7 @@ interface AuthPageProps {
   onAuthenticate: (role: UserRole, profile: UserProfile) => void;
   onNavigateHome: () => void;
   onNavigateToPolicy?: (policyView: string) => void;
+  onModeChange?: (mode: 'signin' | 'signup') => void;
   platformStats?: PlatformLiveStats;
   inviteContext?: {
     token: string;
@@ -36,6 +37,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   onAuthenticate,
   onNavigateHome,
   onNavigateToPolicy,
+  onModeChange,
   platformStats,
   inviteContext = null,
 }) => {
@@ -55,6 +57,12 @@ export const AuthPage: React.FC<AuthPageProps> = ({
     });
   }, []);
 
+  const handleToggleAuthMode = () => {
+    const nextMode = authMode === 'signin' ? 'signup' : 'signin';
+    setAuthMode(nextMode);
+    onModeChange?.(nextMode);
+  };
+
   const assessedCount = platformStats?.assessedCandidates ?? 0;
   const organizationsCount = platformStats?.partnerOrganizations ?? 0;
   const occupationsCount = platformStats?.indexedOccupations ?? 0;
@@ -70,13 +78,18 @@ export const AuthPage: React.FC<AuthPageProps> = ({
 
       {/* Top Navigation Strip */}
       <header className="relative z-10 w-full px-6 sm:px-10 lg:px-16 py-6 flex items-center justify-between">
-        <button
-          type="button"
-          onClick={onNavigateHome}
+        <a
+          href="/"
+          onClick={(e) => {
+            if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+              e.preventDefault();
+              onNavigateHome();
+            }
+          }}
           className="flex items-center text-left group focus:outline-none whitespace-nowrap shrink-0 cursor-pointer"
         >
           <VantageLogo animated wordmarkClassName="group-hover:text-[#2DD4BF] transition-colors" />
-        </button>
+        </a>
 
         <div className="flex items-center gap-4 shrink-0">
           <span className="hidden sm:inline text-xs text-slate-400">
@@ -85,17 +98,24 @@ export const AuthPage: React.FC<AuthPageProps> = ({
               : tr('Already registered?', 'Déjà inscrit ?', 'Já está registado?')}
           </span>
           <button
-            onClick={() => setAuthMode(authMode === 'signin' ? 'signup' : 'signin')}
-            className="px-4 py-2 text-xs font-semibold rounded-xl vantage-glass hover:bg-slate-800/80 text-[#2DD4BF] hover:text-white transition-colors whitespace-nowrap shrink-0"
+            type="button"
+            onClick={handleToggleAuthMode}
+            className="px-4 py-2 text-xs font-semibold rounded-xl vantage-glass hover:bg-slate-800/80 text-[#2DD4BF] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {authMode === 'signin' ? t.createAccount : t.signIn}
           </button>
-          <button
-            onClick={onNavigateHome}
+          <a
+            href="/"
+            onClick={(e) => {
+              if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                e.preventDefault();
+                onNavigateHome();
+              }
+            }}
             className="text-xs text-slate-400 hover:text-white transition-colors flex items-center gap-1 whitespace-nowrap shrink-0"
           >
             <span>← {t.home}</span>
-          </button>
+          </a>
         </div>
       </header>
 
@@ -217,6 +237,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({
               supabaseConnected={supabaseConnected}
               inviteContext={inviteContext}
               onConnectionMade={() => setConnectionMade(true)}
+              onModeChange={(nextMode) => {
+                setAuthMode(nextMode);
+                onModeChange?.(nextMode);
+              }}
               onAuthenticate={onAuthenticate}
               onNavigateToPolicy={onNavigateToPolicy}
             />

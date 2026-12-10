@@ -25,10 +25,6 @@ interface NavbarProps {
   onEditProfile: () => void;
   onOpenSettings: () => void;
   onLogout: () => void;
-  canGoBack?: boolean;
-  canGoForward?: boolean;
-  onGoBack?: () => void;
-  onGoForward?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -43,10 +39,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   onEditProfile,
   onOpenSettings,
   onLogout,
-  canGoBack = false,
-  canGoForward = false,
-  onGoBack,
-  onGoForward,
 }) => {
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -169,44 +161,6 @@ export const Navbar: React.FC<NavbarProps> = ({
           >
             <VantageLogo animated wordmarkClassName="group-hover:text-teal-400 transition-colors" />
           </a>
-
-          {/* Back / Forward Navigation History Controls */}
-          {(onGoBack || onGoForward) && (
-            <div className="flex items-center gap-0.5 bg-slate-900/90 p-0.5 rounded-xl shrink-0">
-              <button
-                type="button"
-                onClick={onGoBack}
-                disabled={!canGoBack}
-                title={tr('Back', 'Précédent', 'Voltar')}
-                aria-label={tr('Back', 'Précédent', 'Voltar')}
-                className={`p-1.5 rounded-lg transition-colors ${
-                  canGoBack
-                    ? 'text-slate-200 hover:text-teal-300 hover:bg-slate-800 cursor-pointer'
-                    : 'text-slate-600 cursor-not-allowed'
-                }`}
-              >
-                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M15 19l-7-7 7-7" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                onClick={onGoForward}
-                disabled={!canGoForward}
-                title={tr('Forward', 'Suivant', 'Avançar')}
-                aria-label={tr('Forward', 'Suivant', 'Avançar')}
-                className={`p-1.5 rounded-lg transition-colors ${
-                  canGoForward
-                    ? 'text-slate-200 hover:text-teal-300 hover:bg-slate-800 cursor-pointer'
-                    : 'text-slate-600 cursor-not-allowed'
-                }`}
-              >
-                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M9 5l7 7-7 7" />
-                </svg>
-              </button>
-            </div>
-          )}
 
           {/* Desktop Quick Command Palette Link */}
           <a
