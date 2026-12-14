@@ -629,7 +629,9 @@ RETURNS TRIGGER AS $$
 DECLARE
   jwt_role TEXT := COALESCE(current_setting('request.jwt.claim.role', true), '');
 BEGIN
-  IF jwt_role <> 'service_role' AND NOT public.is_superadmin() THEN
+  IF current_user NOT IN ('postgres', 'supabase_admin')
+     AND jwt_role <> 'service_role'
+     AND NOT public.is_superadmin() THEN
     IF NEW.role IS DISTINCT FROM OLD.role THEN
       RAISE EXCEPTION 'Forbidden: role changes require administrator or service-role authorization.';
     END IF;
