@@ -274,6 +274,55 @@ async function executeTremendousRequest(
   }
 }
 
+export async function fetchTremendousInvoiceStatus(invoiceId: string): Promise<{
+  configured: boolean;
+  ok: boolean;
+  paid: boolean;
+  status?: string;
+  amount?: number;
+  currencyCode?: string;
+  raw?: any;
+  error?: string;
+}> {
+  const creds = getTremendousCredentials();
+  if (!creds.configured) {
+    return { configured: false, ok: false, paid: false, error: 'TREMENDOUS_API_KEY is not configured.' };
+  }
+  const cleanId = String(invoiceId || '').trim();
+  if (!SAFE_ID_REGEX.test(cleanId)) {
+    return { configured: true, ok: false, paid: false, error: 'Invalid Tremendous invoice identifier.' };
+  }
+  try {
+    const upstream = await executeTremendousRequest(
+      creds.baseUrl,
+      creds.apiKey,
+      'GET',
+      `/invoices/${encodeURIComponent(cleanId)}`
+    );
+    const inv = upstream.data?.invoice || upstream.data;
+    const status = String(inv?.status || '').toLowerCase();
+    const amount = Number(inv?.amount);
+    const currencyCode = String(inv?.currency_code || 'USD').toUpperCase();
+    const ok = upstream.status >= 200 && upstream.status < 300 && Boolean(inv);
+    return {
+      configured: true,
+      ok,
+      paid: ok && (status === 'paid' || status === 'settled'),
+      status: status || undefined,
+      amount: Number.isFinite(amount) ? amount : undefined,
+      currencyCode,
+      raw: inv,
+    };
+  } catch (err: any) {
+    return {
+      configured: true,
+      ok: false,
+      paid: false,
+      error: err?.message || 'Unable to verify invoice with Tremendous API.',
+    };
+  }
+}
+
 export function createTremendousRouter(deps: TremendousRouterDeps): express.Router {
   const router = express.Router();
 

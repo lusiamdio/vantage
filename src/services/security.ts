@@ -12,8 +12,11 @@ import { AssessmentResultRecord } from '../types';
  * using the browser's native Web Crypto API (crypto.subtle).
  */
 export async function generateRecordChecksum(record: AssessmentResultRecord): Promise<string> {
+  if (record.sha256Checksum && /^[a-f0-9]{64}$/i.test(record.sha256Checksum)) {
+    return record.sha256Checksum;
+  }
   try {
-    // Canonicalize key psychometric traits to guarantee deterministic serialization
+    // Client-side preview digest only (authoritative HMAC-SHA256 verification lives on the server)
     const canonicalPayload = JSON.stringify({
       id: record.id,
       userId: record.userId,
@@ -45,22 +48,8 @@ export async function generateRecordChecksum(record: AssessmentResultRecord): Pr
     return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
   } catch (error) {
     console.error('Cryptographic digest calculation failed:', error);
-    // Fallback deterministic hash algorithm for non-standard environments
-    return fallbackHash(record.id + record.completedAt);
+    return 'UNVERIFIED_CLIENT_PREVIEW';
   }
-}
-
-/**
- * Fallback hash generator
- */
-function fallbackHash(str: string): string {
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    const char = str.charCodeAt(i);
-    hash = (hash << 5) - hash + char;
-    hash |= 0;
-  }
-  return 'vntg_sha256_' + Math.abs(hash).toString(16).padStart(16, '0');
 }
 
 /**

@@ -465,7 +465,28 @@ export async function syncVerifiedBadgeToSupabase(badge: any): Promise<boolean> 
   });
 }
 
-export async function verifyBadgeFromSupabase(verificationId: string): Promise<any | null> {
+export async function syncOrgMemberToSupabase(member: any): Promise<boolean> {
+  if (!member || !member.organizationId || !isValidUuid(member.userId)) return false;
+  return safeSync('organization_members', async (client) => {
+    const validRole = ['owner', 'admin', 'member'].includes(member.roleInOrg)
+      ? member.roleInOrg
+      : 'admin';
+    return await client.from('organization_members').upsert(
+      {
+        id: isValidUuid(member.id) ? member.id : toDeterministicUuid(`orgmem:${member.organizationId}:${member.userId}`),
+        organization_id: toDeterministicUuid(member.organizationId),
+        user_id: member.userId,
+        role_in_org: validRole,
+      },
+      { onConflict: 'organization_id, user_id' }
+    );
+  });
+}
+
+export async function verifyBadgeFromSupabase(
+  verificationId: string,
+  verifySignature?: (badge: any) => boolean
+): Promise<any | null> {
   const client = getSupabaseAdminClient();
   if (!client || !verificationId) return null;
   try {
@@ -475,10 +496,11 @@ export async function verifyBadgeFromSupabase(verificationId: string): Promise<a
       .ilike('verification_id', verificationId.trim())
       .maybeSingle();
     if (error || !data) return null;
-    return {
+    const badge = {
       verificationId: data.verification_id,
       verificationUrl: data.verification_url,
       digest: data.digest,
+      userId: data.user_id || null,
       issuedAt: data.issued_at,
       language: data.language,
       candidateName: data.candidate_name,
@@ -497,6 +519,11 @@ export async function verifyBadgeFromSupabase(verificationId: string): Promise<a
       socialPostCopy: data.social_post_copy,
       competencyHighlights: Array.isArray(data.competency_highlights) ? data.competency_highlights : [],
     };
+    if (verifySignature && !verifySignature(badge)) {
+      console.warn('[SupabaseAdmin] Rejected badge with invalid cryptographic digest:', verificationId);
+      return null;
+    }
+    return badge;
   } catch {
     return null;
   }
@@ -724,6 +751,7 @@ export async function syncFullStoreToSupabase(store: any): Promise<{
   }
   const counts: Record<string, number> = {
     organizations: 0,
+    orgMembers: 0,
     profiles: 0,
     occupations: 0,
     campaigns: 0,
@@ -741,6 +769,9 @@ export async function syncFullStoreToSupabase(store: any): Promise<{
   }
   for (const user of store.users || []) {
     if (await syncProfileToSupabase(user)) counts.profiles += 1;
+  }
+  for (const member of store.orgMembers || []) {
+    if (await syncOrgMemberToSupabase(member)) counts.orgMembers += 1;
   }
   for (const occ of store.occupations || []) {
     if (await syncOccupationToSupabase(occ)) counts.occupations += 1;
@@ -787,7 +818,7 @@ export async function hydrateStoreFromSupabase(store: any): Promise<boolean> {
 
   try {
     if (!Array.isArray(store.organizations) || store.organizations.length === 0) {
-      const { data: orgs } = await client.from('organizations').select('*').limit(100);
+      const { data: orgs } = await client.from('organizations').select('*').limit(500);
       if (Array.isArray(orgs) && orgs.length > 0) {
         store.organizations = orgs.map((o: any) => ({
           id: o.id,
@@ -797,17 +828,262 @@ export async function hydrateStoreFromSupabase(store: any): Promise<boolean> {
           domain: o.domain,
           country: o.country,
           city: o.city,
-          verified: o.verified,
+          verified: Boolean(o.verified),
           licenseTier: o.license_tier,
           maxCohortSeats: o.max_cohort_seats,
           activeCohortSeats: o.active_cohort_seats,
+          createdAt: o.created_at,
         }));
         mutated = true;
       }
     }
 
+    if (!Array.isArray(store.users) || store.users.length === 0) {
+      const { data: profiles } = await client.from('profiles').select('*').limit(1000);
+      if (Array.isArray(profiles) && profiles.length > 0) {
+        store.users = profiles.map((p: any) => ({
+          id: p.id,
+          role: p.role || 'individual',
+          fullName: p.full_name,
+          email: String(p.email || '').toLowerCase(),
+          country: p.country || 'South Africa',
+          city: p.city || '',
+          ageBand: p.age_band || '',
+          currentStatus: p.current_status || '',
+          educationalBackground: p.educational_background || '',
+          targetIndustries: Array.isArray(p.target_industries) ? p.target_industries : [],
+          preferredLanguages: Array.isArray(p.preferred_languages) ? p.preferred_languages : ['English'],
+          extractedSkills: Array.isArray(p.extracted_skills) ? p.extracted_skills : [],
+          settings: p.settings && typeof p.settings === 'object' ? p.settings : undefined,
+          organizationId: p.organization_id || null,
+          consentAccepted: p.consent_accepted !== false,
+          consentDate: p.consent_date,
+          createdAt: p.created_at,
+          accountStatus: p.consent_accepted === false ? 'suspended' : 'active',
+        }));
+        mutated = true;
+      }
+    }
+
+    if (!Array.isArray(store.orgMembers) || store.orgMembers.length === 0) {
+      const { data: members } = await client.from('organization_members').select('*').limit(500);
+      if (Array.isArray(members) && members.length > 0) {
+        store.orgMembers = members.map((m: any) => ({
+          id: m.id,
+          organizationId: m.organization_id,
+          userId: m.user_id,
+          roleInOrg: m.role_in_org,
+          createdAt: m.created_at,
+        }));
+        mutated = true;
+      }
+    }
+
+    if (!Array.isArray(store.occupations) || store.occupations.length === 0) {
+      const { data: occs } = await client.from('occupations').select('*').limit(500);
+      if (Array.isArray(occs) && occs.length > 0) {
+        store.occupations = occs.map((o: any) => ({
+          id: o.id,
+          title: o.title,
+          iscoCode: o.isco_code,
+          industry: o.industry,
+          riasecCode: o.riasec_code,
+          demandTier: o.demand_tier,
+          salaryEstimates: o.salary_estimates || {},
+          jobDescription: o.job_description,
+          keyResponsibilities: Array.isArray(o.key_responsibilities) ? o.key_responsibilities : [],
+          essentialSkills: Array.isArray(o.essential_skills) ? o.essential_skills : [],
+          recommendedQualifications: Array.isArray(o.recommended_qualifications) ? o.recommended_qualifications : [],
+          africanAcademicHubs: Array.isArray(o.african_academic_hubs) ? o.african_academic_hubs : [],
+          globalCertifications: Array.isArray(o.global_certifications) ? o.global_certifications : [],
+          psychometricEvidenceExplanation: o.psychometric_evidence_explanation || '',
+          growthPathway: o.growth_pathway || '',
+          transitionDifficulty: o.transition_difficulty || 'Moderate Bridge Needed',
+          aiResilienceTier: o.ai_resilience_tier,
+          aiAutomationExposure: o.ai_automation_exposure,
+          aiAugmentationOpportunity: o.ai_augmentation_opportunity,
+          youthEmploymentOutlook: o.youth_employment_outlook,
+          regionalMacroContext: o.regional_macro_context || {},
+        }));
+        mutated = true;
+      }
+    }
+
+    if (!Array.isArray(store.campaigns) || store.campaigns.length === 0) {
+      const { data: camps } = await client.from('enterprise_campaigns').select('*').limit(300);
+      if (Array.isArray(camps) && camps.length > 0) {
+        store.campaigns = camps.map((c: any) => {
+          const invited = Number(c.candidates_invited || 0);
+          const completed = Number(c.completed_count || 0);
+          return {
+            id: c.id,
+            organizationId: c.organization_id,
+            organizationName: c.organization_name || 'Partner Institution',
+            createdBy: c.created_by || null,
+            name: c.name,
+            targetRole: c.target_role,
+            candidatesInvited: invited,
+            completed,
+            completionRate: invited > 0 ? Number(((completed / invited) * 100).toFixed(1)) : 0,
+            cutOffSten: Number(c.cut_off_sten || 7),
+            deadline: c.deadline,
+            status: c.status || 'Active',
+          };
+        });
+        mutated = true;
+      }
+    }
+
+    if (!Array.isArray(store.invitations) || store.invitations.length === 0) {
+      const { data: invs } = await client.from('campaign_invitations').select('*').limit(500);
+      if (Array.isArray(invs) && invs.length > 0) {
+        store.invitations = invs.map((i: any) => ({
+          id: i.id,
+          campaignId: i.campaign_id,
+          candidateEmail: i.candidate_email,
+          candidateUserId: i.candidate_user_id || null,
+          token: i.token,
+          status: i.status || 'pending',
+          invitedAt: i.invited_at,
+          completedAt: i.completed_at,
+        }));
+        mutated = true;
+      }
+    }
+
+    if (!Array.isArray(store.intakeRequests) || store.intakeRequests.length === 0) {
+      const { data: intakes } = await client
+        .from('commercial_intake_requests')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(300);
+      if (Array.isArray(intakes) && intakes.length > 0) {
+        store.intakeRequests = intakes.map((r: any) => ({
+          id: r.id,
+          type: r.intake_type,
+          referenceId: r.reference_id,
+          title: r.title,
+          contactName: r.contact_name,
+          contactEmail: r.contact_email,
+          organizationName: r.organization_name,
+          country: r.country,
+          volumeOrTier: r.volume_or_tier,
+          amount: r.amount !== null && r.amount !== undefined ? Number(r.amount) : undefined,
+          currency: r.currency,
+          paymentMethod: r.payment_method,
+          paymentStatus: r.payment_status,
+          status: r.status,
+          userId: r.user_id,
+          notes: r.notes,
+          createdAt: r.created_at,
+        }));
+        mutated = true;
+      }
+    }
+
+    if (!store.govIndicators || Object.keys(store.govIndicators).length === 0) {
+      const { data: govs } = await client.from('government_workforce_indicators').select('*').limit(100);
+      if (Array.isArray(govs) && govs.length > 0) {
+        const mapped: Record<string, any> = {};
+        for (const g of govs) {
+          mapped[g.country_code] = {
+            countryName: g.country_name,
+            activeLaborSurveys: g.active_labor_surveys,
+            totalYouthAssessed: g.total_youth_assessed,
+            regions: Array.isArray(g.regions) ? g.regions : [],
+            criticalShortageOccupations: Array.isArray(g.critical_shortage_occupations)
+              ? g.critical_shortage_occupations
+              : [],
+            youthCareerAspirationVsMarketDemand: Array.isArray(g.youth_vs_market_demand)
+              ? g.youth_vs_market_demand
+              : [],
+          };
+        }
+        store.govIndicators = mapped;
+        mutated = true;
+      }
+    }
+
+    if (!Array.isArray(store.difAudits) || store.difAudits.length === 0) {
+      const { data: audits } = await client
+        .from('dif_calibration_audits')
+        .select('*')
+        .order('audit_timestamp', { ascending: false })
+        .limit(200);
+      if (Array.isArray(audits) && audits.length > 0) {
+        store.difAudits = audits.map((a: any) => ({
+          id: a.id,
+          itemId: a.item_id,
+          focalGroup: a.focal_group,
+          referenceGroup: a.reference_group,
+          mantelHaenszelChiSq: Number(a.mantel_haenszel_chi_sq || 0),
+          deltaDifMetric: Number(a.delta_dif_metric || 0),
+          classification: a.classification,
+          invarianceConfirmed: Boolean(a.invariance_confirmed),
+          auditorId: a.auditor_id,
+          auditTimestamp: a.audit_timestamp,
+          notes: a.notes,
+        }));
+        mutated = true;
+      }
+    }
+
+    if (!Array.isArray(store.assessmentResults) || store.assessmentResults.length === 0) {
+      const { data: results } = await client
+        .from('assessment_results')
+        .select('*')
+        .order('completed_at', { ascending: false })
+        .limit(500);
+      if (Array.isArray(results) && results.length > 0) {
+        const userMap = new Map<string, any>((store.users || []).map((u: any) => [u.id, u]));
+        store.assessmentResults = results.map((r: any) => {
+          const owner = userMap.get(r.user_id);
+          return {
+            id: r.id,
+            userId: r.user_id,
+            completedAt: r.completed_at,
+            assessmentVersion: r.assessment_version,
+            normGroupId: r.norm_group_id || 'norm_tertiary_all',
+            assessedCategories: Array.isArray(r.assessed_categories) ? r.assessed_categories : [],
+            validity: r.validity || {},
+            bigFive: r.big_five || {},
+            riasec: r.riasec || {},
+            cognitive: r.cognitive || {},
+            careerValues: Array.isArray(r.career_values) ? r.career_values : [],
+            skills: Array.isArray(r.skills) ? r.skills : [],
+            emotionalCompetencies: r.emotional_competencies || undefined,
+            harmonicForecast: r.harmonic_forecast || {},
+            sha256Checksum: r.sha256_checksum || '',
+            country: owner?.country || 'South Africa',
+            city: owner?.city || '',
+            organizationId: owner?.organizationId || null,
+            researchAnonymization: owner?.settings?.researchAnonymization !== false,
+          };
+        });
+        if (!Array.isArray(store.sessionSummaries) || store.sessionSummaries.length === 0) {
+          store.sessionSummaries = store.assessmentResults.map((r: any) => {
+            const owner = userMap.get(r.userId);
+            return {
+              id: r.id,
+              userId: r.userId,
+              candidateName: owner?.fullName || 'Verified Candidate',
+              organizationId: owner?.organizationId || null,
+              hollandCode: r.riasec?.hollandCode || 'IRC',
+              cognitivePercentile: Number(r.cognitive?.overallPercentile || 50),
+              consistencyScore: Number(r.validity?.consistencyScore || 0),
+              validityStatus: r.validity?.status || 'valid',
+              sha256Checksum: r.sha256Checksum || '',
+              completedAt: r.completedAt,
+              skills: Array.isArray(r.skills) ? r.skills : [],
+            };
+          });
+        }
+        mutated = true;
+      }
+    }
+
     if (!Array.isArray(store.verifiedBadges) || store.verifiedBadges.length === 0) {
-      const { data: badges } = await client.from('verified_badges').select('*').limit(200);
+      const { data: badges } = await client.from('verified_badges').select('*').limit(500);
       if (Array.isArray(badges) && badges.length > 0) {
         store.verifiedBadges = badges.map((b: any) => ({
           verificationId: b.verification_id,
@@ -831,6 +1107,56 @@ export async function hydrateStoreFromSupabase(store: any): Promise<boolean> {
           socialPostCopy: b.social_post_copy,
           competencyHighlights: Array.isArray(b.competency_highlights) ? b.competency_highlights : [],
           issuedAt: b.issued_at,
+        }));
+        mutated = true;
+      }
+    }
+
+    if (!store.roadmaps || Object.keys(store.roadmaps).length === 0) {
+      const { data: rms } = await client
+        .from('career_roadmaps')
+        .select('*')
+        .order('order_index', { ascending: true })
+        .limit(1000);
+      if (Array.isArray(rms) && rms.length > 0) {
+        const grouped: Record<string, Record<string, any[]>> = {};
+        for (const r of rms) {
+          if (!r.user_id || !r.occupation_id) continue;
+          if (!grouped[r.user_id]) grouped[r.user_id] = {};
+          if (!grouped[r.user_id][r.occupation_id]) grouped[r.user_id][r.occupation_id] = [];
+          grouped[r.user_id][r.occupation_id].push({
+            id: r.id,
+            phase: r.phase,
+            title: r.title,
+            description: r.description,
+            category: r.category,
+            completed: Boolean(r.completed),
+            completedAt: r.completed_at || undefined,
+            resourceLink: r.resource_link || undefined,
+          });
+        }
+        store.roadmaps = grouped;
+        mutated = true;
+      }
+    }
+
+    if (!Array.isArray(store.securityLogs) || store.securityLogs.length === 0) {
+      const { data: logs } = await client
+        .from('security_audit_logs')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(200);
+      if (Array.isArray(logs) && logs.length > 0) {
+        store.securityLogs = logs.map((l: any) => ({
+          id: l.id,
+          userId: l.user_id || undefined,
+          actor: l.actor,
+          eventType: l.event_type,
+          targetEntity: l.target_entity,
+          recordDigest: l.record_digest,
+          statutoryBasis: l.statutory_basis,
+          status: l.status,
+          createdAt: l.created_at,
         }));
         mutated = true;
       }

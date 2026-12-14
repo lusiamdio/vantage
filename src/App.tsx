@@ -21,6 +21,7 @@ import {
   DifCalibrationAuditRecord,
   AssessmentSessionSummary,
   RoadmapMilestone,
+  CandidateResponse,
 } from './types';
 import { FULL_ASSESSMENT_SECTIONS } from './data/assessments';
 import { BlogArticle, PLATFORM_BLOG_ARTICLES } from './data/blogArticles';
@@ -45,11 +46,11 @@ import {
   fetchPlatformUserSettings,
   fetchPlatformUserProfile,
   saveAdminServerProfile,
-  saveAssessmentResultToSupabase,
   fetchAssessmentResultFromSupabase,
   logSecurityAuditToSupabase,
   PlatformLiveStats,
   fetchPlatformBootstrap,
+  fetchPublicSummary,
   registerPlatformUser,
   submitPlatformAssessment,
   createPlatformCampaign,
@@ -684,11 +685,33 @@ export default function App() {
         setMasterSections(boot.sections);
         setActiveSections(boot.sections);
       }
+      const adminStore = await adminFetchServerState();
+      if (adminStore) {
+        setMasterSessionSummaries(adminStore.sessionSummaries || []);
+      }
+      return;
     }
-    const adminStore = await adminFetchServerState();
-    if (adminStore) {
-      setMasterSessionSummaries(adminStore.sessionSummaries || []);
+
+    const summary = await fetchPublicSummary();
+    if (summary) {
+      setPlatformStats({
+        assessedCandidates: summary.stats.assessedCandidates,
+        partnerOrganizations: summary.stats.partnerOrganizations,
+        verifiedOrganizations: summary.stats.verifiedOrganizations,
+        indexedOccupations: summary.stats.indexedOccupations,
+        totalUsers: summary.stats.totalUsers || 0,
+        activeCampaigns: summary.stats.activeCampaigns,
+      });
+      setMasterOccupations(summary.occupations || []);
+      if (summary.sections && summary.sections.length > 0) {
+        setMasterSections(summary.sections);
+        setActiveSections(summary.sections);
+      }
     }
+    setMasterCampaigns([]);
+    setMasterGovIndicators({});
+    setMasterDifAudits([]);
+    setMasterSessionSummaries([]);
   }, []);
 
   // Global Cmd+K / Ctrl+K keyboard shortcut listener & Session Restoration (Admin HMAC + Supabase + Bootstrap)
@@ -861,37 +884,52 @@ export default function App() {
     navigateTo('session');
   };
 
-  const handleAssessmentComplete = async (newResults: AssessmentResultRecord) => {
+  const handleAssessmentComplete = async (
+    newResults: AssessmentResultRecord,
+    finalResponses: CandidateResponse[]
+  ) => {
+    const selectedNormId = newResults.normGroupId || userSettings.defaultNormGroupId;
     const calibratedResults = applyNormGroupCalibration(
       {
         ...newResults,
         userId: userProfile?.id || newResults.userId,
       },
-      newResults.normGroupId || userSettings.defaultNormGroupId
+      selectedNormId
     );
-    const boundResults: AssessmentResultRecord = {
+    let activeResults: AssessmentResultRecord = {
       ...calibratedResults,
       harmonicForecast: generateHarmonicPredictiveProfile(
         calibratedResults,
         userProfile || undefined
       ),
     };
-    setAssessmentResults(boundResults);
+
+    if (userProfile) {
+      const serverRes = await submitPlatformAssessment({
+        responses: finalResponses,
+        normGroupId: selectedNormId,
+        invitationToken: activeInviteToken || undefined,
+      });
+      if (serverRes?.saved && serverRes.assessment) {
+        activeResults = {
+          ...serverRes.assessment,
+          harmonicForecast: generateHarmonicPredictiveProfile(
+            serverRes.assessment,
+            userProfile
+          ),
+        };
+      }
+    }
+
+    setAssessmentResults(activeResults);
     const updatedCareers = generateCareerRecommendations(
-      boundResults,
+      activeResults,
       userProfile || undefined,
       masterOccupations
     );
     if (updatedCareers.length > 0) {
       setTargetCareer(updatedCareers[0]);
     }
-    saveAssessmentResultToSupabase(boundResults);
-    await submitPlatformAssessment({
-      result: boundResults,
-      userProfile,
-      organizationId: inviteContext?.organizationId || userProfile?.organizationId,
-      invitationToken: activeInviteToken || undefined,
-    });
     if (activeInviteToken) {
       setActiveInviteToken(null);
       setInviteContext(null);
@@ -920,7 +958,17 @@ export default function App() {
     setActiveRole(role);
     setUserProfile(mergedProfile);
     setInspectedUserLabel(null);
-    refreshPlatformBootstrap();
+    void refreshPlatformBootstrap();
+    if (role === 'individual') {
+      void fetchAssessmentResultFromSupabase(mergedProfile.id).then((savedResult) => {
+        if (savedResult) {
+          setAssessmentResults({
+            ...savedResult,
+            harmonicForecast: generateHarmonicPredictiveProfile(savedResult, mergedProfile),
+          });
+        }
+      });
+    }
 
     const remoteSettings = await fetchPlatformUserSettings({
       userId: mergedProfile.id,
@@ -1035,6 +1083,11 @@ export default function App() {
           setTargetCareer(null);
           setSelectedDetailCareer(null);
           setActiveRole('individual');
+          setMasterCampaigns([]);
+          setMasterGovIndicators({});
+          setMasterDifAudits([]);
+          setMasterSessionSummaries([]);
+          void refreshPlatformBootstrap();
           navigateTo('landing');
         }}
       />

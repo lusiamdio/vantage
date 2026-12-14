@@ -15,8 +15,6 @@ import {
   supabaseOAuthSignIn,
   supabaseResetPassword,
   registerPlatformUser,
-  checkAdminSetupStatus,
-  claimAdminSetup,
   ADMIN_COMMAND_EMAIL,
 } from '../../services/supabase';
 import { useI18n } from '../../services/i18nContext';
@@ -42,22 +40,8 @@ const PUBLIC_ROLE_PRESETS = [
     role: 'individual' as UserRole,
     title: 'Candidate / Learner',
     badge: 'B2C',
-    description: 'Personal profiling & career discovery',
+    description: 'Personal profiling, career discovery & verified credentials',
     defaultOrg: 'Independent Candidate',
-  },
-  {
-    role: 'institution_admin' as UserRole,
-    title: 'University & Enterprise HR',
-    badge: 'B2B',
-    description: 'Cohort analytics & skills-gap analysis',
-    defaultOrg: 'Higher Education / Enterprise Partner',
-  },
-  {
-    role: 'government_analyst' as UserRole,
-    title: 'Ministry of Labour / TVET',
-    badge: 'B2G',
-    description: 'National workforce & policy telemetry',
-    defaultOrg: 'Ministry of Labour & TVET Authority',
   },
 ];
 
@@ -123,39 +107,23 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
 }) => {
   const { tr } = useI18n();
   const prefersReduced = useReducedMotion();
-  const safeInitialRole: UserRole =
-    preferredRole === 'platform_superadmin' ? 'individual' : preferredRole;
 
-  const localizedRolePresets = PUBLIC_ROLE_PRESETS.map((p) => {
-    if (p.role === 'individual') {
-      return {
-        ...p,
-        title: tr('Candidate / Learner', 'Candidat / Apprenant', 'Candidato / Estudante'),
-        description: tr('Personal profiling & career discovery', 'Profilage & orientation professionnelle', 'Perfilamento e descoberta de carreira'),
-      };
-    }
-    if (p.role === 'institution_admin') {
-      return {
-        ...p,
-        title: tr('University & Enterprise HR', 'Université & RH Entreprise', 'Universidade e RH'),
-        description: tr('Cohort analytics & skills-gap analysis', 'Analyse de cohortes & compétences', 'Análise de coortes e competências'),
-      };
-    }
-    return {
-      ...p,
-      title: tr('Ministry of Labour / TVET', 'Ministère du Travail / EFTP', 'Ministério do Trabalho / EFTP'),
-      description: tr('National workforce & policy telemetry', 'Télémétrie nationale de l’emploi', 'Telemetria nacional do emprego'),
-    };
-  });
+  const localizedRolePresets = PUBLIC_ROLE_PRESETS.map((p) => ({
+    ...p,
+    title: tr('Candidate / Learner', 'Candidat / Apprenant', 'Candidato / Estudante'),
+    description: tr(
+      'Personal profiling, career discovery & verified credentials',
+      'Profilage personnel, orientation & certificats vérifiés',
+      'Perfilamento pessoal, descoberta de carreira e credenciais verificadas'
+    ),
+  }));
 
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>(initialMode);
   const [morphTilt, setMorphTilt] = useState<number>(0);
-  const [selectedRole, setSelectedRole] = useState<UserRole>(safeInitialRole);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [fullName, setFullName] = useState('');
-  const [organization, setOrganization] = useState('');
   const [country, setCountry] = useState('Ghana');
   const [recoveryMessage, setRecoveryMessage] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
@@ -164,48 +132,10 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
   const [authError, setAuthError] = useState<string | null>(null);
   const [shakeCount, setShakeCount] = useState(0);
 
-  // First-run Superadmin Password Initialization state (when no password exists yet)
-  const [needsAdminSetup, setNeedsAdminSetup] = useState(false);
-  const [resolvedAdminEmail, setResolvedAdminEmail] = useState(ADMIN_COMMAND_EMAIL);
-  const [showAdminClaimPanel, setShowAdminClaimPanel] = useState(false);
-  const [adminClaimConfirm, setAdminClaimConfirm] = useState('');
-
   useEffect(() => {
     switchMode(initialMode);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialMode]);
-
-  useEffect(() => {
-    if (preferredRole !== 'platform_superadmin') {
-      setSelectedRole(preferredRole);
-    }
-  }, [preferredRole]);
-
-  useEffect(() => {
-    let active = true;
-    checkAdminSetupStatus().then((status) => {
-      if (active) {
-        setNeedsAdminSetup(Boolean(status?.needsAdminSetup));
-        if (status?.adminEmail) {
-          setResolvedAdminEmail(status.adminEmail.trim().toLowerCase());
-        }
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    const normalized = email.trim().toLowerCase();
-    const isAdminEmail =
-      normalized === resolvedAdminEmail || normalized === ADMIN_COMMAND_EMAIL;
-    if (isAdminEmail && needsAdminSetup && authMode === 'signin') {
-      setShowAdminClaimPanel(true);
-    } else if (!isAdminEmail) {
-      setShowAdminClaimPanel(false);
-    }
-  }, [email, needsAdminSetup, authMode, resolvedAdminEmail]);
 
   const triggerError = (msg: string) => {
     setAuthError(msg);
@@ -296,7 +226,7 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
       );
       return;
     }
-    if (trimmed === resolvedAdminEmail || trimmed === ADMIN_COMMAND_EMAIL) {
+    if (trimmed === ADMIN_COMMAND_EMAIL) {
       triggerError(
         tr(
           'Platform Administrator credentials are managed by CogniSacra Governance Security.',
@@ -325,47 +255,8 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
     }
   };
 
-  const handleAdminClaimSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthError(null);
-    setInfoMessage(null);
-
-    const trimmedEmail = email.trim().toLowerCase();
-    if (trimmedEmail !== resolvedAdminEmail && trimmedEmail !== ADMIN_COMMAND_EMAIL) {
-      triggerError(`Enter the authorized administrator address (${resolvedAdminEmail}) to initialize.`);
-      return;
-    }
-    const pwdIssue = validateStrongPassword(password);
-    if (pwdIssue) {
-      triggerError(pwdIssue);
-      return;
-    }
-    if (password !== adminClaimConfirm) {
-      triggerError('Administrator passwords do not match.');
-      return;
-    }
-
-    setIsLoading(true);
-    try {
-      const { profile, error } = await claimAdminSetup(trimmedEmail, password);
-      if (error || !profile) {
-        triggerError(error?.message || 'Unable to initialize administrator password.');
-        return;
-      }
-      setNeedsAdminSetup(false);
-      setShowAdminClaimPanel(false);
-      completeWithPulse('platform_superadmin', profile);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (showAdminClaimPanel) {
-      await handleAdminClaimSubmit(e);
-      return;
-    }
 
     setIsLoading(true);
     setAuthError(null);
@@ -375,7 +266,7 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
 
     try {
       if (authMode === 'signup') {
-        if (trimmedEmail === resolvedAdminEmail || trimmedEmail === ADMIN_COMMAND_EMAIL) {
+        if (trimmedEmail === ADMIN_COMMAND_EMAIL) {
           triggerError(
             tr(
               'Administrator email cannot be registered publicly. Use Sign In instead.',
@@ -401,16 +292,12 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
           return;
         }
 
-        const preset =
-          PUBLIC_ROLE_PRESETS.find((r) => r.role === selectedRole) || PUBLIC_ROLE_PRESETS[0];
-
         const { user, profile, requiresEmailConfirmation, error } = await supabaseSignUp({
           email: trimmedEmail,
           password,
           fullName: fullName.trim(),
-          role: selectedRole,
+          role: 'individual',
           country,
-          organization: organization.trim() || inviteContext?.organizationName || preset.defaultOrg,
         });
 
         if (error) {
@@ -425,14 +312,13 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
           return;
         }
 
-        // Persist every real user into the backend platform store immediately
+        // Persist user into the backend platform store (server enforces least-privilege individual role)
         const regRes = await registerPlatformUser({
           id: user?.id || profile?.id,
-          role: selectedRole,
+          role: 'individual',
           fullName: profile?.fullName || fullName.trim(),
           email: profile?.email || trimmedEmail,
           country: profile?.country || country,
-          organizationName: organization.trim() || inviteContext?.organizationName || undefined,
         });
 
         if (requiresEmailConfirmation) {
@@ -449,9 +335,9 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
         }
 
         if (user && profile) {
-          completeWithPulse(selectedRole, {
+          completeWithPulse(regRes?.role || 'individual', {
             ...profile,
-            organizationId: regRes?.organizationId || profile.organizationId,
+            organizationId: regRes?.organizationId || undefined,
           });
           return;
         }
@@ -468,19 +354,6 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
         const { user, profile, role, error } = await unifiedLogin(trimmedEmail, password);
 
         if (error || !profile) {
-          if ((error as any)?.needsAdminSetup) {
-            setNeedsAdminSetup(true);
-            setShowAdminClaimPanel(true);
-            setAuthError(null);
-            setInfoMessage(
-              tr(
-                'First-run Superadmin setup: Choose a strong administrator password below to claim your console.',
-                'Configuration initiale Superadmin : définissez un mot de passe robuste ci-dessous.',
-                'Configuração inicial Superadmin: defina uma palavra-passe forte abaixo.'
-              )
-            );
-            return;
-          }
           triggerError(
             error?.message ||
               tr(
@@ -495,12 +368,9 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
         if (role !== 'platform_superadmin') {
           await registerPlatformUser({
             id: profile.id,
-            role,
             fullName: profile.fullName,
             email: profile.email,
             country: profile.country,
-            organizationId: profile.organizationId,
-            organizationName: user?.user_metadata?.organization || undefined,
           });
         }
 
@@ -558,30 +428,22 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
       <div className="space-y-4">
         <div>
           <h2 className={`${compact ? 'text-xl' : 'text-xl sm:text-2xl'} font-extrabold text-white tracking-tight`}>
-            {showAdminClaimPanel
-              ? tr('Initialize Superadmin Console', 'Initialiser la console Superadmin', 'Inicializar Consola Superadmin')
-              : authMode === 'signin'
-                ? tr('Sign in to Vantage', 'Connexion à Vantage', 'Entrar na Vantage')
-                : tr('Create Account', 'Créer un compte', 'Criar Conta')}
+            {authMode === 'signin'
+              ? tr('Sign in to Vantage', 'Connexion à Vantage', 'Entrar na Vantage')
+              : tr('Create Account', 'Créer un compte', 'Criar Conta')}
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            {showAdminClaimPanel
+            {authMode === 'signin'
               ? tr(
-                  'First-run security setup: create a strong password to initialize platform administrator access.',
-                  'Configuration initiale : créez un mot de passe robuste pour activer l’accès administrateur.',
-                  'Configuração de segurança inicial: crie uma palavra-passe forte para ativar o acesso administrador.'
+                  'Unified access for candidates, universities, ministries, and authorized platform administrators.',
+                  'Accès unifié pour candidats, universités, ministères et administrateurs autorisés.',
+                  'Acesso unificado para candidatos, universidades, ministérios e administradores autorizados.'
                 )
-              : authMode === 'signin'
-                ? tr(
-                    'Unified access for candidates, universities, ministries, and authorized platform administrators.',
-                    'Accès unifié pour candidats, universités, ministères et administrateurs autorisés.',
-                    'Acesso unificado para candidatos, universidades, ministérios e administradores autorizados.'
-                  )
-                : tr(
-                    'Create a candidate, institutional, or ministry profile to access live assessments and analytics.',
-                    'Créez un profil candidat, institutionnel ou ministériel pour accéder aux évaluations et analyses.',
-                    'Crie um perfil de candidato, institucional ou ministerial para aceder a avaliações e análises.'
-                  )}
+              : tr(
+                  'Create a candidate profile to complete verified assessments. Institutional and ministry access is provisioned by your organization or platform administrator.',
+                  'Créez un profil candidat pour passer les évaluations vérifiées. Les accès institutionnels et ministériels sont attribués par un administrateur.',
+                  'Crie um perfil de candidato para realizar avaliações verificadas. O acesso institucional e ministerial é concedido por administradores autorizados.'
+                )}
           </p>
         </div>
 
@@ -692,37 +554,23 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
           transition={prefersReduced ? { duration: 0 } : { duration: 0.24, ease: EASE_CALM }}
           className="space-y-3.5"
         >
-          {/* Account Type Selector (Sign Up only) */}
+          {/* Standard Least-Privilege Account Summary (Sign Up only) */}
           {authMode === 'signup' && (
-            <div>
-              <label className="block text-xs font-medium text-slate-300 mb-2">
-                {tr('Account Type', 'Type de compte', 'Tipo de Conta')}
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                {localizedRolePresets.map((preset) => {
-                  const isSelected = selectedRole === preset.role;
-                  return (
-                    <button
-                      type="button"
-                      key={preset.role}
-                      onClick={() => setSelectedRole(preset.role)}
-                      className={`p-2.5 rounded-xl text-left transition-all ${
-                        isSelected
-                          ? 'bg-[#2DD4BF]/15 text-teal-100 ring-1 ring-[#2DD4BF]/60 shadow-sm'
-                          : 'bg-[#0B1026]/80 text-slate-400 hover:bg-slate-800/70 hover:text-slate-200'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1 mb-0.5">
-                        <span className="text-xs font-bold text-white truncate">{preset.title}</span>
-                        <span className="text-[9px] font-mono text-[#2DD4BF] shrink-0">
-                          {preset.badge}
-                        </span>
-                      </div>
-                      <span className="text-[10px] text-slate-400 block line-clamp-1">{preset.description}</span>
-                    </button>
-                  );
-                })}
+            <div className="p-3 rounded-xl bg-[#2DD4BF]/10 text-left space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-white">{localizedRolePresets[0].title}</span>
+                <span className="text-[9px] font-mono text-[#2DD4BF]">{localizedRolePresets[0].badge}</span>
               </div>
+              <span className="text-[11px] text-slate-300 block">
+                {localizedRolePresets[0].description}
+                {preferredRole !== 'individual' && preferredRole !== 'platform_superadmin'
+                  ? tr(
+                      ' · Institutional and Ministry roles are granted post-signup by verified organization or platform administrators.',
+                      ' · Les rôles institutionnels et ministériels sont accordés après inscription par un administrateur vérifié.',
+                      ' · As funções institucionais e ministeriais são atribuídas após o registo por administradores verificados.'
+                    )
+                  : ''}
+              </span>
             </div>
           )}
 
@@ -808,11 +656,9 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-medium text-slate-300">
-                    {showAdminClaimPanel
-                      ? tr('Choose Superadmin Password', 'Choisir le mot de passe Superadmin', 'Definir palavra-passe Superadmin')
-                      : tr('Password', 'Mot de passe', 'Palavra-passe')}
+                    {tr('Password', 'Mot de passe', 'Palavra-passe')}
                   </label>
-                  {authMode === 'signin' && !showAdminClaimPanel && (
+                  {authMode === 'signin' && (
                     <button
                       type="button"
                       onClick={handleForgotPassword}
@@ -831,7 +677,7 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
                   <input
                     type={showPassword ? 'text' : 'password'}
                     required
-                    autoComplete={authMode === 'signin' && !showAdminClaimPanel ? 'current-password' : 'new-password'}
+                    autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'}
                     value={password}
                     onFocus={() => setFocused(true)}
                     onBlur={() => setFocused(false)}
@@ -847,7 +693,7 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
                     {showPassword ? tr('Hide', 'Masquer', 'Ocultar') : tr('Show', 'Afficher', 'Mostrar')}
                   </button>
                 </div>
-                {(authMode === 'signup' || showAdminClaimPanel) && (
+                {authMode === 'signup' && (
                   <p className="text-[10px] text-slate-500 mt-1">
                     {tr(
                       'Minimum 8 characters with uppercase, lowercase, and a number or symbol.',
@@ -859,51 +705,6 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
               </div>
             )}
           </MotionField>
-
-          {showAdminClaimPanel && (
-            <MotionField delayIndex={2} hasError={Boolean(authError)}>
-              {(setFocused) => (
-                <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
-                    {tr('Confirm Superadmin Password', 'Confirmer le mot de passe Superadmin', 'Confirmar palavra-passe Superadmin')}
-                  </label>
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    autoComplete="new-password"
-                    value={adminClaimConfirm}
-                    onFocus={() => setFocused(true)}
-                    onBlur={() => setFocused(false)}
-                    onChange={(e) => setAdminClaimConfirm(e.target.value)}
-                    placeholder="••••••••••••"
-                    className="w-full bg-[#0B1026]/85 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none"
-                  />
-                </div>
-              )}
-            </MotionField>
-          )}
-
-          {authMode === 'signup' && selectedRole !== 'individual' && (
-            <MotionField delayIndex={4}>
-              {(setFocused) => (
-                <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
-                    {tr('Institution, Ministry or Organization Name', 'Nom de l’institution, ministère ou entreprise', 'Nome da Instituição, Ministério ou Organização')}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={organization}
-                    onFocus={() => setFocused(true)}
-                    onBlur={() => setFocused(false)}
-                    onChange={(e) => setOrganization(e.target.value)}
-                    placeholder={tr('Organization, university, or ministry name', 'Nom de l’organisation ou université', 'Nome da organização, universidade ou ministério')}
-                    className="w-full bg-[#0B1026]/85 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none"
-                  />
-                </div>
-              )}
-            </MotionField>
-          )}
 
           {/* Morphing Submit Button -> Circular Progress Ring -> Checkmark */}
           <div className="pt-2 flex justify-center">
@@ -943,8 +744,6 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
                     strokeLinecap="round"
                   />
                 </svg>
-              ) : showAdminClaimPanel ? (
-                tr('Initialize & Enter Admin Console', 'Initialiser et accéder à la console', 'Inicializar e aceder à consola')
               ) : authMode === 'signin' ? (
                 tr('Sign In to Vantage', 'Se connecter à Vantage', 'Entrar na Vantage')
               ) : (

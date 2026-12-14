@@ -33,11 +33,12 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
   const [isProcessing, setIsProcessing] = useState(false);
   const [paymentCompleted, setPaymentCompleted] = useState(false);
   const [transactionId, setTransactionId] = useState<string>('');
-  const [checkoutProofToken, setCheckoutProofToken] = useState<string>('');
+  const [serverAmount, setServerAmount] = useState<number | null>(null);
   const [invoiceRecord, setInvoiceRecord] = useState<any>(null);
-  const [settlementRef, setSettlementRef] = useState('');
+  const [tremendousInvoiceId, setTremendousInvoiceId] = useState<string>('');
   const [verificationStatus, setVerificationStatus] = useState<string | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [authRequiredError, setAuthRequiredError] = useState(false);
 
   // Form details
   const [institutionName, setInstitutionName] = useState('');
@@ -53,7 +54,7 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
     detail?: string;
   } | null>(null);
 
-  // Currency pricing calculations
+  // Display estimate calculations (authoritative pricing is computed on the server)
   const basePriceUsd = candidateScale === '1000' ? 3500 : candidateScale === '2500' ? 7500 : 12000;
   const currencyRates: Record<CurrencyType, { rate: number; symbol: string; prefix: string }> = {
     USD: { rate: 1, symbol: '$', prefix: 'USD' },
@@ -63,48 +64,50 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
   };
 
   const calculatedAmount = Math.round(basePriceUsd * currencyRates[currency].rate);
-  const formattedPrice = `${currencyRates[currency].symbol} ${calculatedAmount.toLocaleString()}`;
+  const displayedAmount = serverAmount !== null ? serverAmount : calculatedAmount;
+  const formattedPrice = `${currencyRates[currency].symbol} ${displayedAmount.toLocaleString()}`;
 
   const handlePay = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsProcessing(true);
     setPaymentError(null);
+    setAuthRequiredError(false);
 
     try {
       const res = await fetch('/api/commercial/institutional-checkout', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthRequestHeaders({ 'Content-Type': 'application/json' }),
+        credentials: 'include',
         body: JSON.stringify({
           institutionName: institutionName.trim(),
           billingEmail: billingEmail.trim(),
           method: selectedMethod,
           currency,
-          amount: calculatedAmount,
           candidateScale: Number(candidateScale),
+          ...(tremendousInvoiceId ? { tremendousInvoiceId } : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (res.status === 401) {
+          setAuthRequiredError(true);
+        }
         setPaymentError(
           data?.error ||
             tr(
-              'Unable to process checkout verification. Please verify your billing details.',
-              'Impossible de vérifier le paiement. Veuillez vérifier vos coordonnées de facturation.',
-              'Não foi possível processar a verificação do pagamento. Verifique os seus dados de faturação.'
+              'Unable to initiate checkout verification. Please sign in and verify your billing details.',
+              'Impossible d’initier le paiement. Veuillez vous connecter et vérifier vos coordonnées.',
+              'Não foi possível iniciar o pagamento. Inicie sessão e verifique os dados de faturação.'
             )
         );
         return;
       }
-      setTransactionId(data.transactionId || `VTG-TX-${Date.now().toString().slice(-8)}`);
-      setCheckoutProofToken(data.checkoutProofToken || '');
+      setTransactionId(data.transactionId || '');
+      setServerAmount(typeof data.amount === 'number' ? data.amount : null);
       setInvoiceRecord(data.invoice || null);
-      const maskedTremendousRef =
-        selectedMethod === 'tremendous'
-          ? tremendousPoNumber.trim() || `TRM-${currency}-${calculatedAmount}`
-          : '';
-      setSettlementRef(maskedTremendousRef || bankReference || mpesaPhone || '');
+      setVerificationStatus(data.paymentStatus === 'verified' ? 'settled' : 'pending');
       setPaymentCompleted(true);
-      if (onPaymentSuccess) {
+      if (data.paymentStatus === 'verified' && onPaymentSuccess) {
         onPaymentSuccess();
       }
     } catch {
@@ -155,6 +158,9 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
           detail: res.missingEnvVars?.join(', '),
         });
       } else if (res.ok) {
+        if (mode === 'invoice' && res.data?.invoice?.id) {
+          setTremendousInvoiceId(String(res.data.invoice.id));
+        }
         setTremendousCheckFeedback({
           ok: true,
           message:
@@ -190,15 +196,24 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
         method: 'POST',
         headers: getAuthRequestHeaders({ 'Content-Type': 'application/json' }),
         credentials: 'include',
-        body: JSON.stringify({
-          transactionId,
-          settlementReference: settlementRef.trim() || transactionId,
-          checkoutProofToken: checkoutProofToken || undefined,
-        }),
+        body: JSON.stringify({ transactionId }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.verified) {
         setVerificationStatus('settled');
+        setInvoiceRecord((prev: any) => ({ ...(prev || {}), paymentStatus: 'verified' }));
+        if (onPaymentSuccess) {
+          onPaymentSuccess();
+        }
+      } else if (res.ok) {
+        setVerificationStatus(
+          data?.message ||
+            tr(
+              'Awaiting verified payment gateway webhook confirmation.',
+              'En attente de confirmation de la passerelle de paiement.',
+              'A aguardar confirmação verificada do gateway de pagamento.'
+            )
+        );
       } else {
         setVerificationStatus(
           data?.error ||
@@ -248,25 +263,44 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
       {paymentCompleted ? (
         <div className="bg-slate-900 rounded-3xl p-8 sm:p-12 shadow-2xl space-y-6 max-w-3xl mx-auto">
           <div className="text-center space-y-2">
-            <div className="w-16 h-16 rounded-full bg-teal-400/20 text-teal-300 text-3xl font-bold flex items-center justify-center mx-auto">
-              ✓
+            <div
+              className={`w-16 h-16 rounded-full text-3xl font-bold flex items-center justify-center mx-auto ${
+                verificationStatus === 'settled'
+                  ? 'bg-emerald-400/20 text-emerald-300'
+                  : 'bg-amber-400/20 text-amber-300'
+              }`}
+            >
+              {verificationStatus === 'settled' ? '✓' : '◷'}
             </div>
             <h2 className="text-2xl font-bold text-white">
-              {tr('License & Tax Invoice Issued', 'Licence & Facture fiscale émises', 'Licença e Fatura Fiscal Emitidas')}
+              {verificationStatus === 'settled'
+                ? tr('License Activated & Payment Verified', 'Licence activée & paiement vérifié', 'Licença Ativada e Pagamento Verificado')
+                : tr('Tax Invoice Issued — Awaiting Gateway Settlement', 'Facture émise — En attente du règlement', 'Fatura Emitida — A Aguardar Liquidação')}
             </h2>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
               {tr(
-                'Your institutional workspace for ',
-                'Votre espace institutionnel pour ',
-                'O seu espaço institucional para '
+                'Invoice recorded for ',
+                'Facture enregistrée pour ',
+                'Fatura registada para '
               )}
               <strong className="text-white">{institutionName}</strong>
               {tr(
-                ' and statutory tax invoice have been logged for ',
-                ' et la facture fiscale réglementaire ont été enregistrés pour ',
-                ' e a fatura fiscal legal foram registados para '
+                ' (billing contact: ',
+                ' (contact de facturation : ',
+                ' (contacto de faturação: '
               )}
-              <strong className="text-white">{billingEmail}</strong>.
+              <strong className="text-white">{billingEmail}</strong>
+              {verificationStatus === 'settled'
+                ? tr(
+                    '). Workspace seats and admin access are now active.',
+                    '). Les places et l’accès administrateur sont désormais actifs.',
+                    '). As vagas e o acesso de administrador estão agora ativos.'
+                  )
+                : tr(
+                    '). Institutional seats and admin membership unlock automatically once the payment gateway confirms settlement.',
+                    '). Les places et droits administrateur sont débloqués dès la confirmation de la passerelle de paiement.',
+                    '). As vagas institucionais e o acesso de administrador são desbloqueados após confirmação do gateway de pagamento.'
+                  )}
             </p>
           </div>
 
@@ -286,8 +320,16 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-500">{tr('Settlement Amount:', 'Montant du règlement :', 'Valor de Liquidação:')}</span>
+              <span className="text-slate-500">{tr('Authoritative Invoice Amount:', 'Montant officiel :', 'Valor Oficial da Fatura:')}</span>
               <span className="text-white font-bold">{formattedPrice} ({currency})</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">{tr('Payment Status:', 'Statut du paiement :', 'Estado do Pagamento:')}</span>
+              <span className={verificationStatus === 'settled' ? 'text-emerald-400 font-bold uppercase' : 'text-amber-400 font-bold uppercase'}>
+                {verificationStatus === 'settled'
+                  ? tr('VERIFIED', 'VÉRIFIÉ', 'VERIFICADO')
+                  : tr('PENDING GATEWAY', 'EN ATTENTE PASSERELLES', 'PENDENTE GATEWAY')}
+              </span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500">{tr('Payment Channel:', 'Canal de paiement :', 'Canal de Pagamento:')}</span>
@@ -305,38 +347,40 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
             </div>
           </div>
 
-          {/* Settlement Reference Verification Box */}
+          {/* Gateway Verification Box */}
           <div className="p-4 bg-slate-950/60 rounded-2xl space-y-3 text-left print:hidden">
-            <span className="text-xs font-semibold text-white block">
-              {tr(
-                'Confirm / Attach Bank Wire or MPESA Receipt Reference',
-                'Confirmer / Joindre la référence de virement ou reçu M-PESA',
-                'Confirmar / Anexar Referência de Transferência Bancária ou Recibo M-PESA'
-              )}
-            </span>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="text"
-                value={settlementRef}
-                onChange={(e) => setSettlementRef(e.target.value)}
-                placeholder={tr('Enter MPESA / SWIFT / EFT receipt reference...', 'Saisissez la référence M-PESA / SWIFT / EFT...', 'Introduza a referência M-PESA / SWIFT / EFT...')}
-                className="flex-1 bg-slate-900 rounded-xl px-3.5 py-2 text-xs text-white font-mono focus:outline-none focus:ring-1 focus:ring-teal-400"
-              />
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <span className="text-xs font-semibold text-white block">
+                  {tr(
+                    'Gateway Settlement Confirmation',
+                    'Confirmation du règlement par la passerelle',
+                    'Confirmação de Liquidação pelo Gateway'
+                  )}
+                </span>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  {tr(
+                    'Settlement is confirmed exclusively via signed server-to-server payment gateway webhooks or verified treasury invoice checks.',
+                    'Le règlement est confirmé exclusivement via les webhooks signés de la passerelle de paiement.',
+                    'A liquidação é confirmada exclusivamente através de webhooks assinados pelo gateway de pagamento.'
+                  )}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={handleVerifySettlement}
                 disabled={verificationStatus === 'verifying' || verificationStatus === 'settled'}
-                className="px-4 py-2 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 disabled:opacity-60 rounded-xl transition-colors whitespace-nowrap"
+                className="px-4 py-2 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 disabled:opacity-60 rounded-xl transition-colors whitespace-nowrap shrink-0"
               >
                 {verificationStatus === 'settled'
                   ? tr('✓ Settlement Verified', '✓ Règlement vérifié', '✓ Liquidação Verificada')
                   : verificationStatus === 'verifying'
-                  ? tr('Verifying...', 'Vérification...', 'A verificar...')
-                  : tr('Verify Settlement Reference', 'Vérifier la référence de règlement', 'Verificar Referência de Liquidação')}
+                  ? tr('Checking Gateway...', 'Vérification...', 'A verificar...')
+                  : tr('Check Gateway Payment Status', 'Vérifier le statut du paiement', 'Verificar Estado do Pagamento')}
               </button>
             </div>
-            {verificationStatus && verificationStatus !== 'settled' && verificationStatus !== 'verifying' && (
-              <p className="text-xs text-rose-400">{verificationStatus}</p>
+            {verificationStatus && verificationStatus !== 'settled' && verificationStatus !== 'pending' && verificationStatus !== 'verifying' && (
+              <p className="text-xs text-amber-300">{verificationStatus}</p>
             )}
           </div>
 
@@ -350,9 +394,12 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
             </button>
             <button
               onClick={() => onNavigate('institutional')}
-              className="px-7 py-3 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 rounded-xl transition-all shadow-md"
+              disabled={verificationStatus !== 'settled'}
+              className="px-7 py-3 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl transition-all shadow-md"
             >
-              {tr('Enter Institutional Console Now →', 'Accéder à la console institutionnelle →', 'Aceder à Consola Institucional Agora →')}
+              {verificationStatus === 'settled'
+                ? tr('Enter Institutional Console Now →', 'Accéder à la console institutionnelle →', 'Aceder à Consola Institucional Agora →')
+                : tr('Console Unlocks Upon Settlement', 'Console débloquée après règlement', 'Consola Desbloqueada Após Liquidação')}
             </button>
             <button
               onClick={() => onNavigate('landing')}
@@ -727,8 +774,17 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
               )}
 
               {paymentError && (
-                <div className="p-3 rounded-xl bg-rose-950/60 text-rose-200 text-xs">
-                  {paymentError}
+                <div className="p-3 rounded-xl bg-rose-950/60 text-rose-200 text-xs flex flex-wrap items-center justify-between gap-2">
+                  <span>{paymentError}</span>
+                  {authRequiredError && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('auth')}
+                      className="px-3 py-1 rounded-lg bg-teal-400 text-slate-950 font-bold text-[11px] hover:bg-teal-300 transition-colors"
+                    >
+                      {tr('Sign In →', 'Se connecter →', 'Iniciar Sessão →')}
+                    </button>
+                  )}
                 </div>
               )}
 

@@ -11,6 +11,7 @@ import {
   generateHarmonicPredictiveProfile,
   calculateCareerPredictiveForecast,
 } from './predictiveEngine';
+import { getAuthRequestHeaders } from './supabase';
 
 /**
  * Calculates Holland Hexagonal Congruence (0-100%)
@@ -253,7 +254,8 @@ export async function fetchAiCareerIntelligence(
     results.harmonicForecast || generateHarmonicPredictiveProfile(results, profile);
   const res = await fetch('/api/ai/career-analysis', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getAuthRequestHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
     body: JSON.stringify({
       targetCareer,
       language,
@@ -272,6 +274,9 @@ export async function fetchAiCareerIntelligence(
   });
 
   const payload = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    throw new Error('Please sign in to access live AI career intelligence analysis.');
+  }
   if (!res.ok) {
     throw new Error(payload?.error || `AI analysis service returned HTTP ${res.status}`);
   }
@@ -291,11 +296,15 @@ export async function extractSkillsFromDocumentText(
 }> {
   const res = await fetch('/api/ai/extract-skills', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getAuthRequestHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
     body: JSON.stringify({ documentText }),
   });
 
   const payload = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    throw new Error('Please sign in to extract CV skills.');
+  }
   if (!res.ok) {
     throw new Error(payload?.error || `Skill extraction returned HTTP ${res.status}`);
   }

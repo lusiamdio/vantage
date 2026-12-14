@@ -6,7 +6,6 @@
 
 import { AssessmentResultRecord, UserProfile } from '../types';
 import { SupportedLanguage } from './i18n';
-import { generateHarmonicPredictiveProfile } from './predictiveEngine';
 import { getAuthRequestHeaders } from './supabase';
 
 export interface VantageSuccessBadge {
@@ -58,34 +57,14 @@ export async function generateVantageSuccessBadge(params: {
   language: SupportedLanguage;
   topCareerTitle?: string;
 }): Promise<VantageSuccessBadge> {
-  const { results, userProfile, language, topCareerTitle } = params;
-  const forecast =
-    results.harmonicForecast || generateHarmonicPredictiveProfile(results, userProfile || undefined);
-
-  const traits = [
-    { label: 'Openness', sten: results.bigFive.openness.sten },
-    { label: 'Conscientiousness', sten: results.bigFive.conscientiousness.sten },
-    { label: 'Extraversion', sten: results.bigFive.extraversion.sten },
-    { label: 'Agreeableness', sten: results.bigFive.agreeableness.sten },
-    { label: 'Emotional Stability', sten: results.bigFive.emotionalStability.sten },
-  ];
-  const dominant = traits.reduce((a, b) => (b.sten >= a.sten ? b : a), traits[0]);
+  const { results, language, topCareerTitle } = params;
 
   const response = await fetch('/api/badges/generate', {
     method: 'POST',
     headers: getAuthRequestHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
     body: JSON.stringify({
-      assessedCategories: results.assessedCategories || [],
-      candidateName: userProfile?.fullName || 'Verified Candidate',
-      country: userProfile?.country || '',
-      hollandCode: results.riasec.hollandCode,
-      expressionArchetype: forecast.expressionArchetype,
-      dominantTrait: dominant.label,
-      dominantSten: dominant.sten,
-      cognitivePercentile: results.cognitive.overallPercentile,
-      ipqScore: forecast.inherentPotentialQuotient,
-      emotionalPct: results.emotionalCompetencies?.overallPct || 75,
+      resultId: results.id,
       topCareerTitle: topCareerTitle || '',
       language: language === 'fr' || language === 'pt' ? language : 'en',
       origin: typeof window !== 'undefined' ? window.location.origin : '',
@@ -93,6 +72,9 @@ export async function generateVantageSuccessBadge(params: {
   });
 
   const data = await response.json().catch(() => ({}));
+  if (response.status === 401) {
+    throw new Error('Please sign in to issue a verified Vantage Success Badge.');
+  }
   if (!response.ok || !data?.badge) {
     throw new Error(data?.error || 'Unable to generate Vantage Success Badge.');
   }

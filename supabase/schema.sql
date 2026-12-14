@@ -562,22 +562,15 @@ CREATE TRIGGER tr_visa_rotation_updated
   BEFORE UPDATE ON public.visa_key_rotation_state
   FOR EACH ROW EXECUTE FUNCTION public.handle_updated_at();
 
--- Trigger function: Synchronize profile on new auth.users signup (privileges enforced)
+-- Trigger function: Synchronize profile on new auth.users signup (strictly defaults to lowest role)
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER AS $$
 DECLARE
   default_role user_role := 'individual';
-  raw_role TEXT;
   assigned_name TEXT;
-  extracted_org_id UUID := NULL;
 BEGIN
-  raw_role := LOWER(COALESCE(NEW.raw_user_meta_data->>'role', 'individual'));
-  IF raw_role IN ('individual', 'institution_admin', 'government_analyst') THEN
-    default_role := raw_role::user_role;
-  ELSE
-    default_role := 'individual';
-  END IF;
-
+  -- Security: Never honor client-supplied role or organization claims in raw_user_meta_data.
+  -- All self-registered accounts start as 'individual' with no organization tenant.
   assigned_name := COALESCE(
     NEW.raw_user_meta_data->>'full_name',
     NEW.raw_user_meta_data->>'name',
@@ -630,19 +623,43 @@ CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
 
--- Trigger function: Deterministic SHA-256 Checksum on Assessment Results
+-- Trigger function: Prevent non-superadmin / non-service-role users from escalating role or changing organization_id
+CREATE OR REPLACE FUNCTION public.protect_profile_privileges()
+RETURNS TRIGGER AS $$
+DECLARE
+  jwt_role TEXT := COALESCE(current_setting('request.jwt.claim.role', true), '');
+BEGIN
+  IF jwt_role <> 'service_role' AND NOT public.is_superadmin() THEN
+    IF NEW.role IS DISTINCT FROM OLD.role THEN
+      RAISE EXCEPTION 'Forbidden: role changes require administrator or service-role authorization.';
+    END IF;
+    IF NEW.organization_id IS DISTINCT FROM OLD.organization_id THEN
+      RAISE EXCEPTION 'Forbidden: organization membership must be granted by a verified organization administrator.';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+DROP TRIGGER IF EXISTS tr_profiles_protect_privileged_cols ON public.profiles;
+CREATE TRIGGER tr_profiles_protect_privileged_cols
+  BEFORE UPDATE ON public.profiles
+  FOR EACH ROW EXECUTE FUNCTION public.protect_profile_privileges();
+
+-- Trigger function: Preserve server HMAC-SHA256 digest when supplied; fallback SHA-256 only if empty
 CREATE OR REPLACE FUNCTION public.compute_result_sha256()
 RETURNS TRIGGER AS $$
 DECLARE
   canonical_payload TEXT;
 BEGIN
-  canonical_payload := NEW.id::TEXT || ':' || NEW.user_id::TEXT || ':' ||
-                       COALESCE(NEW.riasec->>'hollandCode', '') || ':' ||
-                       COALESCE(NEW.cognitive->>'overallPercentile', '0') || ':' ||
-                       NEW.completed_at::TEXT;
-  NEW.sha256_checksum := encode(digest(canonical_payload, 'sha256'), 'hex');
+  IF NEW.sha256_checksum IS NULL OR LENGTH(TRIM(NEW.sha256_checksum)) < 32 THEN
+    canonical_payload := NEW.id::TEXT || ':' || NEW.user_id::TEXT || ':' ||
+                         COALESCE(NEW.riasec->>'hollandCode', '') || ':' ||
+                         COALESCE(NEW.cognitive->>'overallPercentile', '0') || ':' ||
+                         NEW.completed_at::TEXT;
+    NEW.sha256_checksum := encode(digest(canonical_payload, 'sha256'), 'hex');
+  END IF;
 
-  -- Log audit digest
   INSERT INTO public.security_audit_logs (
     user_id,
     actor,
@@ -652,10 +669,10 @@ BEGIN
     status
   ) VALUES (
     NEW.user_id,
-    'scoringEngine.sha256',
+    'scoringEngine.hmac',
     'ASSESSMENT_COMPLETED',
     'assessment_results/' || NEW.id::TEXT,
-    NEW.sha256_checksum,
+    LEFT(NEW.sha256_checksum, 16),
     'SUCCESS'
   );
 
@@ -687,6 +704,19 @@ RETURNS BOOLEAN AS $$
   );
 $$ LANGUAGE sql STABLE SECURITY DEFINER;
 
+CREATE OR REPLACE FUNCTION public.is_verified_org_admin(target_org_id UUID)
+RETURNS BOOLEAN AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.organization_members om
+    JOIN public.organizations o ON o.id = om.organization_id
+    WHERE om.organization_id = target_org_id
+      AND om.user_id = auth.uid()
+      AND om.role_in_org IN ('owner', 'admin')
+      AND o.verified = TRUE
+  );
+$$ LANGUAGE sql STABLE SECURITY DEFINER;
+
 -- Stored Procedure: Aggregated Cohort Analytics with k-anonymity (k >= 5)
 CREATE OR REPLACE FUNCTION public.get_cohort_analytics(
   target_org_id UUID,
@@ -697,22 +727,17 @@ DECLARE
   total_count INTEGER;
   result JSONB;
 BEGIN
-  -- Verify caller is admin of this org or superadmin
   IF NOT (
     public.is_superadmin() OR
-    EXISTS (
-      SELECT 1 FROM public.organization_members
-      WHERE organization_id = target_org_id AND user_id = auth.uid() AND role_in_org IN ('owner', 'admin')
-    )
+    public.is_verified_org_admin(target_org_id)
   ) THEN
-    RAISE EXCEPTION 'Access denied: caller does not have administrative privileges for this organization.';
+    RAISE EXCEPTION 'Access denied: caller does not have verified administrative privileges for this organization.';
   END IF;
 
   SELECT COUNT(*) INTO total_count
   FROM public.assessment_sessions
   WHERE organization_id = target_org_id AND status = 'completed';
 
-  -- Enforce strict k-anonymity privacy barrier
   IF total_count < min_k THEN
     RETURN jsonb_build_object(
       'status', 'ANONYMITY_THRESHOLD_NOT_MET',
@@ -736,6 +761,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
+-- Restrict direct RPC badge inspection exclusively to service_role (verified with HMAC on API)
 CREATE OR REPLACE FUNCTION public.verify_success_badge(p_verification_id TEXT)
 RETURNS TABLE (
   verification_id TEXT,
@@ -787,11 +813,13 @@ RETURNS TABLE (
   LIMIT 1;
 $$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
 
+REVOKE ALL ON FUNCTION public.verify_success_badge(TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.verify_success_badge(TEXT) TO service_role;
+
 -- -----------------------------------------------------------------------------
 -- 15. ROW LEVEL SECURITY (RLS) POLICIES
 -- -----------------------------------------------------------------------------
 
--- Enable RLS across all tables
 ALTER TABLE public.organizations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.organization_members ENABLE ROW LEVEL SECURITY;
@@ -814,23 +842,34 @@ ALTER TABLE public.visa_gateway_transactions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.visa_key_rotation_state ENABLE ROW LEVEL SECURITY;
 
 -- Organizations Policies
+DROP POLICY IF EXISTS "Public or members can read organizations" ON public.organizations;
 CREATE POLICY "Public or members can read organizations"
   ON public.organizations FOR SELECT
   TO authenticated, anon
-  USING (TRUE);
+  USING (
+    verified = TRUE OR
+    public.is_superadmin() OR
+    EXISTS (
+      SELECT 1 FROM public.organization_members
+      WHERE organization_id = organizations.id AND user_id = auth.uid()
+    )
+  );
 
+DROP POLICY IF EXISTS "Org admins or superadmin can update organization" ON public.organizations;
 CREATE POLICY "Org admins or superadmin can update organization"
   ON public.organizations FOR UPDATE
   TO authenticated
   USING (
     public.is_superadmin() OR
-    EXISTS (
-      SELECT 1 FROM public.organization_members
-      WHERE organization_id = organizations.id AND user_id = auth.uid() AND role_in_org IN ('owner', 'admin')
-    )
+    public.is_verified_org_admin(organizations.id)
+  )
+  WITH CHECK (
+    public.is_superadmin() OR
+    (public.is_verified_org_admin(organizations.id) AND verified = TRUE)
   );
 
 -- Profiles Policies
+DROP POLICY IF EXISTS "Users can read own profile" ON public.profiles;
 CREATE POLICY "Users can read own profile"
   ON public.profiles FOR SELECT
   TO authenticated
@@ -839,10 +878,12 @@ CREATE POLICY "Users can read own profile"
     public.is_superadmin() OR
     (
       public.get_current_user_role() = 'institution_admin' AND
-      organization_id = public.get_current_user_org_id()
+      profiles.organization_id IS NOT NULL AND
+      public.is_verified_org_admin(profiles.organization_id)
     )
   );
 
+DROP POLICY IF EXISTS "Users can update own profile" ON public.profiles;
 CREATE POLICY "Users can update own profile"
   ON public.profiles FOR UPDATE
   TO authenticated
@@ -850,37 +891,56 @@ CREATE POLICY "Users can update own profile"
   WITH CHECK (id = auth.uid() OR public.is_superadmin());
 
 -- Organization Members Policies
+DROP POLICY IF EXISTS "Members can view membership" ON public.organization_members;
 CREATE POLICY "Members can view membership"
   ON public.organization_members FOR SELECT
   TO authenticated
   USING (
     user_id = auth.uid() OR
     public.is_superadmin() OR
-    organization_id = public.get_current_user_org_id()
+    public.is_verified_org_admin(organization_members.organization_id)
+  );
+
+DROP POLICY IF EXISTS "Verified org admins can manage membership" ON public.organization_members;
+CREATE POLICY "Verified org admins can manage membership"
+  ON public.organization_members FOR ALL
+  TO authenticated
+  USING (
+    public.is_superadmin() OR
+    public.is_verified_org_admin(organization_members.organization_id)
+  )
+  WITH CHECK (
+    public.is_superadmin() OR
+    public.is_verified_org_admin(organization_members.organization_id)
   );
 
 -- Assessment Sections & Questions (Public read, Superadmin write)
+DROP POLICY IF EXISTS "Anyone can view assessment sections" ON public.assessment_sections;
 CREATE POLICY "Anyone can view assessment sections"
   ON public.assessment_sections FOR SELECT
   TO authenticated, anon
   USING (TRUE);
 
+DROP POLICY IF EXISTS "Superadmin can manage assessment sections" ON public.assessment_sections;
 CREATE POLICY "Superadmin can manage assessment sections"
   ON public.assessment_sections FOR ALL
   TO authenticated
   USING (public.is_superadmin());
 
+DROP POLICY IF EXISTS "Anyone can view assessment questions" ON public.assessment_questions;
 CREATE POLICY "Anyone can view assessment questions"
   ON public.assessment_questions FOR SELECT
   TO authenticated, anon
   USING (TRUE);
 
+DROP POLICY IF EXISTS "Superadmin can manage assessment questions" ON public.assessment_questions;
 CREATE POLICY "Superadmin can manage assessment questions"
   ON public.assessment_questions FOR ALL
   TO authenticated
   USING (public.is_superadmin());
 
 -- Assessment Sessions Policies
+DROP POLICY IF EXISTS "Users can manage own sessions" ON public.assessment_sessions;
 CREATE POLICY "Users can manage own sessions"
   ON public.assessment_sessions FOR ALL
   TO authenticated
@@ -888,17 +948,20 @@ CREATE POLICY "Users can manage own sessions"
   WITH CHECK (user_id = auth.uid() OR public.is_superadmin());
 
 -- Candidate Responses Policies (High privacy: individual candidate only)
+DROP POLICY IF EXISTS "Users can insert own responses" ON public.candidate_responses;
 CREATE POLICY "Users can insert own responses"
   ON public.candidate_responses FOR INSERT
   TO authenticated
   WITH CHECK (user_id = auth.uid());
 
+DROP POLICY IF EXISTS "Users can read own responses" ON public.candidate_responses;
 CREATE POLICY "Users can read own responses"
   ON public.candidate_responses FOR SELECT
   TO authenticated
   USING (user_id = auth.uid() OR public.is_superadmin());
 
--- Assessment Results Policies
+-- Assessment Results Policies (Read-only for candidates; writes strictly via server service role / superadmin)
+DROP POLICY IF EXISTS "Users can view own results" ON public.assessment_results;
 CREATE POLICY "Users can view own results"
   ON public.assessment_results FOR SELECT
   TO authenticated
@@ -907,86 +970,102 @@ CREATE POLICY "Users can view own results"
     public.is_superadmin()
   );
 
-CREATE POLICY "Users can insert own results"
-  ON public.assessment_results FOR INSERT
+DROP POLICY IF EXISTS "Users can insert own results" ON public.assessment_results;
+
+DROP POLICY IF EXISTS "Superadmin can manage assessment results" ON public.assessment_results;
+CREATE POLICY "Superadmin can manage assessment results"
+  ON public.assessment_results FOR ALL
   TO authenticated
-  WITH CHECK (user_id = auth.uid() OR public.is_superadmin());
+  USING (public.is_superadmin())
+  WITH CHECK (public.is_superadmin());
 
 -- Occupations Taxonomy (Public read, Superadmin write)
+DROP POLICY IF EXISTS "Anyone can view occupations" ON public.occupations;
 CREATE POLICY "Anyone can view occupations"
   ON public.occupations FOR SELECT
   TO authenticated, anon
   USING (TRUE);
 
+DROP POLICY IF EXISTS "Superadmin can manage occupations" ON public.occupations;
 CREATE POLICY "Superadmin can manage occupations"
   ON public.occupations FOR ALL
   TO authenticated
   USING (public.is_superadmin());
 
--- Career Recommendations Policies
+-- Career Recommendations Policies (Read-only for candidates; writes strictly via service role / superadmin)
+DROP POLICY IF EXISTS "Users can view own career recommendations" ON public.career_recommendations;
 CREATE POLICY "Users can view own career recommendations"
   ON public.career_recommendations FOR SELECT
   TO authenticated
   USING (user_id = auth.uid() OR public.is_superadmin());
 
-CREATE POLICY "Users can insert own recommendations"
-  ON public.career_recommendations FOR INSERT
+DROP POLICY IF EXISTS "Users can insert own recommendations" ON public.career_recommendations;
+
+DROP POLICY IF EXISTS "Superadmin can manage career recommendations" ON public.career_recommendations;
+CREATE POLICY "Superadmin can manage career recommendations"
+  ON public.career_recommendations FOR ALL
   TO authenticated
-  WITH CHECK (user_id = auth.uid() OR public.is_superadmin());
+  USING (public.is_superadmin())
+  WITH CHECK (public.is_superadmin());
 
 -- Career Roadmaps Policies
+DROP POLICY IF EXISTS "Users can manage own roadmaps" ON public.career_roadmaps;
 CREATE POLICY "Users can manage own roadmaps"
   ON public.career_roadmaps FOR ALL
   TO authenticated
   USING (user_id = auth.uid() OR public.is_superadmin())
   WITH CHECK (user_id = auth.uid() OR public.is_superadmin());
 
--- Enterprise Campaigns Policies (B2B Org Admins)
+-- Enterprise Campaigns Policies (Requires verified org admin membership)
+DROP POLICY IF EXISTS "Org admins can manage campaigns" ON public.enterprise_campaigns;
 CREATE POLICY "Org admins can manage campaigns"
   ON public.enterprise_campaigns FOR ALL
   TO authenticated
   USING (
-    organization_id = public.get_current_user_org_id() OR
-    public.is_superadmin()
+    public.is_superadmin() OR
+    public.is_verified_org_admin(enterprise_campaigns.organization_id)
   )
   WITH CHECK (
-    organization_id = public.get_current_user_org_id() OR
-    public.is_superadmin()
+    public.is_superadmin() OR
+    public.is_verified_org_admin(enterprise_campaigns.organization_id)
   );
 
 -- Campaign Invitations Policies
+DROP POLICY IF EXISTS "Org admins can view invitations" ON public.campaign_invitations;
 CREATE POLICY "Org admins can view invitations"
   ON public.campaign_invitations FOR SELECT
   TO authenticated
   USING (
     EXISTS (
-      SELECT 1 FROM public.enterprise_campaigns
-      WHERE enterprise_campaigns.id = campaign_invitations.campaign_id
-        AND enterprise_campaigns.organization_id = public.get_current_user_org_id()
+      SELECT 1 FROM public.enterprise_campaigns ec
+      WHERE ec.id = campaign_invitations.campaign_id
+        AND public.is_verified_org_admin(ec.organization_id)
     ) OR
     candidate_user_id = auth.uid() OR
     public.is_superadmin()
   );
 
+DROP POLICY IF EXISTS "Org admins can manage invitations" ON public.campaign_invitations;
 CREATE POLICY "Org admins can manage invitations"
   ON public.campaign_invitations FOR ALL
   TO authenticated
   USING (
     EXISTS (
-      SELECT 1 FROM public.enterprise_campaigns
-      WHERE enterprise_campaigns.id = campaign_invitations.campaign_id
-        AND enterprise_campaigns.organization_id = public.get_current_user_org_id()
+      SELECT 1 FROM public.enterprise_campaigns ec
+      WHERE ec.id = campaign_invitations.campaign_id
+        AND public.is_verified_org_admin(ec.organization_id)
     ) OR public.is_superadmin()
   )
   WITH CHECK (
     EXISTS (
-      SELECT 1 FROM public.enterprise_campaigns
-      WHERE enterprise_campaigns.id = campaign_invitations.campaign_id
-        AND enterprise_campaigns.organization_id = public.get_current_user_org_id()
+      SELECT 1 FROM public.enterprise_campaigns ec
+      WHERE ec.id = campaign_invitations.campaign_id
+        AND public.is_verified_org_admin(ec.organization_id)
     ) OR public.is_superadmin()
   );
 
 -- Government Workforce Indicators Policies (B2G Analysts & Superadmin)
+DROP POLICY IF EXISTS "Government analysts can read workforce indicators" ON public.government_workforce_indicators;
 CREATE POLICY "Government analysts can read workforce indicators"
   ON public.government_workforce_indicators FOR SELECT
   TO authenticated
@@ -994,39 +1073,46 @@ CREATE POLICY "Government analysts can read workforce indicators"
     public.get_current_user_role() IN ('government_analyst', 'platform_superadmin')
   );
 
+DROP POLICY IF EXISTS "Superadmin can manage workforce indicators" ON public.government_workforce_indicators;
 CREATE POLICY "Superadmin can manage workforce indicators"
   ON public.government_workforce_indicators FOR ALL
   TO authenticated
   USING (public.is_superadmin());
 
 -- DIF Calibration Audits Policies (Governance & Superadmin only)
+DROP POLICY IF EXISTS "Governance team can read DIF audits" ON public.dif_calibration_audits;
 CREATE POLICY "Governance team can read DIF audits"
   ON public.dif_calibration_audits FOR SELECT
   TO authenticated
   USING (public.is_superadmin());
 
+DROP POLICY IF EXISTS "Superadmin can insert DIF audits" ON public.dif_calibration_audits;
 CREATE POLICY "Superadmin can insert DIF audits"
   ON public.dif_calibration_audits FOR INSERT
   TO authenticated
   WITH CHECK (public.is_superadmin());
 
 -- Security Audit Logs Policies (Append-only for system, viewable by Superadmin)
+DROP POLICY IF EXISTS "Superadmin can view audit logs" ON public.security_audit_logs;
 CREATE POLICY "Superadmin can view audit logs"
   ON public.security_audit_logs FOR SELECT
   TO authenticated
   USING (public.is_superadmin());
 
+DROP POLICY IF EXISTS "System can append audit logs" ON public.security_audit_logs;
 CREATE POLICY "System can append audit logs"
   ON public.security_audit_logs FOR INSERT
   TO authenticated
   WITH CHECK (user_id IS NULL OR user_id = auth.uid() OR public.is_superadmin());
 
 -- Commercial Intake & Invoices Policies
+DROP POLICY IF EXISTS "Users can view own commercial requests" ON public.commercial_intake_requests;
 CREATE POLICY "Users can view own commercial requests"
   ON public.commercial_intake_requests FOR SELECT
   TO authenticated
   USING (user_id = auth.uid() OR public.is_superadmin());
 
+DROP POLICY IF EXISTS "Authenticated users can submit commercial requests" ON public.commercial_intake_requests;
 CREATE POLICY "Authenticated users can submit commercial requests"
   ON public.commercial_intake_requests FOR INSERT
   TO authenticated
@@ -1036,23 +1122,24 @@ CREATE POLICY "Authenticated users can submit commercial requests"
     AND COALESCE(payment_status, 'pending') = 'pending'
   );
 
+DROP POLICY IF EXISTS "Superadmin can manage all commercial requests" ON public.commercial_intake_requests;
 CREATE POLICY "Superadmin can manage all commercial requests"
   ON public.commercial_intake_requests FOR ALL
   TO authenticated
   USING (public.is_superadmin())
   WITH CHECK (public.is_superadmin());
 
--- Verified Badges Policies
-CREATE POLICY "Public can verify issued badges"
+-- Verified Badges Policies (No public SELECT dump; no client INSERT — server service role + HMAC verify only)
+DROP POLICY IF EXISTS "Public can verify issued badges" ON public.verified_badges;
+DROP POLICY IF EXISTS "Users can insert own verified badges" ON public.verified_badges;
+
+DROP POLICY IF EXISTS "Users can read own verified badges" ON public.verified_badges;
+CREATE POLICY "Users can read own verified badges"
   ON public.verified_badges FOR SELECT
-  TO authenticated, anon
-  USING (TRUE);
-
-CREATE POLICY "Users can insert own verified badges"
-  ON public.verified_badges FOR INSERT
   TO authenticated
-  WITH CHECK (user_id = auth.uid() OR public.is_superadmin());
+  USING (user_id = auth.uid() OR public.is_superadmin());
 
+DROP POLICY IF EXISTS "Superadmin can manage verified badges" ON public.verified_badges;
 CREATE POLICY "Superadmin can manage verified badges"
   ON public.verified_badges FOR ALL
   TO authenticated
@@ -1060,6 +1147,7 @@ CREATE POLICY "Superadmin can manage verified badges"
   WITH CHECK (public.is_superadmin());
 
 -- Visa Gateway Transactions Policies
+DROP POLICY IF EXISTS "Authorized users view scoped visa transactions" ON public.visa_gateway_transactions;
 CREATE POLICY "Authorized users view scoped visa transactions"
   ON public.visa_gateway_transactions FOR SELECT
   TO authenticated
@@ -1069,16 +1157,18 @@ CREATE POLICY "Authorized users view scoped visa transactions"
     OR (
       public.get_current_user_role() = 'institution_admin'
       AND organization_id IS NOT NULL
-      AND organization_id = public.get_current_user_org_id()
+      AND public.is_verified_org_admin(organization_id)
     )
   );
 
+DROP POLICY IF EXISTS "Authenticated callers log own visa transactions" ON public.visa_gateway_transactions;
 CREATE POLICY "Authenticated callers log own visa transactions"
   ON public.visa_gateway_transactions FOR INSERT
   TO authenticated
   WITH CHECK (user_id = auth.uid() OR public.is_superadmin());
 
 -- Visa Key Rotation State Policies (Superadmin only)
+DROP POLICY IF EXISTS "Superadmin manages visa key rotation state" ON public.visa_key_rotation_state;
 CREATE POLICY "Superadmin manages visa key rotation state"
   ON public.visa_key_rotation_state FOR ALL
   TO authenticated

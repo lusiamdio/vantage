@@ -23,7 +23,7 @@ interface AssessmentSessionRunnerProps {
   userId?: string;
   normGroupId?: string;
   language?: SupportedLanguage;
-  onComplete: (results: AssessmentResultRecord) => void;
+  onComplete: (results: AssessmentResultRecord, responses: CandidateResponse[]) => void;
   onExit: () => void;
 }
 
@@ -229,7 +229,7 @@ export const AssessmentSessionRunner: React.FC<AssessmentSessionRunnerProps> = (
       userId,
       normGroupId
     );
-    onComplete(calculatedResults);
+    onComplete(calculatedResults, finalResponses);
   };
 
   const advanceCursor = (forcedByTimer: boolean = false) => {

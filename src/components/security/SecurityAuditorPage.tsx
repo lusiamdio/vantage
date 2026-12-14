@@ -12,6 +12,7 @@ import {
   runClientSecurityAudit,
   SecurityAuditReport,
 } from '../../services/security';
+import { fetchPlatformAssessmentById } from '../../services/supabase';
 import { useI18n } from '../../services/i18nContext';
 
 interface SecurityAuditorPageProps {
@@ -30,14 +31,35 @@ export const SecurityAuditorPage: React.FC<SecurityAuditorPageProps> = ({
   const { tr } = useI18n();
   const [auditReport, setAuditReport] = useState<SecurityAuditReport | null>(null);
   const [checksum, setChecksum] = useState<string>('');
+  const [integrityStatus, setIntegrityStatus] = useState<'verified' | 'preview' | 'mismatch' | 'none'>('none');
   const [isVerifying, setIsVerifying] = useState(false);
   const [serverPosture, setServerPosture] = useState<any>(null);
   const [certDownloaded, setCertDownloaded] = useState(false);
 
+  const verifyWithServer = async (record: AssessmentResultRecord) => {
+    const localOrStored = await generateRecordChecksum(record);
+    setChecksum(localOrStored);
+    if (record.id && !record.id.startsWith('res_local_')) {
+      const serverRec = await fetchPlatformAssessmentById(record.id);
+      if (serverRec?.sha256Checksum) {
+        setChecksum(serverRec.sha256Checksum);
+        setIntegrityStatus(serverRec.integrityVerified === false ? 'mismatch' : 'verified');
+        return;
+      }
+    }
+    if (record.integrityVerified === false) {
+      setIntegrityStatus('mismatch');
+    } else if (record.sha256Checksum && /^[a-f0-9]{64}$/i.test(record.sha256Checksum) && record.integrityVerified) {
+      setIntegrityStatus('verified');
+    } else {
+      setIntegrityStatus('preview');
+    }
+  };
+
   useEffect(() => {
     if (results) {
       setChecksum(tr('Computing digest...', 'Calcul de l’empreinte...', 'A calcular resumo...'));
-      generateRecordChecksum(results).then((hash) => setChecksum(hash));
+      void verifyWithServer(results);
       runClientSecurityAudit(results).then((rep) => setAuditReport(rep));
     } else {
       setChecksum(
@@ -47,6 +69,7 @@ export const SecurityAuditorPage: React.FC<SecurityAuditorPageProps> = ({
           'Conclua uma avaliação para gerar e verificar a soma de verificação SHA-256 do seu registo'
         )
       );
+      setIntegrityStatus('none');
       setAuditReport(null);
     }
 
@@ -58,19 +81,19 @@ export const SecurityAuditorPage: React.FC<SecurityAuditorPageProps> = ({
           owaspTop10Postured: true,
           encryptionInTransit: 'TLS 1.3 enforced',
           encryptionAtRest: 'AES-256 compliant',
-          tamperDetection: 'FIPS 180-4 SHA-256 digest',
+          tamperDetection: 'Keyed HMAC-SHA256 digest',
         });
       });
   }, [results]);
 
-  const handleVerifyIntegrity = () => {
+  const handleVerifyIntegrity = async () => {
     if (!results) return;
     setIsVerifying(true);
-    setTimeout(async () => {
-      const freshHash = await generateRecordChecksum(results);
-      setChecksum(freshHash);
+    try {
+      await verifyWithServer(results);
+    } finally {
       setIsVerifying(false);
-    }, 450);
+    }
   };
 
   const handleDownloadCertificate = () => {
@@ -190,9 +213,26 @@ export const SecurityAuditorPage: React.FC<SecurityAuditorPageProps> = ({
 
         <div className="p-3.5 bg-slate-950 rounded-xl font-mono text-xs text-teal-300 break-all select-all flex items-center justify-between gap-3">
           <span>{checksum}</span>
-          <span className="px-2 py-0.5 rounded bg-teal-950 text-teal-400 text-[10px] shrink-0 font-bold">
-            FIPS 180-4
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            {integrityStatus === 'verified' && (
+              <span className="px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 text-[10px] font-bold">
+                {tr('HMAC-SHA256 VERIFIED', 'HMAC-SHA256 VÉRIFIÉ', 'HMAC-SHA256 VERIFICADO')}
+              </span>
+            )}
+            {integrityStatus === 'preview' && (
+              <span className="px-2 py-0.5 rounded bg-amber-950 text-amber-300 text-[10px] font-bold">
+                {tr('LOCAL PREVIEW', 'APERÇU LOCAL', 'PRÉ-VISUALIZAÇÃO LOCAL')}
+              </span>
+            )}
+            {integrityStatus === 'mismatch' && (
+              <span className="px-2 py-0.5 rounded bg-rose-950 text-rose-300 text-[10px] font-bold">
+                {tr('TAMPER ALERT', 'ALERTE INTÉGRITÉ', 'ALERTA INTEGRIDADE')}
+              </span>
+            )}
+            <span className="px-2 py-0.5 rounded bg-teal-950 text-teal-400 text-[10px] font-bold">
+              FIPS 180-4
+            </span>
+          </div>
         </div>
 
         <p className="text-xs text-slate-400 leading-relaxed">

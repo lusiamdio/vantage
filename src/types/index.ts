@@ -233,6 +233,8 @@ export interface AssessmentResultRecord {
   skills: WorkplaceSkillScore[];
   emotionalCompetencies?: EmotionalCompetencyScores;
   harmonicForecast?: HarmonicPredictiveProfile;
+  sha256Checksum?: string;
+  integrityVerified?: boolean;
 }
 
 export interface CareerMatch {
