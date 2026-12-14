@@ -74,6 +74,7 @@ import { CareerRecommendationsView } from './components/career/CareerRecommendat
 import { CareerDetailPage } from './components/career/CareerDetailPage';
 import { CareerComparisonPage } from './components/career/CareerComparisonPage';
 import { CareerRoadmapView } from './components/career/CareerRoadmapView';
+import { MockInterviewPrepPage } from './components/career/MockInterviewPrepPage';
 import { ProfessionalReportPage } from './components/report/ProfessionalReportPage';
 import { InstitutionalDashboard } from './components/institutional/InstitutionalDashboard';
 import { GovernmentWorkforceDashboard } from './components/government/GovernmentWorkforceDashboard';
@@ -1287,6 +1288,7 @@ export default function App() {
             onDismissReveal={() => setShouldPlayResultsReveal(false)}
             onNavigateToCareers={() => navigateTo('careers')}
             onNavigateToRoadmap={() => navigateTo('roadmap')}
+            onNavigateToInterviewPrep={() => navigateTo('interview_prep')}
             onOpenReport={() => navigateTo('report')}
             onOpenNormGroups={() => navigateTo('norm_groups')}
             onEditProfile={() => navigateTo('edit_profile')}
@@ -1320,6 +1322,10 @@ export default function App() {
               navigateTo('roadmap');
             }}
             onNavigateToRoadmap={() => navigateTo('roadmap')}
+            onNavigateToInterviewPrep={(career) => {
+              if (career) setTargetCareer(career);
+              navigateTo('interview_prep');
+            }}
             onOpenCareerDetail={(career) => {
               navigateTo('career_detail', { career });
             }}
@@ -1342,6 +1348,10 @@ export default function App() {
             onAddToRoadmap={(career) => {
               setTargetCareer(career);
               navigateTo('roadmap');
+            }}
+            onPracticeInterview={(career) => {
+              setTargetCareer(career);
+              navigateTo('interview_prep');
             }}
             onSaveAiMilestones={(career, milestones) => {
               setTargetCareer(career);
@@ -1375,6 +1385,24 @@ export default function App() {
             aiSeedMilestones={aiSeedMilestones}
             onBrowseCareers={() => navigateTo('careers')}
             onOpenReport={() => navigateTo('report')}
+            onPracticeInterview={(career) => {
+              setTargetCareer(career);
+              navigateTo('interview_prep');
+            }}
+          />
+        )}
+
+        {/* AI-Powered Psychometric Mock Interview Studio */}
+        {activeView === 'interview_prep' && (
+          <MockInterviewPrepPage
+            careers={careerMatches}
+            initialCareer={targetCareer || careerMatches[0] || null}
+            results={assessmentResults}
+            userProfile={userProfile}
+            settings={userSettings}
+            onOpenAuth={(mode) => navigateTo('auth', { authMode: mode || 'signin' })}
+            onStartAssessment={handleStartFullAssessment}
+            onBrowseCareers={() => navigateTo('careers')}
           />
         )}
 

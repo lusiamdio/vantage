@@ -38,6 +38,7 @@ interface PsychometricResultsDashboardProps {
   onDismissReveal?: () => void;
   onNavigateToCareers: () => void;
   onNavigateToRoadmap: () => void;
+  onNavigateToInterviewPrep?: () => void;
   onOpenReport: () => void;
   onOpenNormGroups: () => void;
   onEditProfile?: () => void;
@@ -66,6 +67,7 @@ export const PsychometricResultsDashboard: React.FC<PsychometricResultsDashboard
   onDismissReveal,
   onNavigateToCareers,
   onNavigateToRoadmap,
+  onNavigateToInterviewPrep,
   onOpenReport,
   onOpenNormGroups,
   onEditProfile,
@@ -319,6 +321,14 @@ export const PsychometricResultsDashboard: React.FC<PsychometricResultsDashboard
           >
             {t.roadmap}
           </button>
+          {onNavigateToInterviewPrep && (
+            <button
+              onClick={onNavigateToInterviewPrep}
+              className="px-4 py-2.5 text-xs font-semibold text-[#2DD4BF] hover:text-white bg-slate-800/80 hover:bg-slate-700 rounded-xl transition-colors whitespace-nowrap"
+            >
+              {tr('Mock Interview Studio', 'Studio d’Entretien IA', 'Estúdio de Entrevista IA')}
+            </button>
+          )}
           <button
             onClick={() => {
               document

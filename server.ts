@@ -3629,6 +3629,730 @@ ${Number.isFinite(aiReadiness) ? `- AI-Industrial Alignment Index: ${aiReadiness
   );
 
   // ───────────────────────────────────────────────────────────────────────────
+  // AI-POWERED PSYCHOMETRIC MOCK INTERVIEW PREPARATION STUDIO
+  // ───────────────────────────────────────────────────────────────────────────
+
+  app.get(
+    '/api/ai/mock-interview/sessions',
+    apiRateLimiter(60, 60000),
+    requireAuthenticatedCaller,
+    (req, res) => {
+      const caller = (req as any).callerAuth;
+      const store = readStore();
+      const sessions = (store.mockInterviewSessions || [])
+        .filter((s: any) => s.userId === caller.userId)
+        .sort(
+          (a: any, b: any) =>
+            new Date(b.updatedAt || b.createdAt).getTime() -
+            new Date(a.updatedAt || a.createdAt).getTime()
+        )
+        .slice(0, 20);
+      return res.json({ sessions });
+    }
+  );
+
+  app.post(
+    '/api/ai/mock-interview/start',
+    apiRateLimiter(20, 60000),
+    requireAuthenticatedCaller,
+    userAiQuotaLimiter(10, 60000),
+    async (req, res) => {
+      try {
+        if (!ai) {
+          return res.status(503).json({
+            error: 'Live AI mock interview coaching is unavailable because GEMINI_API_KEY is not configured.',
+            code: 'AI_SERVICE_UNCONFIGURED',
+          });
+        }
+
+        const caller = (req as any).callerAuth;
+        const body = req.body || {};
+        const store = readStore();
+
+        const requestedCareerId = sanitizeInput(body.careerId, 80);
+        const requestedCareerTitle = sanitizeInput(body.careerTitle, 120);
+        const allCatalogOccupations = [...OCCUPATIONAL_DATABASE, ...(store.occupations || [])];
+        const matchedOccupation =
+          allCatalogOccupations.find((o: any) => o.id === requestedCareerId) ||
+          allCatalogOccupations.find(
+            (o: any) => String(o.title || '').toLowerCase() === requestedCareerTitle.toLowerCase()
+          ) ||
+          allCatalogOccupations[0];
+
+        const careerId = String(matchedOccupation?.id || requestedCareerId || 'occ_general');
+        const careerTitle = String(matchedOccupation?.title || requestedCareerTitle || 'Digital Systems Analyst');
+        const iscoCode = sanitizeInput(matchedOccupation?.iscoCode, 20) || '2512';
+        const industry = sanitizeInput(matchedOccupation?.industry, 80) || 'Technology & Operations';
+
+        const focusMode = ['balanced', 'technical_ai', 'behavioral_leadership'].includes(body.focusMode)
+          ? (body.focusMode as 'balanced' | 'technical_ai' | 'behavioral_leadership')
+          : 'balanced';
+        const difficulty = ['entry_graduate', 'mid_specialist', 'senior_lead'].includes(body.difficulty)
+          ? (body.difficulty as 'entry_graduate' | 'mid_specialist' | 'senior_lead')
+          : 'entry_graduate';
+
+        const rawLang = sanitizeInput(body.language, 10).toLowerCase();
+        const language: 'en' | 'fr' | 'pt' = rawLang === 'fr' ? 'fr' : rawLang === 'pt' ? 'pt' : 'en';
+        const languageName = language === 'fr' ? 'French' : language === 'pt' ? 'Portuguese' : 'English';
+
+        // Resolve authoritative server-verified psychometric scores for caller
+        const callerAssessments = (store.assessmentResults || []).filter(
+          (r: any) => r.userId === caller.userId && verifyAssessmentIntegrityDigest(r, subkeys.resultIntegrityKey)
+        );
+        const requestedResultId = sanitizeInput(body.resultId, 80);
+        const storedResult = requestedResultId
+          ? callerAssessments.find((r: any) => r.id === requestedResultId) || callerAssessments[0]
+          : callerAssessments[0];
+
+        const storedProfile = store.users.find((u: any) => u.id === caller.userId);
+        const candidateName = sanitizeInput(storedProfile?.fullName, 100) || 'Candidate';
+        const candidateCountry = sanitizeInput(storedProfile?.country, 60) || 'Global';
+        const candidateBackground = sanitizeInput(storedProfile?.educationalBackground, 100) || 'University / Applied Track';
+        const candidateStatus = sanitizeInput(storedProfile?.currentStatus, 80) || 'Career Candidate';
+        const cvSkills = Array.isArray(storedProfile?.extractedSkills)
+          ? storedProfile.extractedSkills.slice(0, 10).map((s: any) => sanitizeInput(s, 50)).filter(Boolean)
+          : [];
+
+        let hollandCode = 'IRC';
+        let cognitivePercentile = 70;
+        let dominantTrait = 'Conscientiousness';
+        let emotionalPct: number | undefined;
+        let aiReadinessPct: number | undefined;
+        let psychometricDetailsPrompt =
+          'No stored psychometric battery recorded yet. Tailor questions toward core occupational competencies, structured reasoning, and career readiness.';
+
+        if (storedResult) {
+          hollandCode = sanitizeInput(storedResult.riasec?.hollandCode, 10).toUpperCase() || 'IRC';
+          cognitivePercentile = Math.min(99, Math.max(1, Number(storedResult.cognitive?.overallPercentile) || 70));
+          const bigFiveEntries = storedResult.bigFive
+            ? [
+                { label: 'Openness', sten: Number(storedResult.bigFive.openness?.sten ?? 6) },
+                { label: 'Conscientiousness', sten: Number(storedResult.bigFive.conscientiousness?.sten ?? 6) },
+                { label: 'Extraversion', sten: Number(storedResult.bigFive.extraversion?.sten ?? 5) },
+                { label: 'Agreeableness', sten: Number(storedResult.bigFive.agreeableness?.sten ?? 6) },
+                { label: 'Emotional Stability', sten: Number(storedResult.bigFive.emotionalStability?.sten ?? 6) },
+              ]
+            : [];
+          const sortedTraits = [...bigFiveEntries].sort((a, b) => b.sten - a.sten);
+          dominantTrait = sortedTraits[0]?.label || 'Conscientiousness';
+          const lowestTrait = sortedTraits[sortedTraits.length - 1];
+          if (Number.isFinite(Number(storedResult.emotionalCompetencies?.overallPct))) {
+            emotionalPct = Number(storedResult.emotionalCompetencies.overallPct);
+          }
+          if (Number.isFinite(Number(storedResult.harmonicForecast?.aiIndustrialAlignment?.overallReadinessPct))) {
+            aiReadinessPct = Number(storedResult.harmonicForecast.aiIndustrialAlignment.overallReadinessPct);
+          }
+          const topValues = Array.isArray(storedResult.careerValues)
+            ? storedResult.careerValues.slice(0, 3).map((v: any) => `${v.name} (${v.importance}%)`).join(', ')
+            : '';
+          const topMeasuredSkills = Array.isArray(storedResult.skills)
+            ? storedResult.skills.slice(0, 5).map((s: any) => `${s.name}: ${s.level}%`).join(', ')
+            : '';
+
+          psychometricDetailsPrompt = [
+            `- Holland RIASEC Vocational Code: ${hollandCode} (${sanitizeInput(storedResult.riasec?.profileDescription, 140)})`,
+            `- Big Five Sten Scores (1-10 scale): ${bigFiveEntries.map((t) => `${t.label}=${t.sten}`).join(', ')}`,
+            `- Dominant Behavioral Trait: ${dominantTrait} (${sortedTraits[0]?.sten}/10); Developmental Watchpoint: ${lowestTrait?.label} (${lowestTrait?.sten}/10)`,
+            `- Cognitive Aptitude Band: ${cognitivePercentile}th percentile (${sanitizeInput(storedResult.cognitive?.overallBand, 40)})`,
+            emotionalPct !== undefined ? `- Emotional Competency Index: ${emotionalPct}%` : '',
+            aiReadinessPct !== undefined ? `- AI-Industrial Alignment Index: ${aiReadinessPct}%` : '',
+            topValues ? `- Core Career Values: ${topValues}` : '',
+            topMeasuredSkills ? `- Measured Workplace Skills: ${topMeasuredSkills}` : '',
+          ]
+            .filter(Boolean)
+            .join('\n');
+        }
+
+        const essentialSkills = Array.isArray(matchedOccupation?.essentialSkills)
+          ? matchedOccupation.essentialSkills.slice(0, 6).join(', ')
+          : '';
+        const keyResponsibilities = Array.isArray(matchedOccupation?.keyResponsibilities)
+          ? matchedOccupation.keyResponsibilities.slice(0, 4).join('; ')
+          : '';
+        const aiShift = sanitizeText(matchedOccupation?.aiAugmentationOpportunity, 300);
+
+        const focusDescription =
+          focusMode === 'technical_ai'
+            ? 'Deep technical problem solving, domain architecture, and AI-augmented execution workflows.'
+            : focusMode === 'behavioral_leadership'
+              ? 'Behavioral STAR scenarios, stakeholder leadership, conflict navigation, and emotional regulation.'
+              : 'Balanced 5-dimension hiring panel covering behavioral STAR, technical domain judgment, AI-augmented workflows, situational EQ, and role motivation.';
+
+        const difficultyLabel =
+          difficulty === 'senior_lead'
+            ? 'Senior / Lead Specialist (strategic trade-offs, cross-team alignment, system ownership)'
+            : difficulty === 'mid_specialist'
+              ? 'Mid-Level Practitioner (independent delivery, ambiguity navigation, measurable outcomes)'
+              : 'Graduate / Entry-Level High-Potential (foundational reasoning, learning velocity, structured execution)';
+
+        const groundingBrief = buildLaborMarketGroundingPrompt();
+
+        const prompt = `Write all human-readable text strictly in ${languageName}.
+Generate a 5-question tailored mock interview simulation for:
+Target Occupation: "${careerTitle}" (ISCO-08 ${iscoCode}, Industry: ${industry})
+Difficulty Calibration: ${difficultyLabel}
+Interview Panel Focus: ${focusDescription}
+
+Occupation Evidence:
+- Essential Skills: ${essentialSkills || 'Analytical problem solving, domain execution, AI fluency'}
+- Key Responsibilities: ${keyResponsibilities || 'Execute role deliverables with measurable quality'}
+${aiShift ? `- AI-Era Role Shift: ${aiShift}` : ''}
+
+Candidate Profile & Psychometrics (${candidateName}, ${candidateStatus}, ${candidateCountry}, Academic Background: ${candidateBackground}):
+${cvSkills.length > 0 ? `- Verified CV Skills: ${cvSkills.join(', ')}\n` : ''}${psychometricDetailsPrompt}
+
+Requirements:
+1. Generate exactly 5 distinct questions ordered 1 to 5 covering these competencyCategory values: "Behavioral (STAR)", "Technical & Domain", "AI-Augmented Workflow", "Situational & EQ", and "Role Motivation".
+2. Explicitly weave the candidate's target role context and psychometric calibration (Holland ${hollandCode}, ${dominantTrait}, cognitive/EQ levers) into interviewerIntent, targetPsychometricTrait, and traitCoachingFocus without revealing raw test-taker private IDs.
+3. recommendedFramework must be one of: "STAR", "CARL", "System Breakdown", "Metric-First".
+4. keyRubricSignals must contain 3 concrete evidence points an evaluator looks for in a top answer.`;
+
+        const response = await ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: prompt,
+          config: {
+            systemInstruction: `You are Vantage's Senior Executive Interview Coach & Psychometric Assessment Panelist.\n${groundingBrief}\nDesign structured, realistic, fair, and deeply tailored interview simulations that help candidates turn psychometric insights into persuasive hiring evidence.`,
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                sessionBrief: { type: Type.STRING },
+                traitCoachingFocus: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                },
+                questions: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      order: { type: Type.INTEGER },
+                      competencyCategory: { type: Type.STRING },
+                      prompt: { type: Type.STRING },
+                      interviewerIntent: { type: Type.STRING },
+                      targetPsychometricTrait: { type: Type.STRING },
+                      recommendedFramework: { type: Type.STRING },
+                      suggestedDurationSec: { type: Type.INTEGER },
+                      keyRubricSignals: {
+                        type: Type.ARRAY,
+                        items: { type: Type.STRING },
+                      },
+                    },
+                    required: [
+                      'order',
+                      'competencyCategory',
+                      'prompt',
+                      'interviewerIntent',
+                      'targetPsychometricTrait',
+                      'recommendedFramework',
+                      'suggestedDurationSec',
+                      'keyRubricSignals',
+                    ],
+                  },
+                },
+              },
+              required: ['sessionBrief', 'traitCoachingFocus', 'questions'],
+            },
+          },
+        });
+
+        const rawJson = response.text?.trim() || '';
+        let parsed: any;
+        try {
+          parsed = JSON.parse(rawJson);
+        } catch {
+          return res.status(502).json({
+            error: 'AI interview generator returned a malformed JSON payload.',
+            code: 'AI_MALFORMED_RESPONSE',
+          });
+        }
+
+        const allowedCategories = new Set([
+          'Behavioral (STAR)',
+          'Technical & Domain',
+          'AI-Augmented Workflow',
+          'Situational & EQ',
+          'Role Motivation',
+        ]);
+        const allowedFrameworks = new Set(['STAR', 'CARL', 'System Breakdown', 'Metric-First']);
+
+        const questions = Array.isArray(parsed?.questions)
+          ? parsed.questions.slice(0, 5).map((q: any, idx: number) => ({
+              id: `q_${idx + 1}_${crypto.randomBytes(3).toString('hex')}`,
+              order: idx + 1,
+              competencyCategory: allowedCategories.has(q?.competencyCategory)
+                ? q.competencyCategory
+                : ['Behavioral (STAR)', 'Technical & Domain', 'AI-Augmented Workflow', 'Situational & EQ', 'Role Motivation'][idx] || 'Behavioral (STAR)',
+              prompt: sanitizeText(q?.prompt, 900) || `Describe how you approach core deliverables as a ${careerTitle}.`,
+              interviewerIntent: sanitizeText(q?.interviewerIntent, 450) || 'Assess structured execution and domain clarity.',
+              targetPsychometricTrait: sanitizeInput(q?.targetPsychometricTrait, 90) || `${dominantTrait} · ${hollandCode}`,
+              recommendedFramework: allowedFrameworks.has(q?.recommendedFramework)
+                ? q.recommendedFramework
+                : 'STAR',
+              suggestedDurationSec: Math.min(240, Math.max(60, Number(q?.suggestedDurationSec) || 120)),
+              keyRubricSignals: Array.isArray(q?.keyRubricSignals)
+                ? q.keyRubricSignals.slice(0, 4).map((s: any) => sanitizeText(s, 220)).filter(Boolean)
+                : [],
+            }))
+          : [];
+
+        if (questions.length === 0) {
+          return res.status(502).json({
+            error: 'AI interview generator returned an empty question set.',
+            code: 'AI_EMPTY_OUTPUT',
+          });
+        }
+
+        const nowIso = new Date().toISOString();
+        const sessionRecord = {
+          id: `iv_${crypto.randomUUID()}`,
+          userId: caller.userId,
+          careerId,
+          careerTitle,
+          iscoCode,
+          industry,
+          focusMode,
+          difficulty,
+          language,
+          calibratedFromAssessment: Boolean(storedResult),
+          assessmentResultId: storedResult?.id || null,
+          psychometricSnapshot: {
+            hollandCode,
+            cognitivePercentile,
+            dominantTrait,
+            emotionalPct,
+            aiReadinessPct,
+          },
+          sessionBrief: sanitizeText(parsed?.sessionBrief, 700),
+          traitCoachingFocus: Array.isArray(parsed?.traitCoachingFocus)
+            ? parsed.traitCoachingFocus.slice(0, 4).map((s: any) => sanitizeText(s, 240)).filter(Boolean)
+            : [],
+          questions,
+          answers: {},
+          debrief: null,
+          averageScore: null,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+
+        const freshStore = readStore();
+        if (!Array.isArray(freshStore.mockInterviewSessions)) {
+          freshStore.mockInterviewSessions = [];
+        }
+        freshStore.mockInterviewSessions.unshift(sessionRecord);
+
+        // Keep up to 20 most recent sessions per user to keep store lean
+        let callerCount = 0;
+        freshStore.mockInterviewSessions = freshStore.mockInterviewSessions.filter((s: any) => {
+          if (s.userId !== caller.userId) return true;
+          callerCount += 1;
+          return callerCount <= 20;
+        });
+
+        appendSecurityLog(freshStore, {
+          userId: caller.userId,
+          actor: caller.email,
+          eventType: 'MOCK_INTERVIEW_SESSION_STARTED',
+          targetEntity: `${careerTitle} (${sessionRecord.id})`,
+          statutoryBasis: 'Candidate Career Development & AI Coaching',
+          status: 'CREATED',
+        });
+        writeStore(freshStore);
+
+        return res.status(201).json({ session: sessionRecord });
+      } catch (error: any) {
+        console.error('Error starting mock interview session:', error?.message || error);
+        return res.status(502).json({
+          error: error?.message || 'Failed to generate tailored mock interview session.',
+          code: 'AI_UPSTREAM_ERROR',
+        });
+      }
+    }
+  );
+
+  app.post(
+    '/api/ai/mock-interview/evaluate',
+    apiRateLimiter(30, 60000),
+    requireAuthenticatedCaller,
+    userAiQuotaLimiter(20, 60000),
+    async (req, res) => {
+      try {
+        if (!ai) {
+          return res.status(503).json({
+            error: 'Live AI interview coaching is unavailable because GEMINI_API_KEY is not configured.',
+            code: 'AI_SERVICE_UNCONFIGURED',
+          });
+        }
+
+        const caller = (req as any).callerAuth;
+        const body = req.body || {};
+        const sessionId = sanitizeInput(body.sessionId, 80);
+        const questionId = sanitizeInput(body.questionId, 80);
+        const answerText = sanitizeText(body.answerText, 5000);
+        const rawDuration = Number(body.responseDurationSec);
+        const responseDurationSec = Number.isFinite(rawDuration) && rawDuration > 0
+          ? Math.min(3600, Math.round(rawDuration))
+          : undefined;
+
+        if (!sessionId || !questionId) {
+          return res.status(400).json({ error: 'sessionId and questionId are required.' });
+        }
+        if (!answerText || answerText.length < 20) {
+          return res.status(400).json({
+            error: 'Please write at least 20 characters in your interview response for accurate coaching feedback.',
+          });
+        }
+
+        const store = readStore();
+        const existingSession = (store.mockInterviewSessions || []).find(
+          (s: any) => s.id === sessionId
+        );
+        if (!existingSession) {
+          return res.status(404).json({ error: 'Mock interview session not found.' });
+        }
+        if (existingSession.userId !== caller.userId) {
+          return res.status(403).json({ error: 'Forbidden: you do not own this mock interview session.' });
+        }
+
+        const question = (existingSession.questions || []).find((q: any) => q.id === questionId);
+        if (!question) {
+          return res.status(404).json({ error: 'Interview question not found in this session.' });
+        }
+
+        const rawLang = sanitizeInput(body.language || existingSession.language, 10).toLowerCase();
+        const languageName = rawLang === 'fr' ? 'French' : rawLang === 'pt' ? 'Portuguese' : 'English';
+
+        const prompt = `Write all feedback fields strictly in ${languageName}.
+Evaluate this candidate's mock interview response honestly and constructively.
+
+Target Role: ${existingSession.careerTitle} (ISCO-08 ${existingSession.iscoCode || '2512'}, ${existingSession.difficulty})
+Candidate Psychometric Calibration:
+- Holland Code: ${existingSession.psychometricSnapshot?.hollandCode || 'IRC'}
+- Dominant Big Five Trait: ${existingSession.psychometricSnapshot?.dominantTrait || 'Conscientiousness'}
+- Cognitive Percentile: ${existingSession.psychometricSnapshot?.cognitivePercentile || 70}%
+${existingSession.psychometricSnapshot?.emotionalPct !== undefined ? `- Emotional Competency Index: ${existingSession.psychometricSnapshot.emotionalPct}%` : ''}
+
+Interview Question (${question.competencyCategory}, Recommended Framework: ${question.recommendedFramework}):
+"${question.prompt}"
+Interviewer Intent: ${question.interviewerIntent}
+Target Psychometric Trait: ${question.targetPsychometricTrait}
+Key Rubric Signals: ${(question.keyRubricSignals || []).join(' | ')}
+
+Candidate Response${responseDurationSec ? ` (practiced in ${responseDurationSec}s)` : ''}:
+"""
+${answerText}
+"""
+
+Scoring Rules:
+- Be rigorous and honest: short, vague, or generic answers without specific actions or measurable outcomes should score lower (35-65) with concrete STAR/rubric gaps. Specific, evidence-backed answers score 75-95.
+- readinessBand must be one of: "Executive Ready", "Strong Contender", "Developing", "Needs Restructuring".
+- starAlignment scores (0-100 integers) grade how clearly Situation, Task, Action, and Result appear.
+- calibratedSampleAnswer should rewrite/upgrade their real experience into a crisp, high-impact response fitting this role.`;
+
+        const response = await ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: prompt,
+          config: {
+            systemInstruction:
+              'You are an executive hiring panelist and psychometric career coach. Grade candidate responses rigorously against structured interview rubrics and provide actionable upgrades grounded in their measured profile.',
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                overallScore: { type: Type.INTEGER },
+                readinessBand: { type: Type.STRING },
+                starAlignment: {
+                  type: Type.OBJECT,
+                  properties: {
+                    situation: { type: Type.INTEGER },
+                    task: { type: Type.INTEGER },
+                    action: { type: Type.INTEGER },
+                    result: { type: Type.INTEGER },
+                  },
+                  required: ['situation', 'task', 'action', 'result'],
+                },
+                psychometricAlignmentNote: { type: Type.STRING },
+                strengths: { type: Type.ARRAY, items: { type: Type.STRING } },
+                refinements: { type: Type.ARRAY, items: { type: Type.STRING } },
+                calibratedSampleAnswer: { type: Type.STRING },
+                followUpProbe: { type: Type.STRING },
+              },
+              required: [
+                'overallScore',
+                'readinessBand',
+                'starAlignment',
+                'psychometricAlignmentNote',
+                'strengths',
+                'refinements',
+                'calibratedSampleAnswer',
+                'followUpProbe',
+              ],
+            },
+          },
+        });
+
+        const rawJson = response.text?.trim() || '';
+        let parsed: any;
+        try {
+          parsed = JSON.parse(rawJson);
+        } catch {
+          return res.status(502).json({
+            error: 'AI evaluation returned a malformed JSON payload.',
+            code: 'AI_MALFORMED_RESPONSE',
+          });
+        }
+
+        const clampScore = (v: any) => Math.min(100, Math.max(0, Math.round(Number(v) || 0)));
+        const overallScore = clampScore(parsed?.overallScore);
+        const allowedBands = new Set([
+          'Executive Ready',
+          'Strong Contender',
+          'Developing',
+          'Needs Restructuring',
+        ]);
+        const readinessBand = allowedBands.has(parsed?.readinessBand)
+          ? parsed.readinessBand
+          : overallScore >= 85
+            ? 'Executive Ready'
+            : overallScore >= 70
+              ? 'Strong Contender'
+              : overallScore >= 50
+                ? 'Developing'
+                : 'Needs Restructuring';
+
+        const evaluation = {
+          questionId,
+          answerText,
+          responseDurationSec,
+          overallScore,
+          readinessBand,
+          starAlignment: {
+            situation: clampScore(parsed?.starAlignment?.situation),
+            task: clampScore(parsed?.starAlignment?.task),
+            action: clampScore(parsed?.starAlignment?.action),
+            result: clampScore(parsed?.starAlignment?.result),
+          },
+          psychometricAlignmentNote: sanitizeText(parsed?.psychometricAlignmentNote, 500),
+          strengths: Array.isArray(parsed?.strengths)
+            ? parsed.strengths.slice(0, 4).map((s: any) => sanitizeText(s, 220)).filter(Boolean)
+            : [],
+          refinements: Array.isArray(parsed?.refinements)
+            ? parsed.refinements.slice(0, 4).map((s: any) => sanitizeText(s, 220)).filter(Boolean)
+            : [],
+          calibratedSampleAnswer: sanitizeText(parsed?.calibratedSampleAnswer, 1800),
+          followUpProbe: sanitizeText(parsed?.followUpProbe, 400),
+          evaluatedAt: new Date().toISOString(),
+        };
+
+        const freshStore = readStore();
+        const targetSession = (freshStore.mockInterviewSessions || []).find(
+          (s: any) => s.id === sessionId && s.userId === caller.userId
+        );
+        if (!targetSession) {
+          return res.status(404).json({ error: 'Mock interview session not found.' });
+        }
+
+        if (!targetSession.answers || typeof targetSession.answers !== 'object') {
+          targetSession.answers = {};
+        }
+        targetSession.answers[questionId] = evaluation;
+        const scores = Object.values(targetSession.answers)
+          .map((a: any) => Number(a?.overallScore))
+          .filter((n) => Number.isFinite(n));
+        targetSession.averageScore =
+          scores.length > 0 ? Math.round(scores.reduce((acc, s) => acc + s, 0) / scores.length) : null;
+        targetSession.updatedAt = new Date().toISOString();
+
+        writeStore(freshStore);
+        return res.json({ evaluation, session: targetSession });
+      } catch (error: any) {
+        console.error('Error evaluating mock interview answer:', error?.message || error);
+        return res.status(502).json({
+          error: error?.message || 'Failed to evaluate interview response.',
+          code: 'AI_UPSTREAM_ERROR',
+        });
+      }
+    }
+  );
+
+  app.post(
+    '/api/ai/mock-interview/debrief',
+    apiRateLimiter(15, 60000),
+    requireAuthenticatedCaller,
+    userAiQuotaLimiter(10, 60000),
+    async (req, res) => {
+      try {
+        if (!ai) {
+          return res.status(503).json({
+            error: 'Live AI panel debrief is unavailable because GEMINI_API_KEY is not configured.',
+            code: 'AI_SERVICE_UNCONFIGURED',
+          });
+        }
+
+        const caller = (req as any).callerAuth;
+        const body = req.body || {};
+        const sessionId = sanitizeInput(body.sessionId, 80);
+        if (!sessionId) {
+          return res.status(400).json({ error: 'sessionId is required.' });
+        }
+
+        const store = readStore();
+        const existingSession = (store.mockInterviewSessions || []).find(
+          (s: any) => s.id === sessionId
+        );
+        if (!existingSession) {
+          return res.status(404).json({ error: 'Mock interview session not found.' });
+        }
+        if (existingSession.userId !== caller.userId) {
+          return res.status(403).json({ error: 'Forbidden: you do not own this mock interview session.' });
+        }
+
+        const answeredEntries = (existingSession.questions || [])
+          .map((q: any) => ({ question: q, evaluation: existingSession.answers?.[q.id] }))
+          .filter((item: any) => Boolean(item.evaluation));
+
+        if (answeredEntries.length === 0) {
+          return res.status(400).json({
+            error: 'Submit at least one interview response before generating a hiring panel debrief.',
+          });
+        }
+
+        const rawLang = sanitizeInput(body.language || existingSession.language, 10).toLowerCase();
+        const languageName = rawLang === 'fr' ? 'French' : rawLang === 'pt' ? 'Portuguese' : 'English';
+
+        const summaryTranscript = answeredEntries
+          .map(
+            (item: any) =>
+              `Q${item.question.order} [${item.question.competencyCategory} | Score ${item.evaluation.overallScore}/100 (${item.evaluation.readinessBand})]: ${item.question.prompt}\nCandidate Answer Summary: ${item.evaluation.answerText.slice(0, 400)}\nRefinements Noted: ${(item.evaluation.refinements || []).join('; ')}`
+          )
+          .join('\n\n');
+
+        const prompt = `Write all debrief text strictly in ${languageName}.
+Synthesize an Executive Hiring Panel Debrief & 7-Day Interview Drill Plan for this candidate.
+
+Target Occupation: ${existingSession.careerTitle} (${existingSession.difficulty})
+Psychometric Snapshot: Holland ${existingSession.psychometricSnapshot?.hollandCode || 'IRC'}, Dominant Trait ${existingSession.psychometricSnapshot?.dominantTrait || 'Conscientiousness'}, Cognitive ${existingSession.psychometricSnapshot?.cognitivePercentile || 70}%
+Questions Completed: ${answeredEntries.length} of ${(existingSession.questions || []).length}
+
+Evaluated Responses:
+${summaryTranscript}
+
+Requirements:
+- hiringVerdict must be one of: "Strong Hire Signal", "Conditional Hire Signal", "Coaching Required".
+- topPsychometricEdges: 3 specific ways their measured personality/interests/cognition differentiate them in final-round interviews.
+- criticalGapRisks: 2-3 clear risks observed in their responses that could stall an offer.
+- sevenDayDrillPlan: exactly 3 milestones ("Days 1–2", "Days 3–5", "Days 6–7") with focusArea and concrete drillAction.`;
+
+        const response = await ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: prompt,
+          config: {
+            systemInstruction:
+              'You are the Chair of a Hiring Committee & Psychometric Assessment Director. Deliver a balanced, high-signal debrief and targeted 7-day preparation plan.',
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                overallReadinessScore: { type: Type.INTEGER },
+                hiringVerdict: { type: Type.STRING },
+                executiveSummary: { type: Type.STRING },
+                topPsychometricEdges: { type: Type.ARRAY, items: { type: Type.STRING } },
+                criticalGapRisks: { type: Type.ARRAY, items: { type: Type.STRING } },
+                sevenDayDrillPlan: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      dayRange: { type: Type.STRING },
+                      focusArea: { type: Type.STRING },
+                      drillAction: { type: Type.STRING },
+                    },
+                    required: ['dayRange', 'focusArea', 'drillAction'],
+                  },
+                },
+              },
+              required: [
+                'overallReadinessScore',
+                'hiringVerdict',
+                'executiveSummary',
+                'topPsychometricEdges',
+                'criticalGapRisks',
+                'sevenDayDrillPlan',
+              ],
+            },
+          },
+        });
+
+        const rawJson = response.text?.trim() || '';
+        let parsed: any;
+        try {
+          parsed = JSON.parse(rawJson);
+        } catch {
+          return res.status(502).json({
+            error: 'AI panel debrief returned a malformed JSON payload.',
+            code: 'AI_MALFORMED_RESPONSE',
+          });
+        }
+
+        const allowedVerdicts = new Set([
+          'Strong Hire Signal',
+          'Conditional Hire Signal',
+          'Coaching Required',
+        ]);
+        const overallReadinessScore = Math.min(
+          100,
+          Math.max(0, Math.round(Number(parsed?.overallReadinessScore) || existingSession.averageScore || 65))
+        );
+
+        const debrief = {
+          overallReadinessScore,
+          hiringVerdict: allowedVerdicts.has(parsed?.hiringVerdict)
+            ? parsed.hiringVerdict
+            : overallReadinessScore >= 80
+              ? 'Strong Hire Signal'
+              : overallReadinessScore >= 60
+                ? 'Conditional Hire Signal'
+                : 'Coaching Required',
+          executiveSummary: sanitizeText(parsed?.executiveSummary, 800),
+          topPsychometricEdges: Array.isArray(parsed?.topPsychometricEdges)
+            ? parsed.topPsychometricEdges.slice(0, 4).map((s: any) => sanitizeText(s, 220)).filter(Boolean)
+            : [],
+          criticalGapRisks: Array.isArray(parsed?.criticalGapRisks)
+            ? parsed.criticalGapRisks.slice(0, 4).map((s: any) => sanitizeText(s, 220)).filter(Boolean)
+            : [],
+          sevenDayDrillPlan: Array.isArray(parsed?.sevenDayDrillPlan)
+            ? parsed.sevenDayDrillPlan.slice(0, 5).map((step: any, idx: number) => ({
+                dayRange: sanitizeInput(step?.dayRange, 40) || `Day ${idx + 1}`,
+                focusArea: sanitizeInput(step?.focusArea, 100) || 'Targeted Practice',
+                drillAction: sanitizeText(step?.drillAction, 320),
+              }))
+            : [],
+          generatedAt: new Date().toISOString(),
+        };
+
+        const freshStore = readStore();
+        const targetSession = (freshStore.mockInterviewSessions || []).find(
+          (s: any) => s.id === sessionId && s.userId === caller.userId
+        );
+        if (!targetSession) {
+          return res.status(404).json({ error: 'Mock interview session not found.' });
+        }
+        targetSession.debrief = debrief;
+        targetSession.updatedAt = new Date().toISOString();
+        writeStore(freshStore);
+
+        return res.json({ debrief, session: targetSession });
+      } catch (error: any) {
+        console.error('Error generating mock interview debrief:', error?.message || error);
+        return res.status(502).json({
+          error: error?.message || 'Failed to generate hiring panel debrief.',
+          code: 'AI_UPSTREAM_ERROR',
+        });
+      }
+    }
+  );
+
+  // ───────────────────────────────────────────────────────────────────────────
   // VANTAGE SUCCESS BADGE GENERATION (AUTHENTICATED + SERVER-SOURCED SCORES)
   // ───────────────────────────────────────────────────────────────────────────
 

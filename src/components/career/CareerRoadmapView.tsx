@@ -23,6 +23,7 @@ interface CareerRoadmapViewProps {
   aiSeedMilestones?: RoadmapMilestone[] | null;
   onBrowseCareers: () => void;
   onOpenReport: () => void;
+  onPracticeInterview?: (career: CareerMatch) => void;
 }
 
 type TrFn = (en: string, fr: string, pt: string) => string;
@@ -172,6 +173,7 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
   aiSeedMilestones,
   onBrowseCareers,
   onOpenReport,
+  onPracticeInterview,
 }) => {
   const { language: ctxLanguage, tr } = useI18n();
   const language = propLanguage || ctxLanguage;
@@ -369,7 +371,15 @@ export const CareerRoadmapView: React.FC<CareerRoadmapViewProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {onPracticeInterview && (
+            <button
+              onClick={() => onPracticeInterview(targetCareer)}
+              className="px-4 py-2.5 text-xs font-semibold text-teal-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-xl transition-colors whitespace-nowrap shrink-0"
+            >
+              {tr('Practice Mock Interview', 'Entretien Simulé IA', 'Entrevista Simulada')}
+            </button>
+          )}
           <button
             onClick={onBrowseCareers}
             className="px-4 py-2.5 text-xs font-semibold text-slate-300 hover:text-white bg-slate-950 rounded-xl transition-colors whitespace-nowrap shrink-0"

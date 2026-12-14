@@ -215,6 +215,19 @@ export const CommandPalettePage: React.FC<CommandPalettePageProps> = ({
       action: () => onNavigate('roadmap'),
     },
     {
+      id: 'mod_interview_prep',
+      title: tr('AI Mock Interview Studio', 'Studio d’entretien simulé IA', 'Estúdio de Entrevista Simulada IA'),
+      subtitle: tr(
+        'Tailored STAR, technical & AI-workflow interview coaching calibrated to your scores',
+        'Coaching d’entretien STAR, technique et IA calibré selon vos scores psychométriques',
+        'Treino de entrevista STAR, técnico e de fluxo IA calibrado para as suas pontuações'
+      ),
+      keywords: 'interview mock star coaching preparation entretien entrevista',
+      category: 'modules',
+      badge: tr('PREP', 'COACH', 'TREINO'),
+      action: () => onNavigate('interview_prep'),
+    },
+    {
       id: 'mod_institutional',
       title: tr('Institutional Talent Analytics Console', 'Console analytique talents institutionnels', 'Consola Analítica de Talento Institucional'),
       subtitle: tr(

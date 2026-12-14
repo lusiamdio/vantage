@@ -40,6 +40,7 @@ export interface PlatformStore {
     lastFingerprint?: string | null;
   } | null;
   customSections: any[] | null;
+  mockInterviewSessions?: any[];
   adminProfileOverride?: Record<string, any> | null;
   adminSettings?: Record<string, any> | null;
 }
@@ -69,6 +70,7 @@ export function createEmptyStore(): PlatformStore {
       lastFingerprint: null,
     },
     customSections: null,
+    mockInterviewSessions: [],
     adminProfileOverride: null,
     adminSettings: null,
   };
@@ -133,6 +135,9 @@ function normalizeParsedStore(parsed: any): PlatformStore {
           }
         : empty.visaKeyRotation,
     customSections: Array.isArray(parsed?.customSections) ? parsed.customSections : null,
+    mockInterviewSessions: Array.isArray(parsed?.mockInterviewSessions)
+      ? parsed.mockInterviewSessions
+      : empty.mockInterviewSessions,
     adminProfileOverride:
       parsed?.adminProfileOverride && typeof parsed.adminProfileOverride === 'object'
         ? parsed.adminProfileOverride

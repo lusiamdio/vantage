@@ -121,6 +121,21 @@ describe('Vantage Page Redirect Links & SEO Registry', () => {
       canonicalPath: '/assessments',
       wasRedirectAlias: true,
     });
+    expect(parseLocationToRoute('/interview-prep')).toMatchObject({
+      view: 'interview_prep',
+      canonicalPath: '/interview-prep',
+      wasRedirectAlias: false,
+    });
+    expect(parseLocationToRoute('/mock-interview')).toMatchObject({
+      view: 'interview_prep',
+      canonicalPath: '/interview-prep',
+      wasRedirectAlias: true,
+    });
+    expect(parseLocationToRoute('/go/interview_prep')).toMatchObject({
+      view: 'interview_prep',
+      canonicalPath: '/interview-prep',
+      wasRedirectAlias: true,
+    });
   });
 
   it('builds canonical paths for parameterized views', () => {
@@ -137,6 +152,7 @@ describe('Vantage Page Redirect Links & SEO Registry', () => {
     expect(sitemapPaths).toContain('/');
     expect(sitemapPaths).toContain('/assessments');
     expect(sitemapPaths).toContain('/careers');
+    expect(sitemapPaths).toContain('/interview-prep');
     expect(sitemapPaths).toContain('/pricing');
     expect(sitemapPaths).toContain('/governance/ethical-ai');
     for (const art of ARTICLE_SEO_META) {

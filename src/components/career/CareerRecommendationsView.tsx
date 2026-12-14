@@ -28,6 +28,7 @@ interface CareerRecommendationsViewProps {
   language?: SupportedLanguage;
   onSelectCareerForRoadmap: (career: CareerMatch) => void;
   onNavigateToRoadmap: () => void;
+  onNavigateToInterviewPrep?: (career?: CareerMatch) => void;
   onOpenCareerDetail: (career: CareerMatch) => void;
   onOpenComparison: (selectedIds: string[]) => void;
   onStartAssessment?: () => void;
@@ -41,6 +42,7 @@ export const CareerRecommendationsView: React.FC<CareerRecommendationsViewProps>
   language: propLanguage,
   onSelectCareerForRoadmap,
   onNavigateToRoadmap,
+  onNavigateToInterviewPrep,
   onOpenCareerDetail,
   onOpenComparison,
   onStartAssessment,
@@ -233,6 +235,14 @@ export const CareerRecommendationsView: React.FC<CareerRecommendationsViewProps>
           >
             {t.roadmap} →
           </button>
+          {onNavigateToInterviewPrep && (
+            <button
+              onClick={() => onNavigateToInterviewPrep(filteredCareers[0] || careers[0])}
+              className="px-4 py-2.5 text-xs font-semibold text-teal-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-xl transition-colors whitespace-nowrap"
+            >
+              {tr('Mock Interview Prep', 'Entretien Simulé IA', 'Entrevista Simulada')}
+            </button>
+          )}
         </div>
       </div>
 
@@ -809,6 +819,14 @@ export const CareerRecommendationsView: React.FC<CareerRecommendationsViewProps>
                       >
                         {tr('Deep Dive', 'Explorer', 'Analisar')}
                       </button>
+                      {onNavigateToInterviewPrep && (
+                        <button
+                          onClick={() => onNavigateToInterviewPrep(career)}
+                          className="px-3 py-1.5 text-xs font-medium text-teal-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap"
+                        >
+                          {tr('Practice Interview', 'Entretien IA', 'Praticar Entrevista')}
+                        </button>
+                      )}
                     </div>
 
                     <button

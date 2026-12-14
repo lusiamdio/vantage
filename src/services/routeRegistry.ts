@@ -260,6 +260,32 @@ export const ROUTE_REGISTRY: Record<string, RouteSeoEntry> = {
     sitemapPriority: 0.85,
     changefreq: 'weekly',
   },
+  interview_prep: {
+    view: 'interview_prep',
+    path: '/interview-prep',
+    title: 'Psychometric AI Mock Interview Studio | Vantage',
+    titleFr: 'Studio d’Entretien IA Psychométrique | Vantage',
+    titlePt: 'Estúdio de Entrevista Simulada com IA | Vantage',
+    description:
+      'Practice structured behavioral, technical, and AI-workflow interviews calibrated to your Holland RIASEC code, Big Five Sten scores, and top matched careers.',
+    descriptionFr:
+      'Entraînez-vous aux entretiens comportementaux, techniques et IA calibrés sur votre code RIASEC, vos scores Big Five et vos métiers recommandés.',
+    descriptionPt:
+      'Pratique entrevistas comportamentais, técnicas e de fluxo IA calibradas para o seu código RIASEC, pontuações Big Five e carreiras recomendadas.',
+    keywords: [
+      'AI mock interview',
+      'psychometric interview preparation',
+      'STAR interview coach',
+      'career interview simulator',
+    ],
+    breadcrumb: 'Mock Interview Studio',
+    breadcrumbFr: 'Entretien Simulé IA',
+    breadcrumbPt: 'Entrevista Simulada IA',
+    parentView: 'careers',
+    indexable: true,
+    sitemapPriority: 0.85,
+    changefreq: 'weekly',
+  },
   pricing: {
     view: 'pricing',
     path: '/pricing',
@@ -607,6 +633,9 @@ const STATIC_REDIRECT_ALIASES: Record<string, string> = {
   '/profile': '/profile/edit',
   '/preferences': '/settings',
   '/security': '/security-audit',
+  '/interview': '/interview-prep',
+  '/mock-interview': '/interview-prep',
+  '/interview-coach': '/interview-prep',
 };
 
 export function normalizePathname(rawPathname: string): string {

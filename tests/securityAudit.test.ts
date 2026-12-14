@@ -68,34 +68,154 @@ describe('Vantage Server & Database Security Trust Boundaries', () => {
   beforeAll(async () => {
     const mockAiClient = {
       models: {
-        generateContent: async () => ({
-          text: JSON.stringify({
-            extractedSkills: ['Systems Architecture', 'TypeScript'],
-            qualificationSummary: 'BSc Computer Science',
-            suggestedIndustries: ['Technology'],
-            traceableFitExplanation: 'Strong analytical match.',
-            psychometricCongruency: {
-              riasecAlignment: 'High Investigative fit',
-              traitCompatibility: 'High Conscientiousness',
-              cognitiveSuitability: 'Upper quartile cognitive reasoning',
-            },
-            skillGaps: [],
-            bridgingMilestones: [],
-            aiTransformationImpact: {
-              augmentationRoleSummary: 'AI-augmented engineering',
-              automatedTasks: [],
-              resilientHumanAdvantages: ['Architectural judgment'],
-              aiSkillMultipliers: ['Model evaluation'],
-            },
-            youthLaborMarketPositioning: {
-              entryBarrierMitigation: 'Verified technical portfolio',
-              nonFormalPathways: [],
-              geographicArbitrageOpportunities: [],
-              entrepreneurshipViability: 'High',
-            },
-            executiveSummary: 'Aligned profile.',
-          }),
-        }),
+        generateContent: async (args: any) => {
+          const promptText = String(args?.contents || '');
+          if (promptText.includes('mock interview simulation')) {
+            return {
+              text: JSON.stringify({
+                sessionBrief: 'Calibrated 5-question panel tailored to your psychometric profile.',
+                traitCoachingFocus: [
+                  'Anchor technical trade-offs with measurable delivery outcomes.',
+                  'Highlight collaborative leadership under ambiguity.',
+                ],
+                questions: [
+                  {
+                    order: 1,
+                    competencyCategory: 'Behavioral (STAR)',
+                    prompt: 'Tell me about a complex system outage or blocker you resolved.',
+                    interviewerIntent: 'Evaluates structured ownership and accountability.',
+                    targetPsychometricTrait: 'Conscientiousness · IRC',
+                    recommendedFramework: 'STAR',
+                    suggestedDurationSec: 120,
+                    keyRubricSignals: ['Clear root cause', 'Cross-team coordination', 'Measurable fix'],
+                  },
+                  {
+                    order: 2,
+                    competencyCategory: 'Technical & Domain',
+                    prompt: 'How do you design fault-tolerant data pipelines at scale?',
+                    interviewerIntent: 'Tests architectural trade-off clarity.',
+                    targetPsychometricTrait: 'Investigative Reasoning',
+                    recommendedFramework: 'System Breakdown',
+                    suggestedDurationSec: 150,
+                    keyRubricSignals: ['Idempotency', 'Backpressure handling', 'Observability'],
+                  },
+                  {
+                    order: 3,
+                    competencyCategory: 'AI-Augmented Workflow',
+                    prompt: 'How do you verify and guard AI-assisted engineering outputs in production?',
+                    interviewerIntent: 'Measures AI verification discipline.',
+                    targetPsychometricTrait: 'AI-Industrial Alignment',
+                    recommendedFramework: 'Metric-First',
+                    suggestedDurationSec: 120,
+                    keyRubricSignals: ['Evaluation benchmarks', 'Human-in-the-loop review', 'Latency/cost bounds'],
+                  },
+                  {
+                    order: 4,
+                    competencyCategory: 'Situational & EQ',
+                    prompt: 'How would you mediate a disagreement between product and security leads?',
+                    interviewerIntent: 'Assesses emotional regulation and stakeholder alignment.',
+                    targetPsychometricTrait: 'Emotional Competency',
+                    recommendedFramework: 'CARL',
+                    suggestedDurationSec: 120,
+                    keyRubricSignals: ['Empathy', 'Risk quantification', 'Shared milestone plan'],
+                  },
+                  {
+                    order: 5,
+                    competencyCategory: 'Role Motivation',
+                    prompt: 'Why is this occupational track aligned with your long-term trajectory?',
+                    interviewerIntent: 'Validates authentic motivation and domain commitment.',
+                    targetPsychometricTrait: 'Career Values Alignment',
+                    recommendedFramework: 'STAR',
+                    suggestedDurationSec: 90,
+                    keyRubricSignals: ['Value congruence', 'Evidence of craft', 'Clear growth horizon'],
+                  },
+                ],
+              }),
+            };
+          }
+
+          if (promptText.includes('mock interview response')) {
+            return {
+              text: JSON.stringify({
+                overallScore: 84,
+                readinessBand: 'Strong Contender',
+                starAlignment: {
+                  situation: 86,
+                  task: 82,
+                  action: 85,
+                  result: 83,
+                },
+                psychometricAlignmentNote: 'Effectively leverages analytical rigor and structured execution.',
+                strengths: ['Clear ownership of technical steps', 'Quantified outcome improvement'],
+                refinements: ['State baseline SLA latency before intervention'],
+                calibratedSampleAnswer: 'In my previous role, latency spiked 40% during peak traffic...',
+                followUpProbe: 'How would that mitigation behave under multi-region failover?',
+              }),
+            };
+          }
+
+          if (promptText.includes('Executive Hiring Panel Debrief')) {
+            return {
+              text: JSON.stringify({
+                overallReadinessScore: 84,
+                hiringVerdict: 'Strong Hire Signal',
+                executiveSummary: 'Demonstrates structured problem-solving aligned with measured cognitive strengths.',
+                topPsychometricEdges: [
+                  'High Investigative discipline strengthens root-cause explanations.',
+                  'Strong Conscientiousness sustains follow-through on metrics.',
+                  'Consistent composure under cross-functional conflict probes.',
+                ],
+                criticalGapRisks: ['Quantify baseline KPIs earlier in behavioral answers.'],
+                sevenDayDrillPlan: [
+                  {
+                    dayRange: 'Days 1–2',
+                    focusArea: 'Metric-First Openings',
+                    drillAction: 'Lead every STAR response with the baseline and target KPI.',
+                  },
+                  {
+                    dayRange: 'Days 3–5',
+                    focusArea: 'AI Evaluation Depth',
+                    drillAction: 'Rehearse 2 regression-testing scenarios for AI workflows.',
+                  },
+                  {
+                    dayRange: 'Days 6–7',
+                    focusArea: 'Full Timed Simulation',
+                    drillAction: 'Complete a 5-question uninterrupted mock interview at 120s per prompt.',
+                  },
+                ],
+              }),
+            };
+          }
+
+          return {
+            text: JSON.stringify({
+              extractedSkills: ['Systems Architecture', 'TypeScript'],
+              qualificationSummary: 'BSc Computer Science',
+              suggestedIndustries: ['Technology'],
+              traceableFitExplanation: 'Strong analytical match.',
+              psychometricCongruency: {
+                riasecAlignment: 'High Investigative fit',
+                traitCompatibility: 'High Conscientiousness',
+                cognitiveSuitability: 'Upper quartile cognitive reasoning',
+              },
+              skillGaps: [],
+              bridgingMilestones: [],
+              aiTransformationImpact: {
+                augmentationRoleSummary: 'AI-augmented engineering',
+                automatedTasks: [],
+                resilientHumanAdvantages: ['Architectural judgment'],
+                aiSkillMultipliers: ['Model evaluation'],
+              },
+              youthLaborMarketPositioning: {
+                entryBarrierMitigation: 'Verified technical portfolio',
+                nonFormalPathways: [],
+                geographicArbitrageOpportunities: [],
+                entrepreneurshipViability: 'High',
+              },
+              executiveSummary: 'Aligned profile.',
+            }),
+          };
+        },
       },
     } as any;
 
@@ -644,5 +764,167 @@ describe('Vantage Server & Database Security Trust Boundaries', () => {
     expect(schemaSql).toContain('protect_profile_privileges');
     expect(schemaSql).toContain('is_verified_org_admin');
     expect(schemaSql).toContain('REVOKE ALL ON FUNCTION public.verify_success_badge(TEXT) FROM PUBLIC');
+  });
+
+  it('11. authenticates and enforces session ownership on AI mock interview endpoints', async () => {
+    // All mock interview endpoints require authentication
+    expect((await fetch(`${baseUrl}/api/ai/mock-interview/sessions`)).status).toBe(401);
+    expect(
+      (
+        await fetch(`${baseUrl}/api/ai/mock-interview/start`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ careerId: 'occ_ai_engineer' }),
+        })
+      ).status
+    ).toBe(401);
+    expect(
+      (
+        await fetch(`${baseUrl}/api/ai/mock-interview/evaluate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId: 'iv_x', questionId: 'q_1', answerText: 'My response text here is long enough.' }),
+        })
+      ).status
+    ).toBe(401);
+    expect(
+      (
+        await fetch(`${baseUrl}/api/ai/mock-interview/debrief`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId: 'iv_x' }),
+        })
+      ).status
+    ).toBe(401);
+
+    const alice = await registerUser('interview-alice@example.org', 'Alice Interviewee');
+    const bob = await registerUser('interview-bob@example.org', 'Bob Competitor');
+
+    // Submit server-scored psychometric assessment for Alice
+    const assessRes = await fetch(`${baseUrl}/api/platform/assessments`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-vantage-session': alice.token,
+      },
+      body: JSON.stringify({ responses: buildCompleteResponses() }),
+    });
+    expect(assessRes.status).toBe(200);
+    const assessJson = await assessRes.json();
+
+    // Start mock interview session calibrated from Alice's stored assessment
+    const startRes = await fetch(`${baseUrl}/api/ai/mock-interview/start`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-vantage-session': alice.token,
+      },
+      body: JSON.stringify({
+        careerId: 'occ_ai_engineer',
+        focusMode: 'balanced',
+        difficulty: 'mid_specialist',
+        resultId: assessJson.assessment.id,
+        language: 'en',
+      }),
+    });
+    expect(startRes.status).toBe(201);
+    const startJson = await startRes.json();
+    const session = startJson.session;
+    expect(session.calibratedFromAssessment).toBe(true);
+    expect(session.questions.length).toBe(5);
+
+    const firstQuestionId = session.questions[0].id;
+
+    // Cross-user IDOR attempt by Bob on Alice's session must be blocked (403)
+    const bobEvaluate = await fetch(`${baseUrl}/api/ai/mock-interview/evaluate`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-vantage-session': bob.token,
+      },
+      body: JSON.stringify({
+        sessionId: session.id,
+        questionId: firstQuestionId,
+        answerText: 'Attempting to evaluate inside another candidate session.',
+      }),
+    });
+    expect(bobEvaluate.status).toBe(403);
+
+    // Short invalid answer rejected (400)
+    const shortRes = await fetch(`${baseUrl}/api/ai/mock-interview/evaluate`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-vantage-session': alice.token,
+      },
+      body: JSON.stringify({
+        sessionId: session.id,
+        questionId: firstQuestionId,
+        answerText: 'Too short',
+      }),
+    });
+    expect(shortRes.status).toBe(400);
+
+    // Alice evaluates Q1
+    const evalRes = await fetch(`${baseUrl}/api/ai/mock-interview/evaluate`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-vantage-session': alice.token,
+      },
+      body: JSON.stringify({
+        sessionId: session.id,
+        questionId: firstQuestionId,
+        answerText:
+          'Situation: Peak API latency doubled to 900ms. Task: Stabilize checkout within 4 hours. Action: Profiled N+1 queries, added Redis read-through caching, and rolled out circuit breakers. Result: P95 dropped to 140ms with zero errors.',
+        responseDurationSec: 112,
+      }),
+    });
+    expect(evalRes.status).toBe(200);
+    const evalJson = await evalRes.json();
+    expect(evalJson.evaluation.overallScore).toBe(84);
+    expect(evalJson.evaluation.starAlignment.result).toBe(83);
+
+    // Bob cannot request debrief for Alice's session
+    const bobDebrief = await fetch(`${baseUrl}/api/ai/mock-interview/debrief`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-vantage-session': bob.token,
+      },
+      body: JSON.stringify({ sessionId: session.id }),
+    });
+    expect(bobDebrief.status).toBe(403);
+
+    // Bob sees zero sessions in his own history
+    const bobSessionsRes = await fetch(`${baseUrl}/api/ai/mock-interview/sessions`, {
+      headers: { 'x-vantage-session': bob.token },
+    });
+    expect(bobSessionsRes.status).toBe(200);
+    expect((await bobSessionsRes.json()).sessions).toEqual([]);
+
+    // Alice generates executive hiring panel debrief
+    const debriefRes = await fetch(`${baseUrl}/api/ai/mock-interview/debrief`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-vantage-session': alice.token,
+      },
+      body: JSON.stringify({ sessionId: session.id }),
+    });
+    expect(debriefRes.status).toBe(200);
+    const debriefJson = await debriefRes.json();
+    expect(debriefJson.debrief.hiringVerdict).toBe('Strong Hire Signal');
+    expect(debriefJson.debrief.sevenDayDrillPlan.length).toBe(3);
+
+    // Alice sees persisted session with debrief
+    const aliceSessionsRes = await fetch(`${baseUrl}/api/ai/mock-interview/sessions`, {
+      headers: { 'x-vantage-session': alice.token },
+    });
+    expect(aliceSessionsRes.status).toBe(200);
+    const aliceSessions = (await aliceSessionsRes.json()).sessions;
+    expect(aliceSessions.length).toBe(1);
+    expect(aliceSessions[0].id).toBe(session.id);
+    expect(aliceSessions[0].debrief?.hiringVerdict).toBe('Strong Hire Signal');
   });
 });

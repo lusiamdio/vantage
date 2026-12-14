@@ -558,4 +558,87 @@ export interface AssessmentSessionSummary {
   completedAt: string;
 }
 
+export type InterviewFocusMode = 'balanced' | 'technical_ai' | 'behavioral_leadership';
+export type InterviewDifficultyTier = 'entry_graduate' | 'mid_specialist' | 'senior_lead';
+export type InterviewCompetencyCategory =
+  | 'Behavioral (STAR)'
+  | 'Technical & Domain'
+  | 'AI-Augmented Workflow'
+  | 'Situational & EQ'
+  | 'Role Motivation';
+
+export interface InterviewQuestion {
+  id: string;
+  order: number;
+  competencyCategory: InterviewCompetencyCategory;
+  prompt: string;
+  interviewerIntent: string;
+  targetPsychometricTrait: string;
+  recommendedFramework: 'STAR' | 'CARL' | 'System Breakdown' | 'Metric-First';
+  suggestedDurationSec: number;
+  keyRubricSignals: string[];
+}
+
+export interface InterviewAnswerEvaluation {
+  questionId: string;
+  answerText: string;
+  responseDurationSec?: number;
+  overallScore: number;
+  readinessBand: 'Executive Ready' | 'Strong Contender' | 'Developing' | 'Needs Restructuring';
+  starAlignment: {
+    situation: number;
+    task: number;
+    action: number;
+    result: number;
+  };
+  psychometricAlignmentNote: string;
+  strengths: string[];
+  refinements: string[];
+  calibratedSampleAnswer: string;
+  followUpProbe: string;
+  evaluatedAt: string;
+}
+
+export interface InterviewPanelDebrief {
+  overallReadinessScore: number;
+  hiringVerdict: 'Strong Hire Signal' | 'Conditional Hire Signal' | 'Coaching Required';
+  executiveSummary: string;
+  topPsychometricEdges: string[];
+  criticalGapRisks: string[];
+  sevenDayDrillPlan: Array<{
+    dayRange: string;
+    focusArea: string;
+    drillAction: string;
+  }>;
+  generatedAt: string;
+}
+
+export interface MockInterviewSession {
+  id: string;
+  userId: string;
+  careerId: string;
+  careerTitle: string;
+  iscoCode?: string;
+  industry?: string;
+  focusMode: InterviewFocusMode;
+  difficulty: InterviewDifficultyTier;
+  language: 'en' | 'fr' | 'pt';
+  calibratedFromAssessment: boolean;
+  assessmentResultId?: string | null;
+  psychometricSnapshot: {
+    hollandCode: string;
+    cognitivePercentile: number;
+    dominantTrait: string;
+    emotionalPct?: number;
+    aiReadinessPct?: number;
+  };
+  sessionBrief: string;
+  traitCoachingFocus: string[];
+  questions: InterviewQuestion[];
+  answers: Record<string, InterviewAnswerEvaluation>;
+  debrief?: InterviewPanelDebrief | null;
+  averageScore?: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
 

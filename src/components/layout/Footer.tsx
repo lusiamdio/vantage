@@ -164,6 +164,10 @@ export const Footer: React.FC<FooterProps> = ({
                   label: tr('Occupational Matching Engine', 'Moteur de correspondance professionnelle', 'Motor de correspondência profissional'),
                 },
                 {
+                  view: 'interview_prep',
+                  label: tr('AI Mock Interview Studio', 'Studio d’entretien simulé IA', 'Estúdio de entrevista simulada IA'),
+                },
+                {
                   view: 'institutional',
                   label: tr('Institutional Talent Analytics', 'Analytique institutionnelle des talents', 'Analítica institucional de talentos'),
                 },

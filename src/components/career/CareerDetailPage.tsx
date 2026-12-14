@@ -23,6 +23,7 @@ interface CareerDetailPageProps {
   userProfile?: UserProfile | null;
   preferredCurrency?: PreferredCurrency;
   onAddToRoadmap?: (career: CareerMatch) => void;
+  onPracticeInterview?: (career: CareerMatch) => void;
   onSaveAiMilestones?: (career: CareerMatch, milestones: RoadmapMilestone[]) => void;
 }
 
@@ -33,6 +34,7 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
   userProfile,
   preferredCurrency = 'USD',
   onAddToRoadmap,
+  onPracticeInterview,
   onSaveAiMilestones,
 }) => {
   const { language, tr } = useI18n();
@@ -146,6 +148,15 @@ export const CareerDetailPage: React.FC<CareerDetailPageProps> = ({
               {tr('Overall Congruence', 'Congruence globale', 'Congruência Global')}
             </span>
           </div>
+          {onPracticeInterview && (
+            <button
+              type="button"
+              onClick={() => onPracticeInterview(career)}
+              className="px-4 py-3 text-xs font-semibold text-teal-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-xl transition-colors whitespace-nowrap"
+            >
+              {tr('Practice Mock Interview', 'Entretien Simulé IA', 'Entrevista Simulada')}
+            </button>
+          )}
           {onAddToRoadmap && (
             <button
               type="button"
