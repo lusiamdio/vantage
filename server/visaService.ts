@@ -20,6 +20,16 @@ export interface VisaRouterDeps {
   requireAuthenticatedCaller: express.RequestHandler;
   readStore: () => any;
   writeStore: (store: any) => void;
+  withMutation?: <T>(fn: (store: any) => Promise<T> | T) => Promise<T>;
+  hasVerifiedOrgAdminAccess?: (store: any, caller: any, orgId: string) => boolean;
+  executeRequest?: (opts: {
+    baseUrl: string;
+    fullPath: string;
+    method: 'GET' | 'POST';
+    headers: Record<string, string>;
+    requestBodyStr: string;
+    agent?: https.Agent;
+  }) => Promise<{ statusCode: number; body: string }>;
   appendSecurityLog: (
     store: any,
     entry: {
@@ -283,6 +293,79 @@ function maskSensitiveFields(value: unknown, depth: number = 0): unknown {
   return value;
 }
 
+const SAFE_VISA_SUMMARY_FIELDS = new Set([
+  'status',
+  'payoutStatus',
+  'payoutId',
+  'transactionIdentifier',
+  'actionCode',
+  'approvalCode',
+  'responseCode',
+  'processingStatus',
+  'quoteId',
+  'fxRate',
+  'sourceAmount',
+  'sourceCurrencyCode',
+  'destinationAmount',
+  'destinationCurrencyCode',
+  'cardEligibility',
+  'eligible',
+  'isValid',
+  'cvv2ResultCode',
+  'addressVerificationResult',
+  'alias',
+  'aliasType',
+  'recipientPrimaryAccountNumber',
+  'issuerName',
+  'cardType',
+  'accountStatus',
+  'message',
+  'statusDescription',
+]);
+
+function pickSafeVisaFields(value: unknown, depth: number = 0): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!value || typeof value !== 'object' || depth > 2) return out;
+  for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+    if (SAFE_VISA_SUMMARY_FIELDS.has(key)) {
+      out[key] =
+        val && typeof val === 'object' && !Array.isArray(val)
+          ? pickSafeVisaFields(val, depth + 1)
+          : val;
+    } else if (
+      depth === 0 &&
+      ['payoutDetail', 'transactionDetail', 'response', 'statusDetail', 'quoteDetail'].includes(key) &&
+      val &&
+      typeof val === 'object' &&
+      !Array.isArray(val)
+    ) {
+      const nested = pickSafeVisaFields(val, depth + 1);
+      if (Object.keys(nested).length > 0) out[key] = nested;
+    }
+  }
+  return out;
+}
+
+export function filterVisaPayloadForCaller(
+  operationId: string,
+  maskedBody: unknown,
+  isSuperadmin: boolean
+): unknown {
+  if (isSuperadmin) return maskedBody;
+  if (!maskedBody || typeof maskedBody !== 'object') {
+    return { operationId, summaryOnly: true };
+  }
+  if (Array.isArray(maskedBody)) {
+    return { operationId, count: maskedBody.length, summaryOnly: true };
+  }
+  const filtered = pickSafeVisaFields(maskedBody);
+  return {
+    operationId,
+    summaryOnly: true,
+    ...filtered,
+  };
+}
+
 export const VISA_ENDPOINT_CATALOG = [
   // Visa Direct Account and Wallet
   {
@@ -449,11 +532,27 @@ export function createVisaRouter(deps: VisaRouterDeps): express.Router {
     requireAuthenticatedCaller,
     readStore,
     writeStore,
+    withMutation,
+    hasVerifiedOrgAdminAccess,
+    executeRequest,
     appendSecurityLog,
     sanitizeInput,
     onVisaTxRecorded,
     onVisaRotationUpdated,
   } = deps;
+
+  const runStoreMutation = async <T>(fn: (store: any) => Promise<T> | T): Promise<T> => {
+    if (withMutation) {
+      return withMutation(fn);
+    }
+    const store = readStore();
+    const res = await fn(store);
+    writeStore(store);
+    return res;
+  };
+
+  const isSuperadminCaller = (auth: any): boolean =>
+    Boolean(auth?.isAdmin || auth?.role === 'platform_superadmin');
 
   function requireTreasuryOperator(
     req: express.Request,
@@ -461,16 +560,24 @@ export function createVisaRouter(deps: VisaRouterDeps): express.Router {
     next: express.NextFunction
   ) {
     const auth = (req as any).callerAuth;
-    if (
-      !auth ||
-      (!auth.isAdmin && auth.role !== 'platform_superadmin' && auth.role !== 'institution_admin')
-    ) {
-      return res.status(403).json({
-        error: 'Forbidden',
-        message: 'Institutional Admin or Platform Superadmin privileges are required for Visa treasury operations.',
-      });
+    if (!auth) {
+      return res.status(401).json({ error: 'Unauthorized' });
     }
-    next();
+    if (isSuperadminCaller(auth)) {
+      return next();
+    }
+    if (auth.role === 'institution_admin' && auth.organizationId) {
+      const store = readStore();
+      const verified = hasVerifiedOrgAdminAccess
+        ? hasVerifiedOrgAdminAccess(store, auth, auth.organizationId)
+        : Boolean(store.organizations?.find((o: any) => o.id === auth.organizationId)?.verified);
+      if (verified) return next();
+    }
+    return res.status(403).json({
+      error: 'Forbidden',
+      message:
+        'Verified Institutional Admin or Platform Superadmin privileges are required for Visa treasury operations.',
+    });
   }
 
   async function executeVisaProxy(
@@ -490,6 +597,7 @@ export function createVisaRouter(deps: VisaRouterDeps): express.Router {
       initialStore?.visaKeyRotation?.activeSlot === 'secondary' ? 'secondary' : 'primary';
     const creds = getVisaCredentials(preferredSlot);
     const auth = (req as any).callerAuth || { email: 'anonymous', role: 'guest' };
+    const isSuperadmin = isSuperadminCaller(auth);
     const correlationId = `VTG-VISA-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
 
     const parsedBase = new URL(creds.baseUrl);
@@ -507,8 +615,6 @@ export function createVisaRouter(deps: VisaRouterDeps): express.Router {
     const maskedPayload = opts.payload ? maskSensitiveFields(opts.payload) : undefined;
 
     if (!creds.configured) {
-      const store = readStore();
-      if (!Array.isArray(store.visaTransactions)) store.visaTransactions = [];
       const unconfiguredTx = {
         id: `vt_${crypto.randomBytes(4).toString('hex')}`,
         group: opts.group,
@@ -526,23 +632,29 @@ export function createVisaRouter(deps: VisaRouterDeps): express.Router {
         maskedSummary: `${opts.method} ${opts.upstreamPath} (Sandbox credentials pending)`,
         createdAt: new Date().toISOString(),
       };
-      store.visaTransactions.unshift(unconfiguredTx);
-      if (store.visaTransactions.length > 250) {
-        store.visaTransactions = store.visaTransactions.slice(0, 250);
-      }
-      writeStore(store);
+      await runStoreMutation((store) => {
+        if (!Array.isArray(store.visaTransactions)) store.visaTransactions = [];
+        store.visaTransactions.unshift(unconfiguredTx);
+        if (store.visaTransactions.length > 250) {
+          store.visaTransactions = store.visaTransactions.slice(0, 250);
+        }
+        writeStore(store);
+      });
       if (onVisaTxRecorded) onVisaTxRecorded(unconfiguredTx);
 
       return res.status(503).json({
         configured: false,
         code: 'VISA_CREDENTIALS_NOT_CONFIGURED',
-        message:
-          'Visa Developer Sandbox credentials are not configured on the server. Add VISA_USER_ID, VISA_PASSWORD, VISA_CLIENT_CERT_PEM, and VISA_CLIENT_KEY_PEM (or VISA_API_KEY and VISA_SHARED_SECRET) in Settings -> Secrets.',
-        missingEnvVars: creds.missingEnvVars,
-        targetUrl: `${creds.baseUrl}${opts.upstreamPath}${searchParams.toString() ? `?${searchParams.toString()}` : ''}`,
+        message: 'Visa Developer Sandbox credentials are not configured on the server.',
+        ...(isSuperadmin
+          ? {
+              missingEnvVars: creds.missingEnvVars,
+              targetUrl: `${creds.baseUrl}${opts.upstreamPath}${searchParams.toString() ? `?${searchParams.toString()}` : ''}`,
+              validatedPayloadPreview: maskedPayload,
+            }
+          : {}),
         method: opts.method,
         correlationId,
-        validatedPayloadPreview: maskedPayload,
       });
     }
 
@@ -568,7 +680,6 @@ export function createVisaRouter(deps: VisaRouterDeps): express.Router {
     }
 
     if (creds.xPayTokenConfigured) {
-      // Visa resourcePath for X-Pay-Token excludes the product prefix or uses path without leading slash depending on product; standard VDP uses resourcePath without leading /
       const resourcePath = opts.upstreamPath.replace(/^\/+/, '');
       headers['x-pay-token'] = buildXPayToken(
         creds.sharedSecret,
@@ -588,38 +699,47 @@ export function createVisaRouter(deps: VisaRouterDeps): express.Router {
       : undefined;
 
     try {
-      const upstream = await new Promise<{ statusCode: number; body: string }>((resolve, reject) => {
-        const reqOptions: https.RequestOptions = {
-          hostname: parsedBase.hostname,
-          port: 443,
-          path: fullPath,
-          method: opts.method,
-          headers,
-          agent,
-          timeout: 15000,
-        };
+      const upstream = executeRequest
+        ? await executeRequest({
+            baseUrl: creds.baseUrl,
+            fullPath,
+            method: opts.method,
+            headers,
+            requestBodyStr,
+            agent,
+          })
+        : await new Promise<{ statusCode: number; body: string }>((resolve, reject) => {
+            const reqOptions: https.RequestOptions = {
+              hostname: parsedBase.hostname,
+              port: 443,
+              path: fullPath,
+              method: opts.method,
+              headers,
+              agent,
+              timeout: 15000,
+            };
 
-        const upstreamReq = https.request(reqOptions, (upstreamRes) => {
-          const chunks: Buffer[] = [];
-          upstreamRes.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
-          upstreamRes.on('end', () => {
-            resolve({
-              statusCode: upstreamRes.statusCode || 502,
-              body: Buffer.concat(chunks).toString('utf8'),
+            const upstreamReq = https.request(reqOptions, (upstreamRes) => {
+              const chunks: Buffer[] = [];
+              upstreamRes.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
+              upstreamRes.on('end', () => {
+                resolve({
+                  statusCode: upstreamRes.statusCode || 502,
+                  body: Buffer.concat(chunks).toString('utf8'),
+                });
+              });
             });
+
+            upstreamReq.on('timeout', () => {
+              upstreamReq.destroy(new Error('Visa Sandbox upstream request timed out after 15s.'));
+            });
+            upstreamReq.on('error', reject);
+
+            if (opts.method === 'POST' && requestBodyStr) {
+              upstreamReq.write(requestBodyStr);
+            }
+            upstreamReq.end();
           });
-        });
-
-        upstreamReq.on('timeout', () => {
-          upstreamReq.destroy(new Error('Visa Sandbox upstream request timed out after 15s.'));
-        });
-        upstreamReq.on('error', reject);
-
-        if (opts.method === 'POST' && requestBodyStr) {
-          upstreamReq.write(requestBodyStr);
-        }
-        upstreamReq.end();
-      });
 
       let parsedBody: unknown = null;
       try {
@@ -629,8 +749,6 @@ export function createVisaRouter(deps: VisaRouterDeps): express.Router {
       }
 
       const ok = upstream.statusCode >= 200 && upstream.statusCode < 300;
-      const store = readStore();
-      if (!Array.isArray(store.visaTransactions)) store.visaTransactions = [];
       const recordedTx = {
         id: `vt_${crypto.randomBytes(4).toString('hex')}`,
         group: opts.group,
@@ -648,33 +766,36 @@ export function createVisaRouter(deps: VisaRouterDeps): express.Router {
         maskedSummary: `${opts.method} ${opts.upstreamPath} -> HTTP ${upstream.statusCode}`,
         createdAt: new Date().toISOString(),
       };
-      store.visaTransactions.unshift(recordedTx);
-      if (store.visaTransactions.length > 250) {
-        store.visaTransactions = store.visaTransactions.slice(0, 250);
-      }
 
-      appendSecurityLog(store, {
-        actor: auth.email || 'visa.gateway',
-        eventType: `VISA_${opts.operationId.toUpperCase()}`,
-        targetEntity: `${opts.upstreamPath} (${correlationId})`,
-        statutoryBasis: 'PCI-DSS Masked Gateway Audit',
-        status: ok ? 'SUCCESS' : `HTTP_${upstream.statusCode}`,
-        userId: auth.userId,
+      await runStoreMutation((store) => {
+        if (!Array.isArray(store.visaTransactions)) store.visaTransactions = [];
+        store.visaTransactions.unshift(recordedTx);
+        if (store.visaTransactions.length > 250) {
+          store.visaTransactions = store.visaTransactions.slice(0, 250);
+        }
+
+        appendSecurityLog(store, {
+          actor: auth.email || 'visa.gateway',
+          eventType: `VISA_${opts.operationId.toUpperCase()}`,
+          targetEntity: `${opts.upstreamPath} (${correlationId})`,
+          statutoryBasis: 'PCI-DSS Masked Gateway Audit',
+          status: ok ? 'SUCCESS' : `HTTP_${upstream.statusCode}`,
+          userId: auth.userId,
+        });
+        writeStore(store);
       });
-      writeStore(store);
       if (onVisaTxRecorded) onVisaTxRecorded(recordedTx);
 
+      const maskedResponse = maskSensitiveFields(parsedBody);
       return res.status(upstream.statusCode).json({
         configured: true,
         ok,
         correlationId,
-        targetUrl: `${creds.baseUrl}${opts.upstreamPath}`,
+        ...(isSuperadmin ? { targetUrl: `${creds.baseUrl}${opts.upstreamPath}` } : {}),
         httpStatus: upstream.statusCode,
-        data: maskSensitiveFields(parsedBody),
+        data: filterVisaPayloadForCaller(opts.operationId, maskedResponse, isSuperadmin),
       });
     } catch (err: any) {
-      const store = readStore();
-      if (!Array.isArray(store.visaTransactions)) store.visaTransactions = [];
       const failedTx = {
         id: `vt_${crypto.randomBytes(4).toString('hex')}`,
         group: opts.group,
@@ -692,8 +813,11 @@ export function createVisaRouter(deps: VisaRouterDeps): express.Router {
         maskedSummary: `${opts.method} ${opts.upstreamPath} (${err?.message || 'Network failure'})`,
         createdAt: new Date().toISOString(),
       };
-      store.visaTransactions.unshift(failedTx);
-      writeStore(store);
+      await runStoreMutation((store) => {
+        if (!Array.isArray(store.visaTransactions)) store.visaTransactions = [];
+        store.visaTransactions.unshift(failedTx);
+        writeStore(store);
+      });
       if (onVisaTxRecorded) onVisaTxRecorded(failedTx);
 
       return res.status(502).json({
@@ -701,79 +825,90 @@ export function createVisaRouter(deps: VisaRouterDeps): express.Router {
         ok: false,
         code: 'VISA_UPSTREAM_FAILURE',
         correlationId,
-        error: err?.message || 'Failed to communicate with Visa Sandbox gateway.',
+        error: isSuperadmin
+          ? err?.message || 'Failed to communicate with Visa Sandbox gateway.'
+          : 'Failed to communicate with Visa Sandbox gateway.',
       });
     }
   }
 
   // Gateway capability, key rotation posture & audit trail status
-  router.get('/status', apiRateLimiter(60, 60000), requireAuthenticatedCaller, (req, res) => {
-    const store = readStore();
-    const rotationState = store.visaKeyRotation || {
-      activeSlot: 'primary',
-      lastRotatedAt: null,
-      rotationCount: 0,
-      lastFingerprint: null,
-    };
-    const creds = getVisaCredentials(
-      rotationState.activeSlot === 'secondary' ? 'secondary' : 'primary'
-    );
-    const auth = (req as any).callerAuth || {};
-    const allLogs = Array.isArray(store.visaTransactions) ? store.visaTransactions : [];
-    const scopedLogs =
-      auth.isAdmin || auth.role === 'platform_superadmin'
+  router.get(
+    '/status',
+    apiRateLimiter(60, 60000),
+    requireAuthenticatedCaller,
+    requireTreasuryOperator,
+    (req, res) => {
+      const store = readStore();
+      const rotationState = store.visaKeyRotation || {
+        activeSlot: 'primary',
+        lastRotatedAt: null,
+        rotationCount: 0,
+        lastFingerprint: null,
+      };
+      const creds = getVisaCredentials(
+        rotationState.activeSlot === 'secondary' ? 'secondary' : 'primary'
+      );
+      const auth = (req as any).callerAuth || {};
+      const allLogs = Array.isArray(store.visaTransactions) ? store.visaTransactions : [];
+      const isSuperadmin = isSuperadminCaller(auth);
+      const scopedLogs = isSuperadmin
         ? allLogs
-        : allLogs.filter((l: any) => l.actorEmail === auth.email);
+        : allLogs.filter(
+            (l: any) =>
+              (auth.organizationId && l.organizationId === auth.organizationId) ||
+              l.actorEmail === auth.email
+          );
 
-    const isSuperadmin = Boolean(auth.isAdmin || auth.role === 'platform_superadmin');
-    const detectedKeyNames = isSuperadmin
-      ? Object.keys(process.env)
-          .filter(
-            (k) =>
-              (k.startsWith('VISA_') || k.startsWith('PWPUSH_')) &&
-              String(process.env[k] || '').trim().length > 0
-          )
-          .sort()
-      : [];
+      const detectedKeyNames = isSuperadmin
+        ? Object.keys(process.env)
+            .filter(
+              (k) =>
+                (k.startsWith('VISA_') || k.startsWith('PWPUSH_')) &&
+                String(process.env[k] || '').trim().length > 0
+            )
+            .sort()
+        : [];
 
-    const hasUrlInAnyVisaOrPwpushEnv = isSuperadmin
-      ? detectedKeyNames.some((k) => /^https?:\/\//i.test(String(process.env[k] || '').trim()))
-      : creds.containsUrlPlaceholder;
+      const hasUrlInAnyVisaOrPwpushEnv = isSuperadmin
+        ? detectedKeyNames.some((k) => /^https?:\/\//i.test(String(process.env[k] || '').trim()))
+        : false;
 
-    return res.json({
-      configured: creds.configured,
-      baseUrl: creds.baseUrl,
-      authModes: {
-        mtlsConfigured: creds.mtlsConfigured,
-        basicAuthConfigured: creds.basicAuthConfigured,
-        xPayTokenConfigured: creds.xPayTokenConfigured,
-      },
-      missingEnvVars: creds.missingEnvVars,
-      detectedEnvFlags: isSuperadmin
-        ? {
-            hasUserId: Boolean(creds.userId),
-            hasPassword: Boolean(creds.password),
-            hasApiKey: Boolean(creds.apiKey),
-            hasSharedSecret: Boolean(creds.sharedSecret),
-            hasClientCertPem: Boolean(creds.clientCert),
-            hasClientKeyPem: Boolean(creds.clientKey),
-            detectedKeyNames,
-            containsUrlInsteadOfKey: hasUrlInAnyVisaOrPwpushEnv,
-          }
-        : undefined,
-      keyRotation: {
-        activeSlot: rotationState.activeSlot === 'secondary' ? 'secondary' : 'primary',
-        effectiveSlot: creds.effectiveSlot,
-        activeFingerprint: creds.fingerprint,
-        secondaryConfigured: creds.secondaryConfigured,
-        secondaryFingerprint: creds.secondaryFingerprint,
-        lastRotatedAt: rotationState.lastRotatedAt || null,
-        rotationCount: rotationState.rotationCount || 0,
-      },
-      supportedEndpoints: VISA_ENDPOINT_CATALOG,
-      recentLogs: scopedLogs.slice(0, 40),
-    });
-  });
+      return res.json({
+        configured: creds.configured,
+        baseUrl: creds.baseUrl,
+        authModes: {
+          mtlsConfigured: creds.mtlsConfigured,
+          basicAuthConfigured: creds.basicAuthConfigured,
+          xPayTokenConfigured: creds.xPayTokenConfigured,
+        },
+        missingEnvVars: isSuperadmin ? creds.missingEnvVars : [],
+        detectedEnvFlags: isSuperadmin
+          ? {
+              hasUserId: Boolean(creds.userId),
+              hasPassword: Boolean(creds.password),
+              hasApiKey: Boolean(creds.apiKey),
+              hasSharedSecret: Boolean(creds.sharedSecret),
+              hasClientCertPem: Boolean(creds.clientCert),
+              hasClientKeyPem: Boolean(creds.clientKey),
+              detectedKeyNames,
+              containsUrlInsteadOfKey: hasUrlInAnyVisaOrPwpushEnv,
+            }
+          : undefined,
+        keyRotation: {
+          activeSlot: rotationState.activeSlot === 'secondary' ? 'secondary' : 'primary',
+          effectiveSlot: creds.effectiveSlot,
+          activeFingerprint: isSuperadmin ? creds.fingerprint : null,
+          secondaryConfigured: isSuperadmin ? creds.secondaryConfigured : false,
+          secondaryFingerprint: isSuperadmin ? creds.secondaryFingerprint : null,
+          lastRotatedAt: rotationState.lastRotatedAt || null,
+          rotationCount: rotationState.rotationCount || 0,
+        },
+        supportedEndpoints: VISA_ENDPOINT_CATALOG,
+        recentLogs: scopedLogs.slice(0, 40),
+      });
+    }
+  );
 
   // Superadmin-only zero-downtime Visa key rotation & credential fingerprint refresh
   router.post(
@@ -1106,6 +1241,7 @@ export function createVisaRouter(deps: VisaRouterDeps): express.Router {
     '/alias/inquiry',
     apiRateLimiter(40, 60000),
     requireAuthenticatedCaller,
+    requireTreasuryOperator,
     (req, res) => {
       const body = req.body && typeof req.body === 'object' ? req.body : {};
       if (!body.alias && !body.aliasType) {
@@ -1126,6 +1262,7 @@ export function createVisaRouter(deps: VisaRouterDeps): express.Router {
     '/pav/card-validation',
     apiRateLimiter(30, 60000),
     requireAuthenticatedCaller,
+    requireTreasuryOperator,
     (req, res) => {
       const body = req.body && typeof req.body === 'object' ? req.body : {};
       if (!body.primaryAccountNumber && !body.cardNumber) {
@@ -1233,6 +1370,7 @@ export function createVisaRouter(deps: VisaRouterDeps): express.Router {
     '/b2b/card-eligibility',
     apiRateLimiter(40, 60000),
     requireAuthenticatedCaller,
+    requireTreasuryOperator,
     (req, res) => {
       const body = req.body && typeof req.body === 'object' ? req.body : {};
       if (!body.primaryAccountNumber && !body.cardNumber && !body.bin) {

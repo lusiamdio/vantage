@@ -312,15 +312,6 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
           return;
         }
 
-        // Persist user into the backend platform store (server enforces least-privilege individual role)
-        const regRes = await registerPlatformUser({
-          id: user?.id || profile?.id,
-          role: 'individual',
-          fullName: profile?.fullName || fullName.trim(),
-          email: profile?.email || trimmedEmail,
-          country: profile?.country || country,
-        });
-
         if (requiresEmailConfirmation) {
           setInfoMessage(
             tr(
@@ -333,6 +324,15 @@ export const UnifiedAuthForm: React.FC<UnifiedAuthFormProps> = ({
           setPassword('');
           return;
         }
+
+        // Persist user into the backend platform store (server verifies Supabase access token and enforces least-privilege individual role)
+        const regRes = await registerPlatformUser({
+          id: user?.id || profile?.id,
+          role: 'individual',
+          fullName: profile?.fullName || fullName.trim(),
+          email: profile?.email || trimmedEmail,
+          country: profile?.country || country,
+        });
 
         if (user && profile) {
           completeWithPulse(regRes?.role || 'individual', {

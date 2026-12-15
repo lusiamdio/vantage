@@ -32,6 +32,7 @@ export interface PlatformStore {
   securityLogs: any[];
   verifiedBadges: any[];
   tremendousTransactions?: any[];
+  tremendousPayoutLedger?: any[];
   visaTransactions?: any[];
   visaKeyRotation?: {
     activeSlot: 'primary' | 'secondary';
@@ -62,6 +63,7 @@ export function createEmptyStore(): PlatformStore {
     securityLogs: [],
     verifiedBadges: [],
     tremendousTransactions: [],
+    tremendousPayoutLedger: [],
     visaTransactions: [],
     visaKeyRotation: {
       activeSlot: 'primary',
@@ -112,6 +114,9 @@ function normalizeParsedStore(parsed: any): PlatformStore {
     tremendousTransactions: Array.isArray(parsed?.tremendousTransactions)
       ? parsed.tremendousTransactions
       : empty.tremendousTransactions,
+    tremendousPayoutLedger: Array.isArray(parsed?.tremendousPayoutLedger)
+      ? parsed.tremendousPayoutLedger
+      : empty.tremendousPayoutLedger,
     visaTransactions: Array.isArray(parsed?.visaTransactions)
       ? parsed.visaTransactions
       : empty.visaTransactions,
@@ -241,11 +246,13 @@ export class PlatformStoreManager {
   }
 
   async resetStore(): Promise<PlatformStore> {
-    this.cache = createEmptyStore();
-    this.initialized = true;
-    this.writeStore(this.cache);
-    await this.flush();
-    return this.cache;
+    return this.withMutation(async () => {
+      this.cache = createEmptyStore();
+      this.initialized = true;
+      this.writeStore(this.cache);
+      await this.flush();
+      return this.cache;
+    });
   }
 
   async syncToSupabase(): Promise<{ configured: boolean; syncedCounts: Record<string, number> }> {

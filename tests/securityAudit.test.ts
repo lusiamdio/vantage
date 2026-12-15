@@ -225,6 +225,91 @@ describe('Vantage Server & Database Security Trust Boundaries', () => {
       adminEmail: ADMIN_EMAIL,
       adminPassword: ADMIN_PASSWORD,
       paymentWebhookSecret: WEBHOOK_SECRET,
+      supabaseTokenVerifier: async (accessToken: string) => {
+        if (typeof accessToken === 'string' && accessToken.startsWith('sb_tok_')) {
+          const email = accessToken.slice('sb_tok_'.length).trim().toLowerCase();
+          if (email.includes('@')) {
+            return {
+              userId: `sb_${crypto.createHash('sha1').update(email).digest('hex').slice(0, 16)}`,
+              email,
+            };
+          }
+        }
+        return null;
+      },
+      tremendousInvoiceFetcher: async (invoiceId: string) => {
+        if (invoiceId === 'INV_KES_MISMATCH') {
+          // Simulates upstream invoice paid with numeric USD figure or wrong currency
+          return { configured: true, ok: true, paid: true, status: 'paid', amount: 3500, currencyCode: 'KES' };
+        }
+        if (invoiceId === 'INV_PARTIAL_ZAR') {
+          return { configured: true, ok: true, paid: true, status: 'paid', amount: 3500, currencyCode: 'ZAR' };
+        }
+        if (invoiceId === 'INV_EXACT_ZAR') {
+          return { configured: true, ok: true, paid: true, status: 'paid', amount: 64750, currencyCode: 'ZAR' };
+        }
+        return { configured: true, ok: true, paid: false, status: 'open', amount: 3500, currencyCode: 'USD' };
+      },
+      tremendousExecuteRequest: async (_baseUrl, _apiKey, method, upstreamPath, payload: any) => {
+        if (method === 'GET' && upstreamPath === '/funding_sources') {
+          return {
+            status: 200,
+            data: {
+              funding_sources: [
+                { id: 'fs_1', method: 'balance', available_cents: 2500000 },
+              ],
+            },
+          };
+        }
+        if (method === 'GET' && upstreamPath === '/orders') {
+          return {
+            status: 200,
+            data: {
+              orders: [
+                {
+                  id: 'ord_tenant_a',
+                  external_id: 'VTG-ORD-ALPHA-1',
+                  rewards: [{ id: 'rew_a', recipient: { email: 'cohort-a@alpha.edu', name: 'Cohort A' }, value: { denomination: 50, currency_code: 'USD' } }],
+                },
+                {
+                  id: 'ord_tenant_b',
+                  external_id: 'VTG-ORD-BETA-1',
+                  rewards: [{ id: 'rew_b', recipient: { email: 'secret@beta.edu', name: 'Secret Beta' }, value: { denomination: 200, currency_code: 'USD' } }],
+                },
+              ],
+            },
+          };
+        }
+        if (method === 'POST' && upstreamPath === '/orders') {
+          const email = payload?.reward?.recipient?.email || 'student@alpha.edu';
+          const amount = Number(payload?.reward?.value?.denomination || 50);
+          return {
+            status: 200,
+            data: {
+              order: {
+                id: `ord_${crypto.randomBytes(3).toString('hex')}`,
+                external_id: payload?.external_id,
+                status: 'EXECUTED',
+                rewards: [{ id: 'rew_issued_1', recipient: { email }, value: { denomination: amount, currency_code: 'USD' } }],
+              },
+            },
+          };
+        }
+        return { status: 200, data: { rewards: [], campaigns: [], invoices: [] } };
+      },
+      visaExecuteRequest: async () => ({
+        statusCode: 200,
+        body: JSON.stringify({
+          transactionIdentifier: 'visa_tx_999',
+          actionCode: '00',
+          approvalCode: 'OK1234',
+          responseCode: '00',
+          statusDescription: 'Approved',
+          rawPan: '411111XXXXXX1111',
+          internalSettlementLedger: 'SENSITIVE-POOL-ACCT-9988',
+          secretRoutingKey: 'DO_NOT_LEAK',
+        }),
+      }),
       aiClient: mockAiClient,
       badgeCopyGenerator: async ({ hollandCode }) => ({
         successTitle: `Verified ${hollandCode} Credential`,
@@ -249,10 +334,14 @@ describe('Vantage Server & Database Security Trust Boundaries', () => {
   });
 
   async function registerUser(email: string, fullName: string, extra: Record<string, any> = {}) {
+    const supabaseAccessToken =
+      extra.supabaseAccessToken === null
+        ? undefined
+        : extra.supabaseAccessToken || `sb_tok_${email}`;
     const res = await fetch(`${baseUrl}/api/platform/users/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, fullName, ...extra }),
+      body: JSON.stringify({ email, fullName, ...extra, supabaseAccessToken }),
     });
     const data = await res.json();
     return { status: res.status, data, token: data.sessionToken as string, user: data.user };
@@ -926,5 +1015,484 @@ describe('Vantage Server & Database Security Trust Boundaries', () => {
     expect(aliceSessions.length).toBe(1);
     expect(aliceSessions[0].id).toBe(session.id);
     expect(aliceSessions[0].debrief?.hiringVerdict).toBe('Strong Hire Signal');
+  });
+
+  it('12. requires verified Supabase email token on registration and overrides client consentDate', async () => {
+    // Missing Supabase access token rejected with 401
+    const unverifiedRes = await fetch(`${baseUrl}/api/platform/users/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'unclaimed@example.org',
+        fullName: 'Stranger',
+        consentDate: '1999-01-01T00:00:00.000Z',
+      }),
+    });
+    expect(unverifiedRes.status).toBe(401);
+
+    // Mismatched email token rejected with 403
+    const mismatchRes = await fetch(`${baseUrl}/api/platform/users/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'victim@example.org',
+        fullName: 'Attacker',
+        supabaseAccessToken: 'sb_tok_attacker@example.org',
+      }),
+    });
+    expect(mismatchRes.status).toBe(401);
+
+    // Mismatched email token for an ALREADY registered account rejected with 403
+    const existingMismatch = await fetch(`${baseUrl}/api/platform/users/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'escalate@example.org',
+        fullName: 'Attacker',
+        supabaseAccessToken: 'sb_tok_attacker@example.org',
+      }),
+    });
+    expect(existingMismatch.status).toBe(403);
+
+    // Verified token succeeds and ignores forged consentDate
+    const verified = await registerUser('verified-reg@example.org', 'Verified Reg User', {
+      consentDate: '1999-01-01T00:00:00.000Z',
+    });
+    expect(verified.status).toBe(200);
+    expect(verified.user.consentAccepted).toBe(true);
+    expect(verified.user.consentDate).not.toBe('1999-01-01T00:00:00.000Z');
+  });
+
+  it('13. preserves pan-African/French/Portuguese diacritics while stripping dangerous markup', async () => {
+    const diacriticRes = await registerUser('francois@example.org', 'François-Xavier Ọlọ́runfẹ́mi', {
+      city: 'São Tomé <script>alert(1)</script>',
+      country: "Côte d'Ivoire",
+    });
+    expect(diacriticRes.status).toBe(200);
+    expect(diacriticRes.user.fullName).toBe('François-Xavier Ọlọ́runfẹ́mi');
+    expect(diacriticRes.user.country).toBe("Côte d'Ivoire");
+    expect(diacriticRes.user.city).toContain('São Tomé');
+    expect(diacriticRes.user.city).not.toContain('<script>');
+  });
+
+  it('14. emits per-request CSP script nonces without unsafe-inline/eval and denies framing', async () => {
+    const res1 = await fetch(`${baseUrl}/api/health`);
+    const res2 = await fetch(`${baseUrl}/api/health`);
+    const csp1 = res1.headers.get('content-security-policy') || '';
+    const csp2 = res2.headers.get('content-security-policy') || '';
+
+    expect(res1.headers.get('x-frame-options')).toBe('DENY');
+    expect(csp1).toContain("frame-ancestors 'none'");
+    expect(csp1).toMatch(/script-src 'self' 'nonce-[A-Za-z0-9+/=]+'/);
+    expect(csp1).not.toContain("'unsafe-eval'");
+    const scriptDirective = csp1.split(';').find((d) => d.trim().startsWith('script-src')) || '';
+    expect(scriptDirective).not.toContain("'unsafe-inline'");
+    expect(csp1).not.toBe(csp2);
+  });
+
+  it('15. rejects fabricated questionIds, invalid optionIds, duplicates, and incomplete (<6 module) batteries', async () => {
+    const candidate = await registerUser('catcheck@example.org', 'Catalogue Checker');
+
+    // Unknown questionId rejected
+    const fakeIdRes = await fetch(`${baseUrl}/api/platform/assessments`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-vantage-session': candidate.token,
+      },
+      body: JSON.stringify({
+        responses: [
+          {
+            questionId: 'invented_q_999',
+            category: 'cognitive_aptitude',
+            dimension: 'numerical',
+            selectedOptionId: 'a',
+            numericValue: 5,
+            reactionTimeMs: 1000,
+            timestamp: '2026-01-15T10:00:00.000Z',
+          },
+        ],
+      }),
+    });
+    expect(fakeIdRes.status).toBe(400);
+
+    // Incomplete battery (< 6 modules) rejected even with real questionIds
+    const allReal = buildCompleteResponses();
+    const onlyOneModule = allReal.filter((r) => r.category === 'personality_big_five');
+    const partialRes = await fetch(`${baseUrl}/api/platform/assessments`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-vantage-session': candidate.token,
+      },
+      body: JSON.stringify({ responses: onlyOneModule }),
+    });
+    expect(partialRes.status).toBe(400);
+
+    // Invalid optionId rejected
+    const badOption = [...allReal];
+    badOption[0] = { ...badOption[0], selectedOptionId: 'forged_option_99' };
+    const badOptRes = await fetch(`${baseUrl}/api/platform/assessments`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-vantage-session': candidate.token,
+      },
+      body: JSON.stringify({ responses: badOption }),
+    });
+    expect(badOptRes.status).toBe(400);
+  });
+
+  it('16. requires exact currencyCode and exact amount match on gateway webhook and Tremendous payment-verify', async () => {
+    const zarBuyer = await registerUser('bursar@uct-test.ac.za', 'UCT Bursar');
+    const checkoutRes = await fetch(`${baseUrl}/api/commercial/institutional-checkout`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-vantage-session': zarBuyer.token,
+      },
+      body: JSON.stringify({
+        institutionName: 'Cape Precision University',
+        billingEmail: 'bursar@uct-test.ac.za',
+        method: 'eft',
+        currency: 'ZAR',
+        candidateScale: 1000,
+        tremendousInvoiceId: 'INV_PARTIAL_ZAR',
+      }),
+    });
+    expect(checkoutRes.status).toBe(200);
+    const checkout = await checkoutRes.json();
+    expect(checkout.amount).toBe(64750); // 3500 USD * 18.5 ZAR
+
+    // Payment-verify with ZAR 3500 (numeric USD figure, not ZAR 64750!) must reject with 422
+    const partialZarVerify = await fetch(`${baseUrl}/api/commercial/payment-verify`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-vantage-session': zarBuyer.token,
+      },
+      body: JSON.stringify({ transactionId: checkout.transactionId }),
+    });
+    expect(partialZarVerify.status).toBe(422);
+
+    // Webhook omitting currencyCode must also reject with 422
+    const noCurrPayload = JSON.stringify({
+      transactionId: checkout.transactionId,
+      status: 'paid',
+      paidAmount: 64750,
+    });
+    const noCurrSig = crypto.createHmac('sha256', WEBHOOK_SECRET).update(noCurrPayload).digest('hex');
+    const noCurrRes = await fetch(`${baseUrl}/api/commercial/gateway-webhook`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-gateway-signature': `sha256=${noCurrSig}`,
+      },
+      body: noCurrPayload,
+    });
+    expect(noCurrRes.status).toBe(422);
+
+    // Webhook with exact currency + wrong amount rejected (422), exact currency + exact amount settles
+    const exactPayload = JSON.stringify({
+      transactionId: checkout.transactionId,
+      status: 'paid',
+      paidAmount: 64750,
+      currency: 'ZAR',
+      gatewayReference: 'GW-ZAR-EXACT',
+    });
+    const exactSig = crypto.createHmac('sha256', WEBHOOK_SECRET).update(exactPayload).digest('hex');
+    const exactRes = await fetch(`${baseUrl}/api/commercial/gateway-webhook`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-gateway-signature': `sha256=${exactSig}`,
+      },
+      body: exactPayload,
+    });
+    expect(exactRes.status).toBe(200);
+    expect((await exactRes.json()).settled).toBe(true);
+  });
+
+  it('17. locks down Tremendous GET ledger, scopes orders to verified org cohort/budget, and caps disbursements', async () => {
+    const prevKey = process.env.TREMENDOUS_API_KEY;
+    process.env.TREMENDOUS_API_KEY = 'TEST_unit_test_tremendous_key';
+    try {
+      const regularUser = await registerUser('regular-trm@example.org', 'Regular Learner');
+      // Regular user blocked from ALL Tremendous GET endpoints (403)
+      expect(
+        (
+          await fetch(`${baseUrl}/api/tremendous/funding-sources`, {
+            headers: { 'x-vantage-session': regularUser.token },
+          })
+        ).status
+      ).toBe(403);
+      expect(
+        (
+          await fetch(`${baseUrl}/api/tremendous/orders`, {
+            headers: { 'x-vantage-session': regularUser.token },
+          })
+        ).status
+      ).toBe(403);
+
+      // Provision a verified org + owner ($3,500 settled invoice => $875 org stipend budget) + cohort student
+      const orgBuyer = await registerUser('treasury@alpha.edu', 'Alpha Treasury');
+      const cohortStudent = await registerUser('cohort-a@alpha.edu', 'Alpha Cohort Student');
+      const checkout = await (
+        await fetch(`${baseUrl}/api/commercial/institutional-checkout`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-vantage-session': orgBuyer.token },
+          body: JSON.stringify({
+            institutionName: 'Alpha Partner University',
+            billingEmail: 'treasury@alpha.edu',
+            method: 'eft',
+            currency: 'USD',
+            candidateScale: 1000,
+          }),
+        })
+      ).json();
+
+      const settleBody = JSON.stringify({
+        transactionId: checkout.transactionId,
+        status: 'paid',
+        paidAmount: 3500,
+        currency: 'USD',
+        gatewayReference: 'GW-ALPHA-1',
+      });
+      const settleSig = crypto.createHmac('sha256', WEBHOOK_SECRET).update(settleBody).digest('hex');
+      expect(
+        (
+          await fetch(`${baseUrl}/api/commercial/gateway-webhook`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-gateway-signature': `sha256=${settleSig}` },
+            body: settleBody,
+          })
+        ).status
+      ).toBe(200);
+
+      // Attach cohort student to verified Alpha org via admin
+      const adminCookie = await loginAdmin();
+      await fetch(`${baseUrl}/api/admin/org-members`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({
+          organizationId: checkout.organization.id,
+          userId: cohortStudent.user.id,
+          roleInOrg: 'member',
+        }),
+      });
+
+      // Org admin only sees own org's ledger orders on GET /orders
+      const orgOrdersRes = await fetch(`${baseUrl}/api/tremendous/orders`, {
+        headers: { 'x-vantage-session': orgBuyer.token },
+      });
+      expect(orgOrdersRes.status).toBe(200);
+      const orgOrdersJson = await orgOrdersRes.json();
+      expect(JSON.stringify(orgOrdersJson)).not.toContain('secret@beta.edu');
+
+      // Org admin blocked from sending reward to non-cohort stranger email (403)
+      const strangerOrder = await fetch(`${baseUrl}/api/tremendous/orders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-vantage-session': orgBuyer.token },
+        body: JSON.stringify({
+          recipientEmail: 'stranger@outside.org',
+          recipientName: 'Outside Stranger',
+          amount: 50,
+          currencyCode: 'USD',
+        }),
+      });
+      expect(strangerOrder.status).toBe(403);
+
+      // Org admin blocked from sending above single-payout cap ($500) -> 400
+      const oversizedOrder = await fetch(`${baseUrl}/api/tremendous/orders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-vantage-session': orgBuyer.token },
+        body: JSON.stringify({
+          recipientEmail: 'cohort-a@alpha.edu',
+          recipientName: 'Alpha Cohort Student',
+          amount: 600,
+          currencyCode: 'USD',
+        }),
+      });
+      expect(oversizedOrder.status).toBe(400);
+
+      // Valid payout to verified cohort student ($400) succeeds & deducts org budget ($875 -> $475)
+      const okOrder = await fetch(`${baseUrl}/api/tremendous/orders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-vantage-session': orgBuyer.token },
+        body: JSON.stringify({
+          recipientEmail: 'cohort-a@alpha.edu',
+          recipientName: 'Alpha Cohort Student',
+          amount: 400,
+          currencyCode: 'USD',
+        }),
+      });
+      expect(okOrder.status).toBe(200);
+
+      // Concurrent 2x $400 payouts against $475 remaining budget: at least one must fail 402
+      const [c1, c2] = await Promise.all([
+        fetch(`${baseUrl}/api/tremendous/orders`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-vantage-session': orgBuyer.token },
+          body: JSON.stringify({
+            recipientEmail: 'cohort-a@alpha.edu',
+            recipientName: 'Alpha Cohort Student',
+            amount: 400,
+            currencyCode: 'USD',
+          }),
+        }),
+        fetch(`${baseUrl}/api/tremendous/orders`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-vantage-session': orgBuyer.token },
+          body: JSON.stringify({
+            recipientEmail: 'cohort-a@alpha.edu',
+            recipientName: 'Alpha Cohort Student',
+            amount: 400,
+            currencyCode: 'USD',
+          }),
+        }),
+      ]);
+      const statuses = [c1.status, c2.status].sort();
+      expect(statuses).toEqual([200, 422]);
+    } finally {
+      if (prevKey === undefined) delete process.env.TREMENDOUS_API_KEY;
+      else process.env.TREMENDOUS_API_KEY = prevKey;
+    }
+  });
+
+  it('18. filters Visa upstream payloads for non-superadmin callers', async () => {
+    const prevApiKey = process.env.VISA_API_KEY;
+    const prevShared = process.env.VISA_SHARED_SECRET;
+    process.env.VISA_API_KEY = 'visa_test_key';
+    process.env.VISA_SHARED_SECRET = 'visa_test_shared_secret';
+    try {
+      const individual = await registerUser('visa-indiv@example.org', 'Visa Indiv');
+      expect(
+        (
+          await fetch(`${baseUrl}/api/visa/status`, {
+            headers: { 'x-vantage-session': individual.token },
+          })
+        ).status
+      ).toBe(403);
+
+      // Reuse treasury@alpha.edu who is now verified org admin
+      const orgAdmin = await registerUser('treasury@alpha.edu', 'Alpha Treasury');
+      const orgVisaRes = await fetch(`${baseUrl}/api/visa/payouts/v3/metadata`, {
+        headers: { 'x-vantage-session': orgAdmin.token },
+      });
+      expect(orgVisaRes.status).toBe(200);
+      const orgVisaJson = await orgVisaRes.json();
+      expect(orgVisaJson).not.toHaveProperty('targetUrl');
+      expect(orgVisaJson.data.transactionIdentifier).toBe('visa_tx_999');
+      expect(orgVisaJson.data).not.toHaveProperty('rawPan');
+      expect(orgVisaJson.data).not.toHaveProperty('internalSettlementLedger');
+      expect(orgVisaJson.data).not.toHaveProperty('secretRoutingKey');
+
+      // Superadmin sees unfiltered data
+      const adminCookie = await loginAdmin();
+      const adminVisaRes = await fetch(`${baseUrl}/api/visa/payouts/v3/metadata`, {
+        headers: { Cookie: adminCookie },
+      });
+      expect(adminVisaRes.status).toBe(200);
+      const adminVisaJson = await adminVisaRes.json();
+      expect(adminVisaJson.targetUrl).toBeTruthy();
+      expect(adminVisaJson.data.rawPan).toBe('411111XXXXXX1111');
+    } finally {
+      if (prevApiKey === undefined) delete process.env.VISA_API_KEY;
+      else process.env.VISA_API_KEY = prevApiKey;
+      if (prevShared === undefined) delete process.env.VISA_SHARED_SECRET;
+      else process.env.VISA_SHARED_SECRET = prevShared;
+    }
+  });
+
+  it('19. exposes runtime-derived descriptive /api/security/posture without static compliance claims', async () => {
+    const postureRes = await fetch(`${baseUrl}/api/security/posture`);
+    expect(postureRes.status).toBe(200);
+    const posture = await postureRes.json();
+    expect(posture.postureType).toBe('descriptive_runtime_summary');
+    expect(posture.advisoryNotice).toBeTruthy();
+    expect(posture).not.toHaveProperty('owaspTop10Postured');
+    expect(posture).not.toHaveProperty('encryptionAtRest');
+    expect(posture.runtimeChecks.cspNonceMode).toBe('per_request_nonce');
+    expect(posture.runtimeChecks.frameAncestorsPolicy).toBe('deny_all');
+    expect(posture.runtimeChecks.trustedProxyConfigured).toBe(true);
+    expect(typeof posture.runtimeChecks.verifiedAssessmentCount).toBe('number');
+  });
+
+  it('20. shares rate-limit quotas across app instances via RateLimitStore and pins trustedProxies', async () => {
+    const buckets = new Map<string, { count: number; resetTime: number }>();
+    const sharedRateStore = {
+      async consume(key: string, maxRequests: number, windowMs: number) {
+        const now = Date.now();
+        const cur = buckets.get(key);
+        if (!cur || now > cur.resetTime) {
+          buckets.set(key, { count: 1, resetTime: now + windowMs });
+          return { allowed: true, remaining: Math.max(0, maxRequests - 1), retryAfterSeconds: 60, count: 1 };
+        }
+        if (cur.count >= maxRequests) {
+          return { allowed: false, remaining: 0, retryAfterSeconds: 60, count: cur.count };
+        }
+        cur.count += 1;
+        return { allowed: true, remaining: Math.max(0, maxRequests - cur.count), retryAfterSeconds: 60, count: cur.count };
+      },
+    };
+
+    const instanceA = createApp({
+      sessionSecret: SESSION_SECRET,
+      storePath: null,
+      adminEmail: ADMIN_EMAIL,
+      adminPassword: ADMIN_PASSWORD,
+      rateLimitStore: sharedRateStore,
+      trustedProxies: ['10.10.10.10'],
+    });
+    const instanceB = createApp({
+      sessionSecret: SESSION_SECRET,
+      storePath: null,
+      adminEmail: ADMIN_EMAIL,
+      adminPassword: ADMIN_PASSWORD,
+      rateLimitStore: sharedRateStore,
+      trustedProxies: ['10.10.10.10'],
+    });
+    await instanceA.storeManager.init();
+    await instanceB.storeManager.init();
+
+    const srvA = http.createServer(instanceA.app);
+    const srvB = http.createServer(instanceB.app);
+    await Promise.all([
+      new Promise<void>((r) => srvA.listen(0, '127.0.0.1', () => r())),
+      new Promise<void>((r) => srvB.listen(0, '127.0.0.1', () => r())),
+    ]);
+    try {
+      const urlA = `http://127.0.0.1:${(srvA.address() as any).port}`;
+      const urlB = `http://127.0.0.1:${(srvB.address() as any).port}`;
+
+      // /api/commercial/rfp has limit=15 per 60s; split requests across both instances with spoofed X-Forwarded-For from 127.0.0.1
+      // Since 127.0.0.1 is NOT in ['10.10.10.10'], both instances pin req.ip to 127.0.0.1 and hit the shared 429 limit at request #16!
+      let hit429 = false;
+      for (let i = 0; i < 18; i++) {
+        const target = i % 2 === 0 ? urlA : urlB;
+        const r = await fetch(`${target}/api/commercial/rfp`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-forwarded-for': `203.0.113.${i + 1}`,
+          },
+          body: JSON.stringify({
+            contactName: 'Proxy Tester',
+            organizationName: 'Test Org',
+            workEmail: 'proxy@test.org',
+          }),
+        });
+        if (r.status === 429) {
+          hit429 = true;
+          break;
+        }
+      }
+      expect(hit429).toBe(true);
+    } finally {
+      await Promise.all([
+        new Promise<void>((r) => srvA.close(() => r())),
+        new Promise<void>((r) => srvB.close(() => r())),
+      ]);
+    }
   });
 });

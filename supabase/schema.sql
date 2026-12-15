@@ -437,17 +437,64 @@ CREATE TABLE IF NOT EXISTS public.commercial_intake_requests (
   contact_name TEXT NOT NULL,
   contact_email CITEXT NOT NULL,
   organization_name TEXT NOT NULL,
+  organization_id UUID REFERENCES public.organizations(id) ON DELETE SET NULL,
   country TEXT,
   volume_or_tier TEXT,
+  pending_max_seats INTEGER,
+  pending_license_tier TEXT,
   amount NUMERIC(12,2),
+  expected_amount_usd NUMERIC(12,2),
   currency TEXT,
   payment_method TEXT,
   payment_status TEXT DEFAULT 'pending',
   status TEXT NOT NULL DEFAULT 'new',
+  tremendous_invoice_id TEXT,
+  gateway_settlement_id TEXT,
+  settled_at TIMESTAMPTZ,
   user_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
   notes TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.commercial_intake_requests
+  ADD COLUMN IF NOT EXISTS organization_id UUID REFERENCES public.organizations(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS pending_max_seats INTEGER,
+  ADD COLUMN IF NOT EXISTS pending_license_tier TEXT,
+  ADD COLUMN IF NOT EXISTS expected_amount_usd NUMERIC(12,2),
+  ADD COLUMN IF NOT EXISTS tremendous_invoice_id TEXT,
+  ADD COLUMN IF NOT EXISTS gateway_settlement_id TEXT,
+  ADD COLUMN IF NOT EXISTS settled_at TIMESTAMPTZ;
+
+-- -----------------------------------------------------------------------------
+-- 13B-2. TREMENDOUS TENANT PAYOUT & STIPEND LEDGER (SERVER SERVICE ROLE ONLY)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.tremendous_payout_ledger (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id UUID REFERENCES public.organizations(id) ON DELETE SET NULL,
+  invoice_reference_id TEXT,
+  tremendous_order_id TEXT,
+  tremendous_reward_id TEXT,
+  recipient_email CITEXT NOT NULL,
+  recipient_name TEXT NOT NULL,
+  amount NUMERIC(12,2) NOT NULL CHECK (amount > 0),
+  currency_code TEXT NOT NULL DEFAULT 'USD',
+  amount_usd NUMERIC(12,2) NOT NULL CHECK (amount_usd > 0),
+  status TEXT NOT NULL DEFAULT 'reserved' CHECK (status IN ('reserved', 'disbursed', 'canceled', 'failed')),
+  correlation_id TEXT UNIQUE NOT NULL,
+  actor_user_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  actor_email CITEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- -----------------------------------------------------------------------------
+-- 13B-3. SHARED DISTRIBUTED RATE LIMIT BUCKETS (SERVER SERVICE ROLE ONLY)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.rate_limit_buckets (
+  bucket_key TEXT PRIMARY KEY,
+  request_count INTEGER NOT NULL DEFAULT 1,
+  reset_at TIMESTAMPTZ NOT NULL
 );
 
 -- -----------------------------------------------------------------------------
@@ -1177,6 +1224,92 @@ CREATE POLICY "Superadmin manages visa key rotation state"
   USING (public.is_superadmin())
   WITH CHECK (public.is_superadmin());
 
+-- Tremendous Payout Ledger Policies (Read scoped to verified org admin / superadmin; writes strictly via service role)
+ALTER TABLE public.tremendous_payout_ledger ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Verified org admins read own payout ledger" ON public.tremendous_payout_ledger;
+CREATE POLICY "Verified org admins read own payout ledger"
+  ON public.tremendous_payout_ledger FOR SELECT
+  TO authenticated
+  USING (
+    public.is_superadmin()
+    OR (
+      organization_id IS NOT NULL
+      AND public.get_current_user_role() = 'institution_admin'
+      AND public.is_verified_org_admin(organization_id)
+    )
+  );
+
+DROP POLICY IF EXISTS "Superadmin manages payout ledger" ON public.tremendous_payout_ledger;
+CREATE POLICY "Superadmin manages payout ledger"
+  ON public.tremendous_payout_ledger FOR ALL
+  TO authenticated
+  USING (public.is_superadmin())
+  WITH CHECK (public.is_superadmin());
+
+ALTER TABLE public.rate_limit_buckets ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Service role only rate limit buckets" ON public.rate_limit_buckets;
+CREATE POLICY "Service role only rate limit buckets"
+  ON public.rate_limit_buckets FOR ALL
+  TO service_role
+  USING (TRUE)
+  WITH CHECK (TRUE);
+
+CREATE OR REPLACE FUNCTION public.consume_rate_limit(
+  p_bucket_key TEXT,
+  p_max_requests INTEGER,
+  p_window_ms BIGINT
+)
+RETURNS TABLE(allowed BOOLEAN, remaining INTEGER, retry_after_seconds INTEGER)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_now TIMESTAMPTZ := NOW();
+  v_reset_at TIMESTAMPTZ;
+  v_count INTEGER;
+BEGIN
+  DELETE FROM public.rate_limit_buckets
+  WHERE reset_at < v_now - INTERVAL '1 hour'
+  AND ctid IN (
+    SELECT ctid FROM public.rate_limit_buckets
+    WHERE reset_at < v_now - INTERVAL '1 hour'
+    LIMIT 200
+  );
+
+  INSERT INTO public.rate_limit_buckets AS b (bucket_key, request_count, reset_at)
+  VALUES (
+    p_bucket_key,
+    1,
+    v_now + (GREATEST(1000, p_window_ms)::DOUBLE PRECISION / 1000.0) * INTERVAL '1 second'
+  )
+  ON CONFLICT (bucket_key) DO UPDATE SET
+    request_count = CASE
+      WHEN b.reset_at <= v_now THEN 1
+      ELSE b.request_count + 1
+    END,
+    reset_at = CASE
+      WHEN b.reset_at <= v_now THEN v_now + (GREATEST(1000, p_window_ms)::DOUBLE PRECISION / 1000.0) * INTERVAL '1 second'
+      ELSE b.reset_at
+    END
+  RETURNING b.request_count, b.reset_at INTO v_count, v_reset_at;
+
+  IF v_count > p_max_requests THEN
+    allowed := FALSE;
+    remaining := 0;
+    retry_after_seconds := GREATEST(1, CEIL(EXTRACT(EPOCH FROM (v_reset_at - v_now)))::INTEGER);
+  ELSE
+    allowed := TRUE;
+    remaining := GREATEST(0, p_max_requests - v_count);
+    retry_after_seconds := 0;
+  END IF;
+  RETURN NEXT;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.consume_rate_limit(TEXT, INTEGER, BIGINT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.consume_rate_limit(TEXT, INTEGER, BIGINT) TO service_role;
+
 -- -----------------------------------------------------------------------------
 -- 16. PERFORMANCE INDEXES
 -- -----------------------------------------------------------------------------
@@ -1202,6 +1335,9 @@ CREATE INDEX IF NOT EXISTS idx_visa_tx_org_created ON public.visa_gateway_transa
 CREATE INDEX IF NOT EXISTS idx_visa_tx_user_created ON public.visa_gateway_transactions(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_visa_tx_correlation ON public.visa_gateway_transactions(correlation_id);
 CREATE INDEX IF NOT EXISTS idx_commercial_intake_ref ON public.commercial_intake_requests(reference_id);
+CREATE INDEX IF NOT EXISTS idx_payout_ledger_org_created ON public.tremendous_payout_ledger(organization_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_payout_ledger_reward ON public.tremendous_payout_ledger(tremendous_reward_id);
+CREATE INDEX IF NOT EXISTS idx_rate_limit_reset ON public.rate_limit_buckets(reset_at);
 
 -- -----------------------------------------------------------------------------
 -- 17. BASELINE SEED DATA

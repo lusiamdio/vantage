@@ -78,10 +78,9 @@ export const SecurityAuditorPage: React.FC<SecurityAuditorPageProps> = ({
       .then((data) => setServerPosture(data))
       .catch(() => {
         setServerPosture({
-          owaspTop10Postured: true,
-          encryptionInTransit: 'TLS 1.3 enforced',
-          encryptionAtRest: 'AES-256 compliant',
-          tamperDetection: 'Keyed HMAC-SHA256 digest',
+          postureType: 'descriptive_runtime_summary',
+          advisoryNotice: 'Unable to reach live server posture endpoint.',
+          tamperDetection: 'Client SHA-256 verification unavailable offline',
         });
       });
   }, [results]);
@@ -112,15 +111,16 @@ export const SecurityAuditorPage: React.FC<SecurityAuditorPageProps> = ({
             erasureRequestedAt: settings.erasureRequestedAt || null,
           }
         : undefined,
-      encryptionAtRest: serverPosture?.encryptionAtRest || 'AES-256 (FIPS 197 compliant)',
-      encryptionInTransit: serverPosture?.encryptionInTransit || 'TLS 1.3 (RFC 8446 compliant)',
+      postureType: serverPosture?.postureType || 'descriptive_runtime_summary',
+      runtimeChecks: serverPosture?.runtimeChecks || null,
+      headersObserved: serverPosture?.headers || null,
       statutoryCompliance: [
         'South Africa POPIA Act 4 (2013) Section 11 & Section 24',
         'Nigeria Data Protection Act (NDPA) 2023',
         'Kenya Data Protection Act 2019',
         'EU GDPR Article 22 (Automated Decision Making Safeguards)',
       ],
-      owaspTop10MitigationStatus: 'VERIFIED & ENFORCED',
+      integritySummaryStatus: serverPosture?.status || 'descriptive',
       issuer: 'Vantage Platform Security & Governance Directorate',
     };
 
@@ -276,52 +276,79 @@ export const SecurityAuditorPage: React.FC<SecurityAuditorPageProps> = ({
         </div>
       )}
 
-      {/* Real-time Security Architecture Metrics */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="p-5 bg-slate-900 rounded-2xl space-y-1">
-          <span className="text-[10px] font-mono text-slate-500 uppercase block">
-            {tr('IN-TRANSIT ENCRYPTION', 'CHIFFREMENT EN TRANSIT', 'ENCRIPTAÇÃO EM TRÂNSITO')}
-          </span>
-          <strong className="text-sm font-bold text-white block">TLS 1.3</strong>
-          <span className="text-[10px] text-teal-400 block font-mono">ECDHE-RSA-AES256</span>
+      {/* Live Server-Derived Runtime Controls */}
+      <div className="space-y-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <div className="p-5 bg-slate-900 rounded-2xl space-y-1">
+            <span className="text-[10px] font-mono text-slate-500 uppercase block">
+              {tr('CSP & FRAMING', 'CSP & CADRAGE', 'CSP E ENQUADRAMENTO')}
+            </span>
+            <strong className="text-sm font-bold text-white block">
+              {serverPosture?.runtimeChecks?.cspNonceMode === 'per_request_nonce'
+                ? tr('Per-Request Nonce', 'Nonce par requête', 'Nonce por Pedido')
+                : tr('Checking...', 'Vérification...', 'A verificar...')}
+            </strong>
+            <span className="text-[10px] text-teal-400 block font-mono">
+              {serverPosture?.runtimeChecks?.frameAncestorsPolicy === 'deny_all'
+                ? "frame-ancestors 'none'"
+                : 'CSP header active'}
+            </span>
+          </div>
+          <div className="p-5 bg-slate-900 rounded-2xl space-y-1">
+            <span className="text-[10px] font-mono text-slate-500 uppercase block">
+              {tr('HMAC DIGEST STORE', 'EMP. HMAC VÉRIFIÉES', 'RESUMOS HMAC')}
+            </span>
+            <strong className="text-sm font-bold text-white block">
+              {typeof serverPosture?.runtimeChecks?.verifiedAssessmentCount === 'number'
+                ? `${serverPosture.runtimeChecks.verifiedAssessmentCount} ${tr('Verified', 'Vérifiés', 'Verificados')}`
+                : tr('HMAC-SHA256', 'HMAC-SHA256', 'HMAC-SHA256')}
+            </strong>
+            <span className="text-[10px] text-cyan-400 block font-mono">
+              {typeof serverPosture?.runtimeChecks?.tamperedAssessmentCount === 'number'
+                ? `${serverPosture.runtimeChecks.tamperedAssessmentCount} tamper alerts · ${serverPosture.runtimeChecks.verifiedBadgeCount ?? 0} badges`
+                : tr('Keyed Digest Check', 'Contrôle par clé', 'Verificação por Chave')}
+            </span>
+          </div>
+          <div className="p-5 bg-slate-900 rounded-2xl space-y-1">
+            <span className="text-[10px] font-mono text-slate-500 uppercase block">
+              {tr('RATE LIMITER', 'LIMITATION DE DÉBIT', 'LIMITADOR DE TAXA')}
+            </span>
+            <strong className="text-sm font-bold text-white block">
+              {serverPosture?.runtimeChecks?.rateLimiterBackend === 'supabase_postgres_rpc'
+                ? tr('Shared Postgres', 'Postgres partagé', 'Postgres Partilhado')
+                : serverPosture?.runtimeChecks?.rateLimiterBackend === 'injected_shared_store'
+                  ? tr('Shared Store', 'Stockage partagé', 'Armazém Partilhado')
+                  : tr('Bounded Memory', 'Mémoire bornée', 'Memória Limitada')}
+            </strong>
+            <span className="text-[10px] text-emerald-400 block font-mono">
+              {serverPosture?.runtimeChecks?.trustedProxyConfigured
+                ? tr('Trusted Proxy Pinned', 'Proxy de confiance', 'Proxy Confiável Fixo')
+                : tr('Direct Socket Mode', 'Mode direct', 'Modo Direto')}
+            </span>
+          </div>
+          <div className="p-5 bg-slate-900 rounded-2xl space-y-1">
+            <span className="text-[10px] font-mono text-slate-500 uppercase block">
+              {tr('COMMERCIAL SHARING', 'PARTAGE COMMERCIAL', 'PARTILHA COMERCIAL')}
+            </span>
+            <strong className="text-sm font-bold text-white block">
+              {tr('Zero Selling', 'Zéro revente', 'Venda Zero')}
+            </strong>
+            <span className="text-[10px] text-purple-400 block font-mono">
+              {tr('Consent-Scoped', 'Sous consentement', 'Com Consentimento')}
+            </span>
+          </div>
         </div>
-        <div className="p-5 bg-slate-900 rounded-2xl space-y-1">
-          <span className="text-[10px] font-mono text-slate-500 uppercase block">
-            {tr('REST ENCRYPTION', 'CHIFFREMENT AU REPOS', 'ENCRIPTAÇÃO EM REPOUSO')}
-          </span>
-          <strong className="text-sm font-bold text-white block">AES-256</strong>
-          <span className="text-[10px] text-cyan-400 block font-mono">
-            {tr('Hardware-Enforced', 'Accélération matérielle', 'Aplicado por Hardware')}
-          </span>
-        </div>
-        <div className="p-5 bg-slate-900 rounded-2xl space-y-1">
-          <span className="text-[10px] font-mono text-slate-500 uppercase block">
-            {tr('RATE LIMITING', 'LIMITATION DE DÉBIT', 'LIMITAÇÃO DE TAXA')}
-          </span>
-          <strong className="text-sm font-bold text-white block">
-            {tr('Active Buffer', 'Tampon actif', 'Buffer Ativo')}
-          </strong>
-          <span className="text-[10px] text-emerald-400 block font-mono">
-            {tr('DoS / Brute-Force Safe', 'Protection DoS / Force brute', 'Proteção DoS / Força Bruta')}
-          </span>
-        </div>
-        <div className="p-5 bg-slate-900 rounded-2xl space-y-1">
-          <span className="text-[10px] font-mono text-slate-500 uppercase block">
-            {tr('COMMERCIAL SHARING', 'PARTAGE COMMERCIAL', 'PARTILHA COMERCIAL')}
-          </span>
-          <strong className="text-sm font-bold text-white block">
-            {tr('Zero Selling', 'Zéro revente', 'Venda Zero')}
-          </strong>
-          <span className="text-[10px] text-purple-400 block font-mono">
-            {tr('Strict Air-Gap', 'Cloisonnement strict', 'Isolamento Estrito')}
-          </span>
-        </div>
+        {serverPosture?.advisoryNotice && (
+          <p className="text-[11px] font-mono text-slate-400 px-1">
+            {serverPosture.advisoryNotice}
+          </p>
+        )}
       </div>
 
       {/* OWASP Top 10 Mitigation Table */}
       <div className="bg-slate-900 p-6 sm:p-8 rounded-2xl space-y-4">
         <span className="text-xs font-mono text-slate-400 uppercase font-bold block">
-          {tr('OWASP Top 10 Mitigation & Controls Status', 'Statut des contrôles & atténuation OWASP Top 10', 'Estado de Mitigação e Controlos OWASP Top 10')}
+          {tr('Runtime Controls & Tamper-Detection Summary', 'Résumé des contrôles d’exécution et d’intégrité', 'Resumo de Controlos de Execução e Integridade')}
         </span>
         {auditReport?.owaspTop10Compliance && auditReport.owaspTop10Compliance.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -343,9 +370,9 @@ export const SecurityAuditorPage: React.FC<SecurityAuditorPageProps> = ({
         ) : (
           <p className="text-xs text-slate-400">
             {tr(
-              `Server-side security posture verified: ${serverPosture?.tamperDetection || 'FIPS 180-4 SHA-256'} active. Complete an assessment to inspect per-record cryptographic verification rows.`,
-              `Posture de sécurité serveur vérifiée : ${serverPosture?.tamperDetection || 'FIPS 180-4 SHA-256'} actif. Complétez une évaluation pour inspecter les preuves par enregistrement.`,
-              `Postura de segurança do servidor verificada: ${serverPosture?.tamperDetection || 'FIPS 180-4 SHA-256'} ativo. Conclua uma avaliação para inspecionar os registos criptográficos.`
+              `Descriptive runtime summary: ${serverPosture?.tamperDetection || 'FIPS 180-4 SHA-256'} active. Complete an assessment to inspect per-record cryptographic verification rows.`,
+              `Résumé d’exécution : ${serverPosture?.tamperDetection || 'FIPS 180-4 SHA-256'} actif. Complétez une évaluation pour inspecter les preuves par enregistrement.`,
+              `Resumo de execução: ${serverPosture?.tamperDetection || 'FIPS 180-4 SHA-256'} ativo. Conclua uma avaliação para inspecionar os registos criptográficos.`
             )}
           </p>
         )}

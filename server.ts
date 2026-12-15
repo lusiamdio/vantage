@@ -18,6 +18,7 @@ import {
 } from './server/tremendousService';
 import { PlatformStore, PlatformStoreManager } from './server/platformStore';
 import {
+  consumeSharedRateLimitInSupabase,
   deleteCampaignInSupabase,
   deleteInvitationInSupabase,
   deleteOccupationInSupabase,
@@ -37,6 +38,7 @@ import {
   syncProfileToSupabase,
   syncRoadmapToSupabase,
   syncSecurityAuditLogToSupabase,
+  syncTremendousPayoutToSupabase,
   syncVerifiedBadgeToSupabase,
   syncVisaRotationToSupabase,
   syncVisaTransactionToSupabase,
@@ -106,6 +108,19 @@ export interface ServerSubkeys {
   checkoutProofKey: Buffer;
 }
 
+export interface RateLimitStore {
+  consume(
+    key: string,
+    maxRequests: number,
+    windowMs: number
+  ): Promise<{
+    allowed: boolean;
+    remaining: number;
+    retryAfterSeconds: number;
+    count: number;
+  }>;
+}
+
 export interface CreateAppOptions {
   sessionSecret?: string;
   resultIntegritySecret?: string;
@@ -114,6 +129,35 @@ export interface CreateAppOptions {
   adminPassword?: string;
   adminPasswordHash?: string;
   paymentWebhookSecret?: string;
+  trustedProxies?: string[] | string | boolean;
+  rateLimitStore?: RateLimitStore;
+  supabaseTokenVerifier?: (
+    accessToken: string
+  ) => Promise<{ userId: string; email: string } | null>;
+  tremendousExecuteRequest?: (
+    baseUrl: string,
+    apiKey: string,
+    method: 'GET' | 'POST',
+    upstreamPath: string,
+    payload?: unknown
+  ) => Promise<{ status: number; data: any }>;
+  tremendousInvoiceFetcher?: (invoiceId: string) => Promise<{
+    configured: boolean;
+    ok: boolean;
+    paid: boolean;
+    status?: string;
+    amount?: number;
+    currencyCode?: string;
+    error?: string;
+  }>;
+  visaExecuteRequest?: (opts: {
+    baseUrl: string;
+    fullPath: string;
+    method: 'GET' | 'POST';
+    headers: Record<string, string>;
+    requestBodyStr: string;
+    agent?: any;
+  }) => Promise<{ statusCode: number; body: string }>;
   aiClient?: GoogleGenAI | null;
   openaiApiKey?: string;
   badgeCopyGenerator?: (context: {
@@ -282,15 +326,20 @@ export function verifyBadgeDigest(
 function sanitizeInput(text: unknown, maxLen: number = 150): string {
   if (typeof text !== 'string') return '';
   return text
-    .replace(/[<>{}`$]/g, '')
-    .replace(/[^\w\s.,;:()\-–—/@&+]/gi, '')
+    .normalize('NFC')
+    .replace(/[\u0000-\u001F\u007F<>{}`$]/g, '')
+    .replace(/[^\p{L}\p{N}\p{M}\s.,;:()'"’‘\-–—/@&+_]/gu, '')
     .slice(0, maxLen)
     .trim();
 }
 
 function sanitizeText(text: unknown, maxLen: number = 4000): string {
   if (typeof text !== 'string') return '';
-  return text.replace(/[<>{}`$]/g, '').slice(0, maxLen).trim();
+  return text
+    .normalize('NFC')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F<>{}`$]/g, '')
+    .slice(0, maxLen)
+    .trim();
 }
 
 function resolveSafeVerificationOrigin(rawOrigin: unknown, req: express.Request): string {
@@ -316,7 +365,7 @@ function resolveSafeVerificationOrigin(rawOrigin: unknown, req: express.Request)
       // fall through
     }
   }
-  const proto = req.headers['x-forwarded-proto'] === 'https' ? 'https' : req.protocol || 'https';
+  const proto = req.protocol === 'https' ? 'https' : 'http';
   const host = req.get('host') || 'localhost:3000';
   return `${proto}://${host}`;
 }
@@ -345,7 +394,8 @@ function injectRouteSeoIntoHtml(
   html: string,
   pathname: string,
   search: string,
-  origin: string
+  origin: string,
+  cspNonce?: string
 ): string {
   const parsed = parseLocationToRoute(pathname, search);
   const seo = resolveSeoMetadata(parsed, origin, 'en');
@@ -411,6 +461,11 @@ function injectRouteSeoIntoHtml(
   ].join('\n    ');
 
   out = out.replace(/<\/head>/i, `    ${canonicalAndHreflangTags}\n  </head>`);
+
+  if (cspNonce) {
+    const escapedNonce = escapeHtmlAttr(cspNonce);
+    out = out.replace(/<script\b(?![^>]*\bnonce=)([^>]*)>/gi, `<script nonce="${escapedNonce}"$1>`);
+  }
 
   return out;
 }
@@ -512,8 +567,16 @@ export function createApp(options: CreateAppOptions = {}) {
           })
         : null;
 
+  const trustedProxyEnv = (process.env.TRUSTED_PROXY_IPS || '').trim();
+  const trustedProxyConfig =
+    options.trustedProxies !== undefined
+      ? options.trustedProxies
+      : trustedProxyEnv
+        ? trustedProxyEnv.split(',').map((s) => s.trim()).filter(Boolean)
+        : ['loopback', 'linklocal', 'uniquelocal'];
+
   const app = express();
-  app.set('trust proxy', 1);
+  app.set('trust proxy', trustedProxyConfig);
   app.disable('x-powered-by');
 
   app.use(
@@ -526,23 +589,29 @@ export function createApp(options: CreateAppOptions = {}) {
   );
 
   app.use((req, res, next) => {
+    const cspNonce = crypto.randomBytes(16).toString('base64');
+    res.locals.cspNonce = cspNonce;
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
     res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+    res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader(
       'Content-Security-Policy',
       [
         "default-src 'self'",
-        "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+        `script-src 'self' 'nonce-${cspNonce}'`,
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' https://fonts.gstatic.com data:",
         "img-src 'self' data: blob: https:",
         "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://generativelanguage.googleapis.com",
+        "frame-ancestors 'none'",
+        "base-uri 'self'",
+        "object-src 'none'",
       ].join('; ')
     );
-    if (process.env.NODE_ENV === 'production' || req.headers['x-forwarded-proto'] === 'https') {
+    if (process.env.NODE_ENV === 'production' || req.protocol === 'https') {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
     next();
@@ -590,78 +659,130 @@ export function createApp(options: CreateAppOptions = {}) {
     count: number;
     resetTime: number;
   }
+  const MAX_RATE_LIMIT_BUCKETS = 5000;
   const rateLimitMap = new Map<string, RateLimitRecord>();
   const userAiQuotaMap = new Map<string, RateLimitRecord>();
   const failedAdminLogins = new Map<string, RateLimitRecord>();
 
   let rateLimiterBucketSeq = 0;
 
+  function pruneRateLimitMap(map: Map<string, RateLimitRecord>, now: number) {
+    for (const [k, rec] of map.entries()) {
+      if (now > rec.resetTime) {
+        map.delete(k);
+      }
+    }
+    while (map.size >= MAX_RATE_LIMIT_BUCKETS) {
+      const oldestKey = map.keys().next().value;
+      if (oldestKey === undefined) break;
+      map.delete(oldestKey);
+    }
+  }
+
+  async function consumeRateLimitBucket(
+    map: Map<string, RateLimitRecord>,
+    key: string,
+    maxRequests: number,
+    windowMs: number
+  ): Promise<{ allowed: boolean; remaining: number; retryAfterSeconds: number; count: number }> {
+    if (options.rateLimitStore) {
+      return options.rateLimitStore.consume(key, maxRequests, windowMs);
+    }
+    if (!process.env.VITEST && isSupabaseAdminConfigured() && process.env.RATE_LIMIT_BACKEND !== 'memory') {
+      const shared = await consumeSharedRateLimitInSupabase(key, maxRequests, windowMs);
+      if (shared) {
+        return {
+          ...shared,
+          count: Math.max(0, maxRequests - shared.remaining),
+        };
+      }
+    }
+
+    const now = Date.now();
+    pruneRateLimitMap(map, now);
+    const existing = map.get(key);
+    if (!existing || now > existing.resetTime) {
+      map.set(key, { count: 1, resetTime: now + windowMs });
+      return {
+        allowed: true,
+        remaining: Math.max(0, maxRequests - 1),
+        retryAfterSeconds: Math.ceil(windowMs / 1000),
+        count: 1,
+      };
+    }
+
+    if (existing.count >= maxRequests) {
+      return {
+        allowed: false,
+        remaining: 0,
+        retryAfterSeconds: Math.max(1, Math.ceil((existing.resetTime - now) / 1000)),
+        count: existing.count,
+      };
+    }
+
+    existing.count += 1;
+    // Refresh insertion order for LRU eviction under cap
+    map.delete(key);
+    map.set(key, existing);
+    return {
+      allowed: true,
+      remaining: Math.max(0, maxRequests - existing.count),
+      retryAfterSeconds: Math.max(1, Math.ceil((existing.resetTime - now) / 1000)),
+      count: existing.count,
+    };
+  }
+
   function apiRateLimiter(maxRequests: number, windowMs: number): express.RequestHandler {
     const bucketId = ++rateLimiterBucketSeq;
-    return (req, res, next) => {
-      const ip = req.ip || req.socket.remoteAddress || 'unknown-client';
-      const key = `${bucketId}:${ip}`;
-      const now = Date.now();
-      const record = rateLimitMap.get(key);
-
-      if (!record || now > record.resetTime) {
-        rateLimitMap.set(key, { count: 1, resetTime: now + windowMs });
-        return next();
+    return async (req, res, next) => {
+      try {
+        const ip = req.ip || req.socket.remoteAddress || 'unknown-client';
+        const key = `api:${bucketId}:${ip}`;
+        const decision = await consumeRateLimitBucket(rateLimitMap, key, maxRequests, windowMs);
+        if (!decision.allowed) {
+          res.setHeader('Retry-After', decision.retryAfterSeconds.toString());
+          return res.status(429).json({
+            error: 'Too Many Requests',
+            message: 'Security threshold exceeded. Please try again shortly.',
+            retryAfterSeconds: decision.retryAfterSeconds,
+          });
+        }
+        next();
+      } catch (err) {
+        next(err);
       }
-
-      if (record.count >= maxRequests) {
-        const retryAfter = Math.ceil((record.resetTime - now) / 1000);
-        res.setHeader('Retry-After', retryAfter.toString());
-        return res.status(429).json({
-          error: 'Too Many Requests',
-          message: 'Security threshold exceeded. Please try again shortly.',
-          retryAfterSeconds: retryAfter,
-        });
-      }
-
-      record.count += 1;
-      next();
     };
   }
 
   function userAiQuotaLimiter(maxRequests: number, windowMs: number): express.RequestHandler {
-    return (req, res, next) => {
-      const caller = (req as any).callerAuth;
-      if (!caller?.userId) {
-        return res.status(401).json({ error: 'Unauthorized', message: 'Authenticated session required.' });
+    return async (req, res, next) => {
+      try {
+        const caller = (req as any).callerAuth;
+        if (!caller?.userId) {
+          return res.status(401).json({ error: 'Unauthorized', message: 'Authenticated session required.' });
+        }
+        const key = `ai:user:${caller.userId}:${req.path}`;
+        const decision = await consumeRateLimitBucket(userAiQuotaMap, key, maxRequests, windowMs);
+        if (!decision.allowed) {
+          res.setHeader('Retry-After', decision.retryAfterSeconds.toString());
+          return res.status(429).json({
+            error: 'AI Quota Exceeded',
+            message: 'Per-user AI quota reached. Please retry shortly.',
+            retryAfterSeconds: decision.retryAfterSeconds,
+          });
+        }
+        next();
+      } catch (err) {
+        next(err);
       }
-      const key = `user:${caller.userId}:${req.path}`;
-      const now = Date.now();
-      const record = userAiQuotaMap.get(key);
-      if (!record || now > record.resetTime) {
-        userAiQuotaMap.set(key, { count: 1, resetTime: now + windowMs });
-        return next();
-      }
-      if (record.count >= maxRequests) {
-        const retryAfter = Math.ceil((record.resetTime - now) / 1000);
-        res.setHeader('Retry-After', retryAfter.toString());
-        return res.status(429).json({
-          error: 'AI Quota Exceeded',
-          message: 'Per-user AI quota reached. Please retry shortly.',
-          retryAfterSeconds: retryAfter,
-        });
-      }
-      record.count += 1;
-      next();
     };
   }
 
   const cleanupTimer = setInterval(() => {
     const now = Date.now();
-    for (const [k, record] of rateLimitMap.entries()) {
-      if (now > record.resetTime) rateLimitMap.delete(k);
-    }
-    for (const [k, record] of userAiQuotaMap.entries()) {
-      if (now > record.resetTime) userAiQuotaMap.delete(k);
-    }
-    for (const [k, record] of failedAdminLogins.entries()) {
-      if (now > record.resetTime) failedAdminLogins.delete(k);
-    }
+    pruneRateLimitMap(rateLimitMap, now);
+    pruneRateLimitMap(userAiQuotaMap, now);
+    pruneRateLimitMap(failedAdminLogins, now);
   }, 60000);
   if (typeof cleanupTimer.unref === 'function') cleanupTimer.unref();
 
@@ -895,6 +1016,9 @@ export function createApp(options: CreateAppOptions = {}) {
     accessToken: string
   ): Promise<{ userId: string; email: string } | null> {
     if (!accessToken) return null;
+    if (options.supabaseTokenVerifier) {
+      return options.supabaseTokenVerifier(accessToken);
+    }
     const supabaseUrl = (
       process.env.SUPABASE_URL ||
       process.env.VITE_SUPABASE_URL ||
@@ -1081,6 +1205,7 @@ export function createApp(options: CreateAppOptions = {}) {
     }
 
     const now = Date.now();
+    pruneRateLimitMap(failedAdminLogins, now);
     const failRec = failedAdminLogins.get(ip);
     if (failRec && now <= failRec.resetTime && failRec.count >= 8) {
       const retryAfter = Math.ceil((failRec.resetTime - now) / 1000);
@@ -1094,6 +1219,7 @@ export function createApp(options: CreateAppOptions = {}) {
 
     if (!verifyAdminPassword(rawPassword)) {
       const nextCount = !failRec || now > failRec.resetTime ? 1 : failRec.count + 1;
+      failedAdminLogins.delete(ip);
       failedAdminLogins.set(ip, { count: nextCount, resetTime: now + 15 * 60 * 1000 });
       return res.status(401).json({
         authenticated: false,
@@ -1240,109 +1366,125 @@ export function createApp(options: CreateAppOptions = {}) {
       return res.status(403).json({ error: 'Administrator identity cannot be modified via public registration.' });
     }
 
-    const store = readStore();
     const auth = extractCallerAuth(req);
-    const existingIdx = store.users.findIndex(
-      (u: any) => (u.email && String(u.email).toLowerCase() === email) || (body.id && u.id === body.id)
-    );
+    const rawSbToken =
+      typeof body.supabaseAccessToken === 'string' ? body.supabaseAccessToken.trim() : '';
+    const verifiedSbUser = rawSbToken ? await verifySupabaseAccessToken(rawSbToken) : null;
 
-    if (existingIdx >= 0) {
-      const existing = store.users[existingIdx];
-      const isOwner =
-        auth.isAdmin ||
-        (auth.isUser &&
-          auth.userId === existing.id &&
-          auth.email?.toLowerCase() === String(existing.email).toLowerCase());
-      let tokenVerified = false;
-      if (!isOwner && typeof body.supabaseAccessToken === 'string' && body.supabaseAccessToken.trim()) {
-        const sbUser = await verifySupabaseAccessToken(body.supabaseAccessToken.trim());
-        if (sbUser && sbUser.email === String(existing.email).toLowerCase()) {
-          tokenVerified = true;
+    const outcome = await storeManager.withMutation((store) => {
+      const existingIdx = store.users.findIndex(
+        (u: any) => (u.email && String(u.email).toLowerCase() === email) || (body.id && u.id === body.id)
+      );
+
+      if (existingIdx >= 0) {
+        const existing = store.users[existingIdx];
+        const isOwner =
+          auth.isAdmin ||
+          (auth.isUser &&
+            auth.userId === existing.id &&
+            auth.email?.toLowerCase() === String(existing.email).toLowerCase());
+        const tokenVerified = Boolean(
+          verifiedSbUser && verifiedSbUser.email === String(existing.email).toLowerCase()
+        );
+        if (!isOwner && !tokenVerified) {
+          return {
+            status: 403 as const,
+            body: { error: 'Forbidden: authenticated session required to access existing profile.' },
+          };
+        }
+      } else {
+        const hasVerifiedEmailProof =
+          auth.isAdmin ||
+          (auth.isUser && auth.email?.toLowerCase() === email) ||
+          Boolean(verifiedSbUser && verifiedSbUser.email === email);
+        if (!hasVerifiedEmailProof) {
+          return {
+            status: 401 as const,
+            body: {
+              error: 'Verified email authentication token is required before creating a platform session.',
+            },
+          };
         }
       }
-      if (!isOwner && !tokenVerified) {
-        return res.status(403).json({ error: 'Forbidden: authenticated session required to access existing profile.' });
+
+      const nowIso = new Date().toISOString();
+      const existingUser = existingIdx >= 0 ? store.users[existingIdx] : null;
+      const userId =
+        existingUser?.id ||
+        verifiedSbUser?.userId ||
+        auth.userId ||
+        sanitizeInput(body.id, 80) ||
+        `usr_${crypto.randomBytes(6).toString('hex')}`;
+
+      const targetIndustries = Array.isArray(body.targetIndustries)
+        ? body.targetIndustries.map((x: any) => sanitizeInput(x, 100)).filter(Boolean).slice(0, 12)
+        : existingUser?.targetIndustries || [];
+
+      const preferredLanguages = Array.isArray(body.preferredLanguages)
+        ? body.preferredLanguages.map((x: any) => sanitizeInput(x, 60)).filter(Boolean).slice(0, 8)
+        : existingUser?.preferredLanguages || ['English'];
+
+      const extractedSkills = Array.isArray(body.extractedSkills)
+        ? body.extractedSkills.map((x: any) => sanitizeInput(x, 80)).filter(Boolean).slice(0, 25)
+        : existingUser?.extractedSkills || [];
+
+      // Self-registration ALWAYS defaults to 'individual' and zero org membership.
+      // Consent timestamps are always server-authored on creation and preserved thereafter.
+      const assignedRole = existingUser?.role || 'individual';
+      const assignedOrgId = existingUser?.organizationId || null;
+      const assignedOrgName = existingUser?.organizationName;
+      const assignedAccountStatus = existingUser?.accountStatus || 'active';
+
+      const userRecord = {
+        id: userId,
+        role: assignedRole,
+        fullName,
+        email: existingUser ? String(existingUser.email).toLowerCase() : email,
+        country: sanitizeInput(body.country, 80) || 'South Africa',
+        city: sanitizeInput(body.city, 80) || '',
+        ageBand: sanitizeInput(body.ageBand, 60) || '',
+        currentStatus: sanitizeInput(body.currentStatus, 60) || '',
+        educationalBackground: sanitizeInput(body.educationalBackground, 140) || '',
+        targetIndustries,
+        preferredLanguages,
+        extractedSkills,
+        organizationId: assignedOrgId,
+        organizationName: assignedOrgName,
+        consentAccepted: existingUser ? existingUser.consentAccepted !== false : true,
+        consentDate: existingUser?.consentDate || nowIso,
+        createdAt: existingUser?.createdAt || nowIso,
+        accountStatus: assignedAccountStatus,
+        settings: existingUser?.settings,
+      };
+
+      if (existingIdx >= 0) {
+        store.users[existingIdx] = { ...existingUser, ...userRecord };
+        appendSecurityLog(store, {
+          userId,
+          actor: `user.${userRecord.email}`,
+          eventType: 'USER_PROFILE_UPDATED',
+          targetEntity: `profiles/${userId}`,
+          status: 'SUCCESS',
+        });
+      } else {
+        store.users.unshift(userRecord);
+        appendSecurityLog(store, {
+          userId,
+          actor: `user.${userRecord.email}`,
+          eventType: 'USER_REGISTERED',
+          targetEntity: `profiles/${userId} (${userRecord.role})`,
+          status: 'SUCCESS',
+        });
       }
+
+      return { status: 200 as const, userRecord };
+    });
+
+    if ('body' in outcome) {
+      return res.status(outcome.status).json(outcome.body);
     }
 
-    const nowIso = new Date().toISOString();
-    const userId =
-      existingIdx >= 0
-        ? store.users[existingIdx].id
-        : sanitizeInput(body.id, 80) || `usr_${crypto.randomBytes(6).toString('hex')}`;
-
-    const targetIndustries = Array.isArray(body.targetIndustries)
-      ? body.targetIndustries.map((x: any) => sanitizeInput(x, 100)).filter(Boolean).slice(0, 12)
-      : existingIdx >= 0
-        ? store.users[existingIdx].targetIndustries || []
-        : [];
-
-    const preferredLanguages = Array.isArray(body.preferredLanguages)
-      ? body.preferredLanguages.map((x: any) => sanitizeInput(x, 60)).filter(Boolean).slice(0, 8)
-      : existingIdx >= 0
-        ? store.users[existingIdx].preferredLanguages || ['English']
-        : ['English'];
-
-    const extractedSkills = Array.isArray(body.extractedSkills)
-      ? body.extractedSkills.map((x: any) => sanitizeInput(x, 80)).filter(Boolean).slice(0, 25)
-      : existingIdx >= 0
-        ? store.users[existingIdx].extractedSkills || []
-        : [];
-
-    // Self-registration ALWAYS defaults to 'individual' and zero org membership.
-    // Existing users keep their server-assigned role and organizationId (cannot escalate or re-attach).
-    const assignedRole = existingIdx >= 0 ? store.users[existingIdx].role || 'individual' : 'individual';
-    const assignedOrgId = existingIdx >= 0 ? store.users[existingIdx].organizationId || null : null;
-    const assignedOrgName = existingIdx >= 0 ? store.users[existingIdx].organizationName : undefined;
-    const assignedAccountStatus =
-      existingIdx >= 0 ? store.users[existingIdx].accountStatus || 'active' : 'active';
-
-    const userRecord = {
-      id: userId,
-      role: assignedRole,
-      fullName,
-      email: existingIdx >= 0 ? String(store.users[existingIdx].email).toLowerCase() : email,
-      country: sanitizeInput(body.country, 80) || 'South Africa',
-      city: sanitizeInput(body.city, 80) || '',
-      ageBand: sanitizeInput(body.ageBand, 60) || '',
-      currentStatus: sanitizeInput(body.currentStatus, 60) || '',
-      educationalBackground: sanitizeInput(body.educationalBackground, 140) || '',
-      targetIndustries,
-      preferredLanguages,
-      extractedSkills,
-      organizationId: assignedOrgId,
-      organizationName: assignedOrgName,
-      consentAccepted: body.consentAccepted !== false,
-      consentDate: body.consentDate || nowIso,
-      createdAt: existingIdx >= 0 ? store.users[existingIdx].createdAt : nowIso,
-      accountStatus: assignedAccountStatus,
-      settings:
-        existingIdx >= 0
-          ? store.users[existingIdx].settings
-          : undefined,
-    };
-
-    if (existingIdx >= 0) {
-      store.users[existingIdx] = { ...store.users[existingIdx], ...userRecord };
-      appendSecurityLog(store, {
-        userId,
-        actor: `user.${userRecord.email}`,
-        eventType: 'USER_PROFILE_UPDATED',
-        targetEntity: `profiles/${userId}`,
-        status: 'SUCCESS',
-      });
-    } else {
-      store.users.unshift(userRecord);
-      appendSecurityLog(store, {
-        userId,
-        actor: `user.${userRecord.email}`,
-        eventType: 'USER_REGISTERED',
-        targetEntity: `profiles/${userId} (${userRecord.role})`,
-        status: 'SUCCESS',
-      });
-    }
-
-    writeStore(store);
+    const { userRecord } = outcome;
     void syncProfileToSupabase(userRecord);
 
     const session = createSignedUserToken({
@@ -1414,7 +1556,7 @@ export function createApp(options: CreateAppOptions = {}) {
   });
 
   // Strict self-scoped settings update (does not mutate accountStatus or consentAccepted)
-  app.post('/api/platform/users/settings', apiRateLimiter(30, 60000), requireAuthenticatedCaller, (req, res) => {
+  app.post('/api/platform/users/settings', apiRateLimiter(30, 60000), requireAuthenticatedCaller, async (req, res) => {
     const caller = (req as any).callerAuth;
     const { userId, email, settings } = req.body || {};
     if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
@@ -1440,87 +1582,95 @@ export function createApp(options: CreateAppOptions = {}) {
       }
     }
 
-    const store = readStore();
-    if (caller.isAdmin && (!requestedEmail || requestedEmail === ADMIN_EMAIL) && !requestedUserId) {
-      store.adminSettings = {
-        ...(store.adminSettings || {}),
-        ...cleanSettings,
+    const outcome = await storeManager.withMutation((store) => {
+      if (caller.isAdmin && (!requestedEmail || requestedEmail === ADMIN_EMAIL) && !requestedUserId) {
+        store.adminSettings = {
+          ...(store.adminSettings || {}),
+          ...cleanSettings,
+        };
+        appendSecurityLog(store, {
+          userId: 'usr_superadmin_cognisacra',
+          actor: `admin.${ADMIN_EMAIL}`,
+          eventType: 'ADMIN_SETTINGS_UPDATED',
+          targetEntity: 'profiles/usr_superadmin_cognisacra',
+          status: 'SUCCESS',
+        });
+        return { kind: 'admin' as const, settings: store.adminSettings };
+      }
+
+      const targetUserId = caller.isAdmin && requestedUserId ? requestedUserId : caller.userId || '';
+      const targetEmail =
+        caller.isAdmin && requestedEmail ? requestedEmail : String(caller.email || '').toLowerCase();
+
+      const idx = store.users.findIndex(
+        (u: any) =>
+          (targetUserId && u.id === targetUserId) ||
+          (targetEmail && u.email && String(u.email).toLowerCase() === targetEmail)
+      );
+
+      if (idx < 0) {
+        return { kind: 'error' as const, status: 404, error: 'User profile not found.' };
+      }
+
+      store.users[idx] = {
+        ...store.users[idx],
+        settings: {
+          ...(store.users[idx].settings || {}),
+          ...cleanSettings,
+        },
       };
+
+      let latestErasure: any = null;
+      if (cleanSettings.erasureRequestedAt) {
+        const existingReq = store.intakeRequests.find(
+          (r: any) => r.type === 'erasure_request' && r.userId === store.users[idx].id && r.status !== 'resolved'
+        );
+        if (!existingReq) {
+          latestErasure = {
+            id: `in_${crypto.randomBytes(4).toString('hex')}`,
+            type: 'erasure_request',
+            referenceId: `ERASE-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
+            title: `POPIA / GDPR Erasure Request — ${store.users[idx].fullName}`,
+            contactName: store.users[idx].fullName,
+            contactEmail: store.users[idx].email,
+            organizationName: store.users[idx].organizationName || 'Independent Candidate',
+            country: store.users[idx].country,
+            userId: store.users[idx].id,
+            status: 'new',
+            notes: 'Submitted from Settings & Statutory Data Controls.',
+            createdAt: new Date().toISOString(),
+          };
+          store.intakeRequests.unshift(latestErasure);
+        } else {
+          latestErasure = existingReq;
+        }
+      }
+
       appendSecurityLog(store, {
-        userId: 'usr_superadmin_cognisacra',
-        actor: `admin.${ADMIN_EMAIL}`,
-        eventType: 'ADMIN_SETTINGS_UPDATED',
-        targetEntity: 'profiles/usr_superadmin_cognisacra',
+        userId: store.users[idx].id,
+        actor: `user.${store.users[idx].email}`,
+        eventType: cleanSettings.erasureRequestedAt ? 'RIGHT_TO_ERASURE_REQUESTED' : 'USER_SETTINGS_UPDATED',
+        targetEntity: `profiles/${store.users[idx].id}`,
         status: 'SUCCESS',
       });
-      writeStore(store);
-      return res.json({ saved: true, settings: store.adminSettings });
-    }
-
-    const targetUserId = caller.isAdmin && requestedUserId ? requestedUserId : caller.userId || '';
-    const targetEmail =
-      caller.isAdmin && requestedEmail ? requestedEmail : String(caller.email || '').toLowerCase();
-
-    const idx = store.users.findIndex(
-      (u: any) =>
-        (targetUserId && u.id === targetUserId) ||
-        (targetEmail && u.email && String(u.email).toLowerCase() === targetEmail)
-    );
-
-    if (idx < 0) {
-      return res.status(404).json({ error: 'User profile not found.' });
-    }
-
-    store.users[idx] = {
-      ...store.users[idx],
-      settings: {
-        ...(store.users[idx].settings || {}),
-        ...cleanSettings,
-      },
-    };
-
-    if (cleanSettings.erasureRequestedAt) {
-      const existingReq = store.intakeRequests.find(
-        (r: any) => r.type === 'erasure_request' && r.userId === store.users[idx].id && r.status !== 'resolved'
-      );
-      if (!existingReq) {
-        store.intakeRequests.unshift({
-          id: `in_${crypto.randomBytes(4).toString('hex')}`,
-          type: 'erasure_request',
-          referenceId: `ERASE-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
-          title: `POPIA / GDPR Erasure Request — ${store.users[idx].fullName}`,
-          contactName: store.users[idx].fullName,
-          contactEmail: store.users[idx].email,
-          organizationName: store.users[idx].organizationName || 'Independent Candidate',
-          country: store.users[idx].country,
-          userId: store.users[idx].id,
-          status: 'new',
-          notes: 'Submitted from Settings & Statutory Data Controls.',
-          createdAt: new Date().toISOString(),
-        });
-      }
-    }
-
-    appendSecurityLog(store, {
-      userId: store.users[idx].id,
-      actor: `user.${store.users[idx].email}`,
-      eventType: cleanSettings.erasureRequestedAt ? 'RIGHT_TO_ERASURE_REQUESTED' : 'USER_SETTINGS_UPDATED',
-      targetEntity: `profiles/${store.users[idx].id}`,
-      status: 'SUCCESS',
+      return { kind: 'user' as const, user: store.users[idx], latestErasure };
     });
-    writeStore(store);
-    void syncProfileToSupabase(store.users[idx]);
-    if (cleanSettings.erasureRequestedAt) {
-      const latestErasure = store.intakeRequests.find(
-        (r: any) => r.type === 'erasure_request' && r.userId === store.users[idx].id
-      );
-      if (latestErasure) void syncCommercialIntakeToSupabase(latestErasure);
+
+    if (outcome.kind === 'error') {
+      return res.status(outcome.status).json({ error: outcome.error });
     }
-    return res.json({ saved: true, user: store.users[idx], settings: store.users[idx].settings });
+    if (outcome.kind === 'admin') {
+      return res.json({ saved: true, settings: outcome.settings });
+    }
+    void syncProfileToSupabase(outcome.user);
+    if (outcome.latestErasure) {
+      void syncCommercialIntakeToSupabase(outcome.latestErasure);
+    }
+    return res.json({ saved: true, user: outcome.user, settings: outcome.user.settings });
   });
 
   // Organization admins (or superadmins) can grant verified membership and org roles
-  app.post('/api/platform/org/members', apiRateLimiter(30, 60000), requireAuthenticatedCaller, (req, res) => {
+  app.post('/api/platform/org/members', apiRateLimiter(30, 60000), requireAuthenticatedCaller, async (req, res) => {
     const caller = (req as any).callerAuth;
     const organizationId = sanitizeInput(req.body?.organizationId, 80) || caller.organizationId || '';
     const targetEmail = sanitizeInput(req.body?.email, 140).toLowerCase();
@@ -1533,116 +1683,125 @@ export function createApp(options: CreateAppOptions = {}) {
       return res.status(400).json({ error: 'organizationId and target userId or email are required.' });
     }
 
-    const store = readStore();
-    if (!hasVerifiedOrgAdminAccess(store, caller, organizationId)) {
-      return res.status(403).json({
-        error: 'Forbidden: verified organization administrator or superadmin access is required.',
+    const outcome = await storeManager.withMutation((store) => {
+      if (!hasVerifiedOrgAdminAccess(store, caller, organizationId)) {
+        return {
+          status: 403 as const,
+          error: 'Forbidden: verified organization administrator or superadmin access is required.',
+        };
+      }
+
+      const userIdx = store.users.findIndex(
+        (u: any) =>
+          (targetUserId && u.id === targetUserId) ||
+          (targetEmail && u.email && String(u.email).toLowerCase() === targetEmail)
+      );
+      if (userIdx < 0) {
+        return { status: 404 as const, error: 'Target user not found.' };
+      }
+
+      const targetUser = store.users[userIdx];
+      const org = store.organizations.find((o: any) => o.id === organizationId);
+      const memberRecord = {
+        id: `mem_${crypto.randomBytes(4).toString('hex')}`,
+        organizationId,
+        userId: targetUser.id,
+        roleInOrg,
+        createdAt: new Date().toISOString(),
+      };
+
+      const existingMemIdx = store.orgMembers.findIndex(
+        (m: any) => m.organizationId === organizationId && m.userId === targetUser.id
+      );
+      if (existingMemIdx >= 0) {
+        store.orgMembers[existingMemIdx] = { ...store.orgMembers[existingMemIdx], roleInOrg };
+      } else {
+        store.orgMembers.unshift(memberRecord);
+      }
+
+      targetUser.organizationId = organizationId;
+      if (org?.name) targetUser.organizationName = org.name;
+      if (roleInOrg === 'owner' || roleInOrg === 'admin') {
+        targetUser.role = 'institution_admin';
+      }
+
+      appendSecurityLog(store, {
+        userId: caller.userId,
+        actor: caller.email || 'org.admin',
+        eventType: 'ORG_MEMBER_GRANTED',
+        targetEntity: `organizations/${organizationId} <- ${targetUser.id} (${roleInOrg})`,
+        status: 'SUCCESS',
       });
-    }
 
-    const userIdx = store.users.findIndex(
-      (u: any) =>
-        (targetUserId && u.id === targetUserId) ||
-        (targetEmail && u.email && String(u.email).toLowerCase() === targetEmail)
-    );
-    if (userIdx < 0) {
-      return res.status(404).json({ error: 'Target user not found.' });
-    }
-
-    const targetUser = store.users[userIdx];
-    const org = store.organizations.find((o: any) => o.id === organizationId);
-    const memberRecord = {
-      id: `mem_${crypto.randomBytes(4).toString('hex')}`,
-      organizationId,
-      userId: targetUser.id,
-      roleInOrg,
-      createdAt: new Date().toISOString(),
-    };
-
-    const existingMemIdx = store.orgMembers.findIndex(
-      (m: any) => m.organizationId === organizationId && m.userId === targetUser.id
-    );
-    if (existingMemIdx >= 0) {
-      store.orgMembers[existingMemIdx] = { ...store.orgMembers[existingMemIdx], roleInOrg };
-    } else {
-      store.orgMembers.unshift(memberRecord);
-    }
-
-    targetUser.organizationId = organizationId;
-    if (org?.name) targetUser.organizationName = org.name;
-    if (roleInOrg === 'owner' || roleInOrg === 'admin') {
-      targetUser.role = 'institution_admin';
-    }
-
-    appendSecurityLog(store, {
-      userId: caller.userId,
-      actor: caller.email || 'org.admin',
-      eventType: 'ORG_MEMBER_GRANTED',
-      targetEntity: `organizations/${organizationId} <- ${targetUser.id} (${roleInOrg})`,
-      status: 'SUCCESS',
+      return { status: 200 as const, memberRecord, targetUser };
     });
 
-    writeStore(store);
-    void syncProfileToSupabase(targetUser);
-    void syncOrgMemberToSupabase(memberRecord);
-    return res.json({ member: memberRecord, user: targetUser });
+    if ('error' in outcome) {
+      return res.status(outcome.status).json({ error: outcome.error });
+    }
+
+    void syncProfileToSupabase(outcome.targetUser);
+    void syncOrgMemberToSupabase(outcome.memberRecord);
+    return res.json({ member: outcome.memberRecord, user: outcome.targetUser });
   });
 
   // POPIA Section 23 & GDPR Article 20 Data Portability Export for Authenticated User
-  app.get('/api/platform/users/export', apiRateLimiter(20, 60000), requireAuthenticatedCaller, (req, res) => {
+  app.get('/api/platform/users/export', apiRateLimiter(20, 60000), requireAuthenticatedCaller, async (req, res) => {
     const caller = (req as any).callerAuth;
-    const store = readStore();
-    const targetUserId =
-      caller.isAdmin && req.query.userId ? sanitizeInput(req.query.userId, 80) : caller.userId || '';
-    const targetEmail = (
-      caller.isAdmin && req.query.email ? sanitizeInput(req.query.email, 140) : caller.email || ''
-    ).toLowerCase();
+    const payload = await storeManager.withMutation((store) => {
+      const targetUserId =
+        caller.isAdmin && req.query.userId ? sanitizeInput(req.query.userId, 80) : caller.userId || '';
+      const targetEmail = (
+        caller.isAdmin && req.query.email ? sanitizeInput(req.query.email, 140) : caller.email || ''
+      ).toLowerCase();
 
-    const userProfile =
-      caller.isAdmin && !req.query.userId && !req.query.email
-        ? buildAdminProfilePayload()
-        : store.users.find(
-            (u: any) =>
-              (targetUserId && u.id === targetUserId) ||
-              (targetEmail && u.email && String(u.email).toLowerCase() === targetEmail)
-          ) || null;
+      const userProfile =
+        caller.isAdmin && !req.query.userId && !req.query.email
+          ? buildAdminProfilePayload()
+          : store.users.find(
+              (u: any) =>
+                (targetUserId && u.id === targetUserId) ||
+                (targetEmail && u.email && String(u.email).toLowerCase() === targetEmail)
+            ) || null;
 
-    const matchedUserId = userProfile?.id || targetUserId;
-    const assessments = store.assessmentResults.filter((r: any) => r.userId === matchedUserId);
-    const roadmaps = store.roadmaps[matchedUserId] || {};
-    const badges = store.verifiedBadges.filter(
-      (b: any) =>
-        b.userId === matchedUserId ||
-        (targetEmail && b.ownerEmail && String(b.ownerEmail).toLowerCase() === targetEmail)
-    );
-    const logs = store.securityLogs
-      .filter((l: any) => l.userId === matchedUserId || (targetEmail && String(l.actor).includes(targetEmail)))
-      .slice(0, 100);
+      const matchedUserId = userProfile?.id || targetUserId;
+      const assessments = store.assessmentResults.filter((r: any) => r.userId === matchedUserId);
+      const roadmaps = store.roadmaps[matchedUserId] || {};
+      const badges = store.verifiedBadges.filter(
+        (b: any) =>
+          b.userId === matchedUserId ||
+          (targetEmail && b.ownerEmail && String(b.ownerEmail).toLowerCase() === targetEmail)
+      );
+      const logs = store.securityLogs
+        .filter((l: any) => l.userId === matchedUserId || (targetEmail && String(l.actor).includes(targetEmail)))
+        .slice(0, 100);
 
-    appendSecurityLog(store, {
-      userId: matchedUserId,
-      actor: targetEmail || caller.email || 'user.export',
-      eventType: 'POPIA_PORTABILITY_EXPORT',
-      targetEntity: `profiles/${matchedUserId}`,
-      statutoryBasis: 'POPIA Section 23 & GDPR Article 20',
-      status: 'EXPORTED',
+      appendSecurityLog(store, {
+        userId: matchedUserId,
+        actor: targetEmail || caller.email || 'user.export',
+        eventType: 'POPIA_PORTABILITY_EXPORT',
+        targetEntity: `profiles/${matchedUserId}`,
+        statutoryBasis: 'POPIA Section 23 & GDPR Article 20',
+        status: 'EXPORTED',
+      });
+
+      return {
+        system: 'Vantage Psychometric & Career Intelligence Platform',
+        dataPrivacyCompliance: ['POPIA Act 4 2013', 'NDPA 2023', 'Kenya DPA 2019', 'GDPR Article 20'],
+        exportTimestamp: new Date().toISOString(),
+        profile: userProfile,
+        assessments,
+        roadmaps,
+        verifiedBadges: badges,
+        auditTrail: logs,
+      };
     });
-    writeStore(store);
 
-    return res.json({
-      system: 'Vantage Psychometric & Career Intelligence Platform',
-      dataPrivacyCompliance: ['POPIA Act 4 2013', 'NDPA 2023', 'Kenya DPA 2019', 'GDPR Article 20'],
-      exportTimestamp: new Date().toISOString(),
-      profile: userProfile,
-      assessments,
-      roadmaps,
-      verifiedBadges: badges,
-      auditTrail: logs,
-    });
+    return res.json(payload);
   });
 
   // Self-Service Right-to-Erasure Endpoint (POPIA Section 24 & GDPR Article 17)
-  app.post('/api/platform/users/erasure', apiRateLimiter(10, 60000), requireAuthenticatedCaller, (req, res) => {
+  app.post('/api/platform/users/erasure', apiRateLimiter(10, 60000), requireAuthenticatedCaller, async (req, res) => {
     const caller = (req as any).callerAuth;
     if (caller.isAdmin) {
       return res.status(400).json({
@@ -1650,78 +1809,84 @@ export function createApp(options: CreateAppOptions = {}) {
       });
     }
 
-    const store = readStore();
-    const idx = store.users.findIndex(
-      (u: any) =>
-        (caller.userId && u.id === caller.userId) ||
-        (caller.email && u.email && String(u.email).toLowerCase() === caller.email.toLowerCase())
-    );
-
-    const targetId = idx >= 0 ? store.users[idx].id : caller.userId || '';
-    const nowIso = new Date().toISOString();
-    const referenceId = `ERASE-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-
-    if (idx >= 0) {
-      const originalEmail = store.users[idx].email;
-      const originalName = store.users[idx].fullName;
-      store.users[idx] = {
-        ...store.users[idx],
-        fullName: '[REDACTED_POPIA_ERASURE]',
-        email: `erased_${targetId.slice(0, 8)}@redacted.local`,
-        extractedSkills: [],
-        consentAccepted: false,
-        accountStatus: 'erased',
-        settings: {
-          ...(store.users[idx].settings || {}),
-          erasureRequestedAt: nowIso,
-        },
-      };
-      void syncProfileToSupabase(store.users[idx]);
-
-      const intakeItem = {
-        id: `in_${crypto.randomBytes(4).toString('hex')}`,
-        type: 'erasure_request',
-        referenceId,
-        title: `Self-Service Erasure Completed — ${originalName}`,
-        contactName: '[REDACTED]',
-        contactEmail: originalEmail,
-        organizationName: store.users[idx].organizationName || 'Independent Candidate',
-        country: store.users[idx].country,
-        userId: targetId,
-        status: 'resolved',
-        notes: 'Executed via authenticated self-service POPIA/GDPR erasure workflow.',
-        createdAt: nowIso,
-      };
-      store.intakeRequests.unshift(intakeItem);
-      void syncCommercialIntakeToSupabase(intakeItem);
-    }
-
-    if (targetId) {
-      store.sessionSummaries = store.sessionSummaries.map((s: any) =>
-        s.userId === targetId
-          ? { ...s, candidateName: '[REDACTED_POPIA_ERASURE]', sha256Checksum: '0000000000000000' }
-          : s
+    const result = await storeManager.withMutation((store) => {
+      const idx = store.users.findIndex(
+        (u: any) =>
+          (caller.userId && u.id === caller.userId) ||
+          (caller.email && u.email && String(u.email).toLowerCase() === caller.email.toLowerCase())
       );
-      store.assessmentResults = store.assessmentResults.filter((r: any) => r.userId !== targetId);
-      delete store.roadmaps[targetId];
-      void purgeUserFromSupabase(targetId);
-    }
 
-    appendSecurityLog(store, {
-      userId: targetId,
-      actor: `user.${caller.email || targetId}`,
-      eventType: 'RIGHT_TO_ERASURE',
-      targetEntity: `profiles/${targetId} (Self-Service Cascade Purged)`,
-      recordDigest: '0000000000000000',
-      statutoryBasis: 'POPIA Section 24 & GDPR Art. 17',
-      status: 'PURGED',
+      const targetId = idx >= 0 ? store.users[idx].id : caller.userId || '';
+      const nowIso = new Date().toISOString();
+      const referenceId = `ERASE-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+
+      let updatedUser: any = null;
+      let intakeItem: any = null;
+      if (idx >= 0) {
+        const originalEmail = store.users[idx].email;
+        const originalName = store.users[idx].fullName;
+        store.users[idx] = {
+          ...store.users[idx],
+          fullName: '[REDACTED_POPIA_ERASURE]',
+          email: `erased_${targetId.slice(0, 8)}@redacted.local`,
+          extractedSkills: [],
+          consentAccepted: false,
+          accountStatus: 'erased',
+          settings: {
+            ...(store.users[idx].settings || {}),
+            erasureRequestedAt: nowIso,
+          },
+        };
+        updatedUser = store.users[idx];
+
+        intakeItem = {
+          id: `in_${crypto.randomBytes(4).toString('hex')}`,
+          type: 'erasure_request',
+          referenceId,
+          title: `Self-Service Erasure Completed — ${originalName}`,
+          contactName: '[REDACTED]',
+          contactEmail: originalEmail,
+          organizationName: store.users[idx].organizationName || 'Independent Candidate',
+          country: store.users[idx].country,
+          userId: targetId,
+          status: 'resolved',
+          notes: 'Executed via authenticated self-service POPIA/GDPR erasure workflow.',
+          createdAt: nowIso,
+        };
+        store.intakeRequests.unshift(intakeItem);
+      }
+
+      if (targetId) {
+        store.sessionSummaries = store.sessionSummaries.map((s: any) =>
+          s.userId === targetId
+            ? { ...s, candidateName: '[REDACTED_POPIA_ERASURE]', sha256Checksum: '0000000000000000' }
+            : s
+        );
+        store.assessmentResults = store.assessmentResults.filter((r: any) => r.userId !== targetId);
+        delete store.roadmaps[targetId];
+      }
+
+      appendSecurityLog(store, {
+        userId: targetId,
+        actor: `user.${caller.email || targetId}`,
+        eventType: 'RIGHT_TO_ERASURE',
+        targetEntity: `profiles/${targetId} (Self-Service Cascade Purged)`,
+        recordDigest: '0000000000000000',
+        statutoryBasis: 'POPIA Section 24 & GDPR Art. 17',
+        status: 'PURGED',
+      });
+
+      return { targetId, updatedUser, intakeItem, referenceId, nowIso };
     });
-    writeStore(store);
+
+    if (result.updatedUser) void syncProfileToSupabase(result.updatedUser);
+    if (result.intakeItem) void syncCommercialIntakeToSupabase(result.intakeItem);
+    if (result.targetId) void purgeUserFromSupabase(result.targetId);
 
     return res.json({
       erased: true,
-      referenceId,
-      erasedAt: nowIso,
+      referenceId: result.referenceId,
+      erasedAt: result.nowIso,
     });
   });
 
@@ -1743,7 +1908,7 @@ export function createApp(options: CreateAppOptions = {}) {
     return res.json({ roadmaps: userMaps });
   });
 
-  app.post('/api/platform/roadmaps', apiRateLimiter(40, 60000), requireAuthenticatedCaller, (req, res) => {
+  app.post('/api/platform/roadmaps', apiRateLimiter(40, 60000), requireAuthenticatedCaller, async (req, res) => {
     const caller = (req as any).callerAuth;
     const userId = sanitizeInput(req.body?.userId, 80) || caller.userId || '';
     const occupationId = sanitizeInput(req.body?.occupationId, 80);
@@ -1756,14 +1921,15 @@ export function createApp(options: CreateAppOptions = {}) {
       return res.status(403).json({ error: 'Forbidden: cannot modify another user roadmap.' });
     }
 
-    const store = readStore();
-    if (!store.roadmaps[userId]) {
-      store.roadmaps[userId] = {};
-    }
-    store.roadmaps[userId][occupationId] = milestones.slice(0, 50);
-    writeStore(store);
-    void syncRoadmapToSupabase(userId, occupationId, store.roadmaps[userId][occupationId]);
-    return res.json({ saved: true, occupationId, milestones: store.roadmaps[userId][occupationId] });
+    const savedMilestones = await storeManager.withMutation((store) => {
+      if (!store.roadmaps[userId]) {
+        store.roadmaps[userId] = {};
+      }
+      store.roadmaps[userId][occupationId] = milestones.slice(0, 50);
+      return store.roadmaps[userId][occupationId];
+    });
+    void syncRoadmapToSupabase(userId, occupationId, savedMilestones);
+    return res.json({ saved: true, occupationId, milestones: savedMilestones });
   });
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -1821,9 +1987,9 @@ export function createApp(options: CreateAppOptions = {}) {
     });
   });
 
-  // Accepts ONLY raw candidate responses; scores, percentile norms, forecasts, and HMAC digests
-  // are computed authoritatively on the server.
-  app.post('/api/platform/assessments', apiRateLimiter(30, 60000), requireAuthenticatedCaller, (req, res) => {
+  // Accepts ONLY raw candidate responses validated strictly against active catalogue questions
+  // across all 6 modules; scores, percentile norms, forecasts, and HMAC digests are server-computed.
+  app.post('/api/platform/assessments', apiRateLimiter(30, 60000), requireAuthenticatedCaller, async (req, res) => {
     const caller = (req as any).callerAuth;
     const body = req.body || {};
 
@@ -1833,144 +1999,200 @@ export function createApp(options: CreateAppOptions = {}) {
       });
     }
 
-    const sanitizedResponses: CandidateResponse[] = [];
-    for (const rawItem of body.responses.slice(0, 300)) {
-      if (!rawItem || typeof rawItem.questionId !== 'string' || !VALID_ASSESSMENT_CATEGORIES.has(rawItem.category)) {
-        continue;
-      }
-      const qId = sanitizeInput(rawItem.questionId, 80);
-      if (!qId) continue;
+    const outcome = await storeManager.withMutation((store) => {
+      const sections =
+        Array.isArray(store.customSections) && store.customSections.length > 0
+          ? store.customSections
+          : FULL_ASSESSMENT_SECTIONS;
 
-      const selectedOptionId = sanitizeInput(
-        rawItem.selectedOptionId ?? (rawItem.value !== undefined ? String(rawItem.value) : ''),
-        80
-      );
-      let numericValue: number | undefined;
-      if (typeof rawItem.numericValue === 'number' && Number.isFinite(rawItem.numericValue)) {
-        numericValue = Math.min(100, Math.max(0, rawItem.numericValue));
-      } else if (typeof rawItem.value === 'number' && Number.isFinite(rawItem.value)) {
-        numericValue = Math.min(100, Math.max(0, rawItem.value));
-      }
-
-      if (!selectedOptionId && numericValue === undefined) {
-        continue;
-      }
-
-      const rt = Number(rawItem.reactionTimeMs);
-      sanitizedResponses.push({
-        questionId: qId,
-        category: rawItem.category,
-        dimension: sanitizeInput(rawItem.dimension, 80),
-        selectedOptionId,
-        numericValue,
-        reactionTimeMs: Number.isFinite(rt) && rt >= 0 ? Math.min(300000, rt) : 4500,
-        timestamp: sanitizeInput(rawItem.timestamp, 40) || new Date().toISOString(),
-      });
-    }
-
-    if (sanitizedResponses.length === 0) {
-      return res.status(400).json({ error: 'No valid psychometric item responses were supplied.' });
-    }
-
-    const store = readStore();
-    const normGroupInput = sanitizeInput(body.normGroupId, 60);
-    const safeNormGroupId = NORM_GROUP_CALIBRATIONS[normGroupInput] ? normGroupInput : 'norm_tertiary_all';
-    const sections =
-      Array.isArray(store.customSections) && store.customSections.length > 0
-        ? store.customSections
-        : FULL_ASSESSMENT_SECTIONS;
-
-    const authoritativeUserId = caller.userId || 'usr_anonymous';
-    const computedResult = calculatePsychometricScores(
-      sections,
-      sanitizedResponses,
-      authoritativeUserId,
-      safeNormGroupId
-    );
-    computedResult.id = `res_${crypto.randomUUID()}`;
-
-    const sha256Checksum = computeAssessmentIntegrityDigest(computedResult, subkeys.resultIntegrityKey);
-
-    const resolvedUser = store.users.find((u: any) => u.id === authoritativeUserId);
-    const researchAnonymization = resolvedUser?.settings?.researchAnonymization !== false;
-
-    let linkedCampaignId: string | undefined;
-    let linkedOrgId: string | undefined = resolvedUser?.organizationId || undefined;
-    const invitationToken = typeof body.invitationToken === 'string' ? sanitizeInput(body.invitationToken, 80) : '';
-    if (invitationToken) {
-      const inv = store.invitations.find((i: any) => i.token === invitationToken);
-      if (inv && inv.status !== 'expired') {
-        inv.status = 'completed';
-        inv.completedAt = new Date().toISOString();
-        linkedCampaignId = inv.campaignId;
-        linkedOrgId = inv.organizationId || linkedOrgId;
-
-        const camp = store.campaigns.find((c: any) => c.id === inv.campaignId);
-        if (camp) {
-          camp.completed = (Number(camp.completed) || 0) + 1;
-          const invitedCount = Math.max(1, Number(camp.candidatesInvited) || 1);
-          camp.completionRate = Number(((camp.completed / invitedCount) * 100).toFixed(1));
+      const questionCatalog = new Map<string, any>();
+      for (const sec of sections) {
+        if (!sec || !Array.isArray(sec.questions)) continue;
+        for (const q of sec.questions) {
+          if (!q || !q.id || q.difStatus === 'quarantined') continue;
+          questionCatalog.set(String(q.id), q);
         }
       }
-    }
 
-    const safeResult = {
-      ...computedResult,
-      userId: authoritativeUserId,
-      country: resolvedUser?.country || 'South Africa',
-      city: resolvedUser?.city || '',
-      organizationId: linkedOrgId,
-      researchAnonymization,
-      sha256Checksum,
-      integrityVerified: true,
-      recordedAt: new Date().toISOString(),
-    };
+      const sanitizedResponses: CandidateResponse[] = [];
+      const seenQuestionIds = new Set<string>();
+      const representedCategories = new Set<AssessmentCategory>();
 
-    store.assessmentResults.unshift(safeResult);
+      for (const rawItem of body.responses.slice(0, 300)) {
+        if (!rawItem || typeof rawItem.questionId !== 'string') {
+          return {
+            status: 400 as const,
+            error: 'Each assessment response must include a valid catalogue questionId.',
+          };
+        }
+        const qId = sanitizeInput(rawItem.questionId, 80);
+        const catalogQuestion = questionCatalog.get(qId);
+        if (!catalogQuestion) {
+          return {
+            status: 400 as const,
+            error: `Invalid or quarantined psychometric questionId: ${qId || 'empty'}.`,
+          };
+        }
+        if (seenQuestionIds.has(qId)) {
+          return {
+            status: 400 as const,
+            error: `Duplicate psychometric response for questionId: ${qId}.`,
+          };
+        }
+        if (rawItem.category && rawItem.category !== catalogQuestion.category) {
+          return {
+            status: 400 as const,
+            error: `Category mismatch for psychometric questionId: ${qId}.`,
+          };
+        }
 
-    const summary = {
-      id: safeResult.id,
-      userId: safeResult.userId,
-      candidateName: sanitizeInput(resolvedUser?.fullName, 120) || 'Verified Candidate',
-      organizationId: linkedOrgId,
-      campaignId: linkedCampaignId,
-      hollandCode: safeResult.riasec.hollandCode || 'IRC',
-      cognitivePercentile: Number(safeResult.cognitive.overallPercentile) || 50,
-      consistencyScore: Number(safeResult.validity?.consistencyScore) || 0,
-      validityStatus: safeResult.validity?.status || 'valid',
-      sha256Checksum,
-      completedAt: safeResult.completedAt,
-      skills: Array.isArray(safeResult.skills) ? safeResult.skills : [],
-    };
-    store.sessionSummaries.unshift(summary);
+        const rawOptionId = sanitizeInput(
+          rawItem.selectedOptionId ?? (rawItem.value !== undefined ? String(rawItem.value) : ''),
+          80
+        );
+        const optionsList = Array.isArray(catalogQuestion.options) ? catalogQuestion.options : [];
+        const matchedOption = optionsList.find((o: any) => String(o.id) === rawOptionId);
+        if (!matchedOption) {
+          return {
+            status: 400 as const,
+            error: `Invalid option selection for psychometric questionId: ${qId}.`,
+          };
+        }
 
-    if (summary.organizationId) {
-      const org = store.organizations.find((o: any) => o.id === summary.organizationId);
-      if (org) {
-        org.activeCohortSeats = (Number(org.activeCohortSeats) || 0) + 1;
+        const rt = Number(rawItem.reactionTimeMs);
+        seenQuestionIds.add(qId);
+        representedCategories.add(catalogQuestion.category);
+        sanitizedResponses.push({
+          questionId: qId,
+          category: catalogQuestion.category,
+          dimension: catalogQuestion.dimension,
+          selectedOptionId: String(matchedOption.id),
+          numericValue:
+            typeof matchedOption.scoreValue === 'number' ? matchedOption.scoreValue : undefined,
+          reactionTimeMs: Number.isFinite(rt) && rt >= 0 ? Math.min(300000, rt) : 4500,
+          timestamp: sanitizeInput(rawItem.timestamp, 40) || new Date().toISOString(),
+        });
       }
-    }
 
-    appendSecurityLog(store, {
-      userId: summary.userId,
-      actor: `candidate.${summary.userId}`,
-      eventType: 'ASSESSMENT_COMPLETED',
-      targetEntity: `assessment_results/${summary.id}`,
-      recordDigest: sha256Checksum.slice(0, 16),
-      statutoryBasis: 'ITC Test Standards & POPIA Section 11',
-      status: String(summary.validityStatus).toUpperCase(),
+      if (sanitizedResponses.length === 0) {
+        return {
+          status: 400 as const,
+          error: 'No valid psychometric item responses were supplied.',
+        };
+      }
+
+      for (const requiredCategory of VALID_ASSESSMENT_CATEGORIES) {
+        if (!representedCategories.has(requiredCategory)) {
+          return {
+            status: 400 as const,
+            error: `All 6 psychometric modules must be completed before scoring (missing ${requiredCategory}).`,
+          };
+        }
+      }
+
+      const normGroupInput = sanitizeInput(body.normGroupId, 60);
+      const safeNormGroupId = NORM_GROUP_CALIBRATIONS[normGroupInput] ? normGroupInput : 'norm_tertiary_all';
+      const authoritativeUserId = caller.userId || 'usr_anonymous';
+      const computedResult = calculatePsychometricScores(
+        sections,
+        sanitizedResponses,
+        authoritativeUserId,
+        safeNormGroupId
+      );
+      computedResult.id = `res_${crypto.randomUUID()}`;
+
+      const sha256Checksum = computeAssessmentIntegrityDigest(computedResult, subkeys.resultIntegrityKey);
+      const resolvedUser = store.users.find((u: any) => u.id === authoritativeUserId);
+      const researchAnonymization = resolvedUser?.settings?.researchAnonymization !== false;
+
+      let linkedCampaignId: string | undefined;
+      let linkedOrgId: string | undefined = resolvedUser?.organizationId || undefined;
+      const invitationToken = typeof body.invitationToken === 'string' ? sanitizeInput(body.invitationToken, 80) : '';
+      if (invitationToken) {
+        const inv = store.invitations.find((i: any) => i.token === invitationToken);
+        if (inv && inv.status !== 'expired') {
+          inv.status = 'completed';
+          inv.completedAt = new Date().toISOString();
+          linkedCampaignId = inv.campaignId;
+          linkedOrgId = inv.organizationId || linkedOrgId;
+
+          const camp = store.campaigns.find((c: any) => c.id === inv.campaignId);
+          if (camp) {
+            camp.completed = (Number(camp.completed) || 0) + 1;
+            const invitedCount = Math.max(1, Number(camp.candidatesInvited) || 1);
+            camp.completionRate = Number(((camp.completed / invitedCount) * 100).toFixed(1));
+          }
+        }
+      }
+
+      const safeResult = {
+        ...computedResult,
+        userId: authoritativeUserId,
+        country: resolvedUser?.country || 'South Africa',
+        city: resolvedUser?.city || '',
+        organizationId: linkedOrgId,
+        researchAnonymization,
+        sha256Checksum,
+        integrityVerified: true,
+        recordedAt: new Date().toISOString(),
+      };
+
+      store.assessmentResults.unshift(safeResult);
+
+      const summary = {
+        id: safeResult.id,
+        userId: safeResult.userId,
+        candidateName: sanitizeInput(resolvedUser?.fullName, 120) || 'Verified Candidate',
+        organizationId: linkedOrgId,
+        campaignId: linkedCampaignId,
+        hollandCode: safeResult.riasec.hollandCode || 'IRC',
+        cognitivePercentile: Number(safeResult.cognitive.overallPercentile) || 50,
+        consistencyScore: Number(safeResult.validity?.consistencyScore) || 0,
+        validityStatus: safeResult.validity?.status || 'valid',
+        sha256Checksum,
+        completedAt: safeResult.completedAt,
+        skills: Array.isArray(safeResult.skills) ? safeResult.skills : [],
+      };
+      store.sessionSummaries.unshift(summary);
+
+      if (summary.organizationId) {
+        const org = store.organizations.find((o: any) => o.id === summary.organizationId);
+        if (org) {
+          org.activeCohortSeats = (Number(org.activeCohortSeats) || 0) + 1;
+        }
+      }
+
+      appendSecurityLog(store, {
+        userId: summary.userId,
+        actor: `candidate.${summary.userId}`,
+        eventType: 'ASSESSMENT_COMPLETED',
+        targetEntity: `assessment_results/${summary.id}`,
+        recordDigest: sha256Checksum.slice(0, 16),
+        statutoryBasis: 'ITC Test Standards & POPIA Section 11',
+        status: String(summary.validityStatus).toUpperCase(),
+      });
+
+      return { status: 200 as const, sha256Checksum, summary, safeResult };
     });
 
-    writeStore(store);
-    void syncAssessmentResultToSupabase(safeResult);
-    return res.json({ saved: true, sha256Checksum, summary, assessment: safeResult });
+    if ('error' in outcome) {
+      return res.status(outcome.status).json({ error: outcome.error });
+    }
+
+    void syncAssessmentResultToSupabase(outcome.safeResult);
+    return res.json({
+      saved: true,
+      sha256Checksum: outcome.sha256Checksum,
+      summary: outcome.summary,
+      assessment: outcome.safeResult,
+    });
   });
 
   // ───────────────────────────────────────────────────────────────────────────
   // CAMPAIGNS, INVITATIONS & GOVERNMENT TELEMETRY (ROLE-GATED)
   // ───────────────────────────────────────────────────────────────────────────
 
-  app.post('/api/platform/campaigns', apiRateLimiter(30, 60000), requireAuthenticatedCaller, (req, res) => {
+  app.post('/api/platform/campaigns', apiRateLimiter(30, 60000), requireAuthenticatedCaller, async (req, res) => {
     const caller = (req as any).callerAuth;
     if (!caller.isAdmin && caller.role !== 'institution_admin') {
       return res.status(403).json({ error: 'Only authorized Institutional Admins or Superadmins can manage campaigns.' });
@@ -1983,134 +2205,150 @@ export function createApp(options: CreateAppOptions = {}) {
       return res.status(400).json({ error: 'Campaign name and target role are required.' });
     }
 
-    const store = readStore();
-    const scopedOrgId = caller.isAdmin
-      ? sanitizeInput(camp.organizationId, 80) || store.organizations[0]?.id || 'org_direct'
-      : caller.organizationId || '';
+    const outcome = await storeManager.withMutation((store) => {
+      const scopedOrgId = caller.isAdmin
+        ? sanitizeInput(camp.organizationId, 80) || store.organizations[0]?.id || 'org_direct'
+        : caller.organizationId || '';
 
-    if (!caller.isAdmin && (!scopedOrgId || !hasVerifiedOrgAdminAccess(store, caller, scopedOrgId))) {
-      return res.status(403).json({
-        error: 'Verified institutional license and organization admin membership are required.',
+      if (!caller.isAdmin && (!scopedOrgId || !hasVerifiedOrgAdminAccess(store, caller, scopedOrgId))) {
+        return {
+          status: 403 as const,
+          error: 'Verified institutional license and organization admin membership are required.',
+        };
+      }
+
+      const campId = sanitizeInput(camp.id, 80) || `camp_${crypto.randomBytes(4).toString('hex')}`;
+      const invited = Math.max(1, Number(camp.candidatesInvited) || 1);
+      const completed = Math.max(0, Number(camp.completed) || 0);
+
+      const normalized = {
+        id: campId,
+        organizationId: scopedOrgId,
+        organizationName: sanitizeInput(camp.organizationName, 140) || 'Partner Institution',
+        createdBy: sanitizeInput(camp.createdBy, 80) || caller.userId,
+        name,
+        targetRole,
+        candidatesInvited: invited,
+        completed,
+        completionRate: invited > 0 ? Number(((completed / invited) * 100).toFixed(1)) : 0,
+        deadline: sanitizeInput(camp.deadline, 30) || new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0],
+        status: camp.status === 'Draft' || camp.status === 'Completed' || camp.status === 'Archived' ? camp.status : 'Active',
+        cutOffSten: Math.min(10, Math.max(1, Number(camp.cutOffSten) || 7)),
+      };
+
+      const idx = store.campaigns.findIndex((c: any) => c.id === normalized.id);
+      if (idx >= 0) {
+        store.campaigns[idx] = normalized;
+      } else {
+        store.campaigns.unshift(normalized);
+      }
+
+      appendSecurityLog(store, {
+        userId: caller.userId,
+        actor: `enterprise.${caller.email || 'console'}`,
+        eventType: 'CAMPAIGN_CREATED',
+        targetEntity: `enterprise_campaigns/${normalized.id}`,
+        status: 'SUCCESS',
       });
-    }
 
-    const campId = sanitizeInput(camp.id, 80) || `camp_${crypto.randomBytes(4).toString('hex')}`;
-    const invited = Math.max(1, Number(camp.candidatesInvited) || 1);
-    const completed = Math.max(0, Number(camp.completed) || 0);
-
-    const normalized = {
-      id: campId,
-      organizationId: scopedOrgId,
-      organizationName: sanitizeInput(camp.organizationName, 140) || 'Partner Institution',
-      createdBy: sanitizeInput(camp.createdBy, 80) || caller.userId,
-      name,
-      targetRole,
-      candidatesInvited: invited,
-      completed,
-      completionRate: invited > 0 ? Number(((completed / invited) * 100).toFixed(1)) : 0,
-      deadline: sanitizeInput(camp.deadline, 30) || new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0],
-      status: camp.status === 'Draft' || camp.status === 'Completed' || camp.status === 'Archived' ? camp.status : 'Active',
-      cutOffSten: Math.min(10, Math.max(1, Number(camp.cutOffSten) || 7)),
-    };
-
-    const idx = store.campaigns.findIndex((c: any) => c.id === normalized.id);
-    if (idx >= 0) {
-      store.campaigns[idx] = normalized;
-    } else {
-      store.campaigns.unshift(normalized);
-    }
-
-    appendSecurityLog(store, {
-      userId: caller.userId,
-      actor: `enterprise.${caller.email || 'console'}`,
-      eventType: 'CAMPAIGN_CREATED',
-      targetEntity: `enterprise_campaigns/${normalized.id}`,
-      status: 'SUCCESS',
+      return { status: 200 as const, normalized };
     });
 
-    writeStore(store);
-    void syncCampaignToSupabase(normalized);
-    return res.json({ campaign: normalized });
+    if ('error' in outcome) {
+      return res.status(outcome.status).json({ error: outcome.error });
+    }
+    void syncCampaignToSupabase(outcome.normalized);
+    return res.json({ campaign: outcome.normalized });
   });
 
-  app.patch('/api/platform/campaigns/:id', apiRateLimiter(30, 60000), requireAuthenticatedCaller, (req, res) => {
+  app.patch('/api/platform/campaigns/:id', apiRateLimiter(30, 60000), requireAuthenticatedCaller, async (req, res) => {
     const caller = (req as any).callerAuth;
     if (!caller.isAdmin && caller.role !== 'institution_admin') {
       return res.status(403).json({ error: 'Only Institutional Admins or Superadmins can update campaigns.' });
     }
     const campId = sanitizeInput(req.params.id, 80);
-    const store = readStore();
-    const idx = store.campaigns.findIndex((c: any) => c.id === campId);
-    if (idx < 0) {
-      return res.status(404).json({ error: 'Campaign not found.' });
-    }
-    const existing = store.campaigns[idx];
-    if (!caller.isAdmin && !hasVerifiedOrgAdminAccess(store, caller, existing.organizationId)) {
-      return res.status(403).json({ error: 'Forbidden: campaign belongs to another tenant or unverified org.' });
-    }
-
     const patch = req.body || {};
-    const nextStatus = ['Draft', 'Active', 'Paused', 'Completed', 'Archived'].includes(patch.status)
-      ? patch.status
-      : existing.status;
-    const updated = {
-      ...existing,
-      name: patch.name ? sanitizeInput(patch.name, 140) : existing.name,
-      targetRole: patch.targetRole ? sanitizeInput(patch.targetRole, 120) : existing.targetRole,
-      deadline: patch.deadline ? sanitizeInput(patch.deadline, 30) : existing.deadline,
-      cutOffSten:
-        patch.cutOffSten !== undefined
-          ? Math.min(10, Math.max(1, Number(patch.cutOffSten) || existing.cutOffSten))
-          : existing.cutOffSten,
-      candidatesInvited:
-        patch.candidatesInvited !== undefined
-          ? Math.max(1, Number(patch.candidatesInvited) || existing.candidatesInvited)
-          : existing.candidatesInvited,
-      status: nextStatus,
-    };
-    updated.completionRate =
-      updated.candidatesInvited > 0
-        ? Number((((Number(updated.completed) || 0) / updated.candidatesInvited) * 100).toFixed(1))
-        : 0;
 
-    store.campaigns[idx] = updated;
-    appendSecurityLog(store, {
-      userId: caller.userId,
-      actor: `enterprise.${caller.email || 'console'}`,
-      eventType: 'CAMPAIGN_UPDATED',
-      targetEntity: `enterprise_campaigns/${campId} -> ${updated.status}`,
-      status: 'SUCCESS',
+    const outcome = await storeManager.withMutation((store) => {
+      const idx = store.campaigns.findIndex((c: any) => c.id === campId);
+      if (idx < 0) {
+        return { status: 404 as const, error: 'Campaign not found.' };
+      }
+      const existing = store.campaigns[idx];
+      if (!caller.isAdmin && !hasVerifiedOrgAdminAccess(store, caller, existing.organizationId)) {
+        return { status: 403 as const, error: 'Forbidden: campaign belongs to another tenant or unverified org.' };
+      }
+
+      const nextStatus = ['Draft', 'Active', 'Paused', 'Completed', 'Archived'].includes(patch.status)
+        ? patch.status
+        : existing.status;
+      const updated = {
+        ...existing,
+        name: patch.name ? sanitizeInput(patch.name, 140) : existing.name,
+        targetRole: patch.targetRole ? sanitizeInput(patch.targetRole, 120) : existing.targetRole,
+        deadline: patch.deadline ? sanitizeInput(patch.deadline, 30) : existing.deadline,
+        cutOffSten:
+          patch.cutOffSten !== undefined
+            ? Math.min(10, Math.max(1, Number(patch.cutOffSten) || existing.cutOffSten))
+            : existing.cutOffSten,
+        candidatesInvited:
+          patch.candidatesInvited !== undefined
+            ? Math.max(1, Number(patch.candidatesInvited) || existing.candidatesInvited)
+            : existing.candidatesInvited,
+        status: nextStatus,
+      };
+      updated.completionRate =
+        updated.candidatesInvited > 0
+          ? Number((((Number(updated.completed) || 0) / updated.candidatesInvited) * 100).toFixed(1))
+          : 0;
+
+      store.campaigns[idx] = updated;
+      appendSecurityLog(store, {
+        userId: caller.userId,
+        actor: `enterprise.${caller.email || 'console'}`,
+        eventType: 'CAMPAIGN_UPDATED',
+        targetEntity: `enterprise_campaigns/${campId} -> ${updated.status}`,
+        status: 'SUCCESS',
+      });
+      return { status: 200 as const, updated };
     });
-    writeStore(store);
-    void syncCampaignToSupabase(updated);
-    return res.json({ campaign: updated });
+
+    if ('error' in outcome) {
+      return res.status(outcome.status).json({ error: outcome.error });
+    }
+    void syncCampaignToSupabase(outcome.updated);
+    return res.json({ campaign: outcome.updated });
   });
 
-  app.delete('/api/platform/campaigns/:id', apiRateLimiter(30, 60000), requireAuthenticatedCaller, (req, res) => {
+  app.delete('/api/platform/campaigns/:id', apiRateLimiter(30, 60000), requireAuthenticatedCaller, async (req, res) => {
     const caller = (req as any).callerAuth;
     if (!caller.isAdmin && caller.role !== 'institution_admin') {
       return res.status(403).json({ error: 'Only Institutional Admins or Superadmins can delete campaigns.' });
     }
     const campId = sanitizeInput(req.params.id, 80);
-    const store = readStore();
-    const existing = store.campaigns.find((c: any) => c.id === campId);
-    if (!existing) {
-      return res.status(404).json({ error: 'Campaign not found.' });
-    }
-    if (!caller.isAdmin && !hasVerifiedOrgAdminAccess(store, caller, existing.organizationId)) {
-      return res.status(403).json({ error: 'Forbidden: campaign belongs to another tenant.' });
-    }
+    const outcome = await storeManager.withMutation((store) => {
+      const existing = store.campaigns.find((c: any) => c.id === campId);
+      if (!existing) {
+        return { status: 404 as const, error: 'Campaign not found.' };
+      }
+      if (!caller.isAdmin && !hasVerifiedOrgAdminAccess(store, caller, existing.organizationId)) {
+        return { status: 403 as const, error: 'Forbidden: campaign belongs to another tenant.' };
+      }
 
-    store.campaigns = store.campaigns.filter((c: any) => c.id !== campId);
-    store.invitations = store.invitations.filter((i: any) => i.campaignId !== campId);
-    appendSecurityLog(store, {
-      userId: caller.userId,
-      actor: `enterprise.${caller.email || 'console'}`,
-      eventType: 'CAMPAIGN_DELETED',
-      targetEntity: `enterprise_campaigns/${campId}`,
-      status: 'SUCCESS',
+      store.campaigns = store.campaigns.filter((c: any) => c.id !== campId);
+      store.invitations = store.invitations.filter((i: any) => i.campaignId !== campId);
+      appendSecurityLog(store, {
+        userId: caller.userId,
+        actor: `enterprise.${caller.email || 'console'}`,
+        eventType: 'CAMPAIGN_DELETED',
+        targetEntity: `enterprise_campaigns/${campId}`,
+        status: 'SUCCESS',
+      });
+      return { status: 200 as const };
     });
-    writeStore(store);
+    if ('error' in outcome) {
+      return res.status(outcome.status).json({ error: outcome.error });
+    }
     void deleteCampaignInSupabase(campId);
     return res.json({ deleted: true, campaignId: campId });
   });
@@ -2135,7 +2373,7 @@ export function createApp(options: CreateAppOptions = {}) {
     }
   );
 
-  app.post('/api/platform/invitations', apiRateLimiter(30, 60000), requireAuthenticatedCaller, (req, res) => {
+  app.post('/api/platform/invitations', apiRateLimiter(30, 60000), requireAuthenticatedCaller, async (req, res) => {
     const caller = (req as any).callerAuth;
     if (!caller.isAdmin && caller.role !== 'institution_admin') {
       return res.status(403).json({ error: 'Only Institutional Admins can dispatch campaign invitations.' });
@@ -2152,91 +2390,100 @@ export function createApp(options: CreateAppOptions = {}) {
       return res.status(400).json({ error: 'campaignId and at least one candidate email are required.' });
     }
 
-    const store = readStore();
-    const camp = store.campaigns.find((c: any) => c.id === campaignId);
-    if (!camp) {
-      return res.status(404).json({ error: 'Target campaign not found.' });
-    }
-    if (!caller.isAdmin && !hasVerifiedOrgAdminAccess(store, caller, camp.organizationId)) {
-      return res.status(403).json({ error: 'Forbidden: campaign belongs to another tenant.' });
-    }
-
-    const created: any[] = [];
-    for (const rawEntry of emailsRaw.slice(0, 100)) {
-      const email = sanitizeInput(rawEntry, 140).toLowerCase();
-      if (!email || !email.includes('@')) continue;
-
-      const existing = store.invitations.find(
-        (i: any) => i.campaignId === campaignId && i.candidateEmail === email
-      );
-      if (existing) {
-        created.push(existing);
-        continue;
+    const outcome = await storeManager.withMutation((store) => {
+      const camp = store.campaigns.find((c: any) => c.id === campaignId);
+      if (!camp) {
+        return { status: 404 as const, error: 'Target campaign not found.' };
+      }
+      if (!caller.isAdmin && !hasVerifiedOrgAdminAccess(store, caller, camp.organizationId)) {
+        return { status: 403 as const, error: 'Forbidden: campaign belongs to another tenant.' };
       }
 
-      const inv = {
-        id: `inv_${crypto.randomBytes(4).toString('hex')}`,
-        campaignId,
-        organizationId: camp.organizationId,
-        candidateEmail: email,
-        token: crypto.randomBytes(16).toString('hex'),
-        status: 'pending',
-        invitedAt: new Date().toISOString(),
-      };
-      store.invitations.unshift(inv);
-      created.push(inv);
-    }
+      const created: any[] = [];
+      for (const rawEntry of emailsRaw.slice(0, 100)) {
+        const email = sanitizeInput(rawEntry, 140).toLowerCase();
+        if (!email || !email.includes('@')) continue;
 
-    camp.candidatesInvited = Math.max(
-      Number(camp.candidatesInvited) || 0,
-      store.invitations.filter((i: any) => i.campaignId === campaignId).length
-    );
-    camp.completionRate =
-      camp.candidatesInvited > 0
-        ? Number(((Number(camp.completed || 0) / camp.candidatesInvited) * 100).toFixed(1))
-        : 0;
+        const existing = store.invitations.find(
+          (i: any) => i.campaignId === campaignId && i.candidateEmail === email
+        );
+        if (existing) {
+          created.push(existing);
+          continue;
+        }
 
-    appendSecurityLog(store, {
-      userId: caller.userId,
-      actor: `enterprise.${caller.email || 'console'}`,
-      eventType: 'CAMPAIGN_INVITATIONS_DISPATCHED',
-      targetEntity: `enterprise_campaigns/${campaignId} (${created.length} invites)`,
-      status: 'SUCCESS',
+        const inv = {
+          id: `inv_${crypto.randomBytes(4).toString('hex')}`,
+          campaignId,
+          organizationId: camp.organizationId,
+          candidateEmail: email,
+          token: crypto.randomBytes(16).toString('hex'),
+          status: 'pending',
+          invitedAt: new Date().toISOString(),
+        };
+        store.invitations.unshift(inv);
+        created.push(inv);
+      }
+
+      camp.candidatesInvited = Math.max(
+        Number(camp.candidatesInvited) || 0,
+        store.invitations.filter((i: any) => i.campaignId === campaignId).length
+      );
+      camp.completionRate =
+        camp.candidatesInvited > 0
+          ? Number(((Number(camp.completed || 0) / camp.candidatesInvited) * 100).toFixed(1))
+          : 0;
+
+      appendSecurityLog(store, {
+        userId: caller.userId,
+        actor: `enterprise.${caller.email || 'console'}`,
+        eventType: 'CAMPAIGN_INVITATIONS_DISPATCHED',
+        targetEntity: `enterprise_campaigns/${campaignId} (${created.length} invites)`,
+        status: 'SUCCESS',
+      });
+      return { status: 200 as const, created, camp };
     });
-    writeStore(store);
-    void syncCampaignToSupabase(camp);
-    for (const inv of created) {
+
+    if ('error' in outcome) {
+      return res.status(outcome.status).json({ error: outcome.error });
+    }
+    void syncCampaignToSupabase(outcome.camp);
+    for (const inv of outcome.created) {
       void syncInvitationToSupabase(inv);
     }
 
-    return res.json({ invitations: created, campaign: camp });
+    return res.json({ invitations: outcome.created, campaign: outcome.camp });
   });
 
-  app.delete('/api/platform/invitations/:id', apiRateLimiter(30, 60000), requireAuthenticatedCaller, (req, res) => {
+  app.delete('/api/platform/invitations/:id', apiRateLimiter(30, 60000), requireAuthenticatedCaller, async (req, res) => {
     const caller = (req as any).callerAuth;
     if (!caller.isAdmin && caller.role !== 'institution_admin') {
       return res.status(403).json({ error: 'Only Institutional Admins can revoke campaign invitations.' });
     }
     const invId = sanitizeInput(req.params.id, 80);
-    const store = readStore();
-    const idx = store.invitations.findIndex((i: any) => i.id === invId);
-    if (idx < 0) {
-      return res.status(404).json({ error: 'Invitation not found.' });
-    }
-    const target = store.invitations[idx];
-    if (!caller.isAdmin && target.organizationId && !hasVerifiedOrgAdminAccess(store, caller, target.organizationId)) {
-      return res.status(403).json({ error: 'Forbidden: invitation belongs to another tenant.' });
-    }
+    const outcome = await storeManager.withMutation((store) => {
+      const idx = store.invitations.findIndex((i: any) => i.id === invId);
+      if (idx < 0) {
+        return { status: 404 as const, error: 'Invitation not found.' };
+      }
+      const target = store.invitations[idx];
+      if (!caller.isAdmin && target.organizationId && !hasVerifiedOrgAdminAccess(store, caller, target.organizationId)) {
+        return { status: 403 as const, error: 'Forbidden: invitation belongs to another tenant.' };
+      }
 
-    store.invitations.splice(idx, 1);
-    appendSecurityLog(store, {
-      userId: caller.userId,
-      actor: `enterprise.${caller.email || 'console'}`,
-      eventType: 'CAMPAIGN_INVITATION_REVOKED',
-      targetEntity: `campaign_invitations/${invId}`,
-      status: 'SUCCESS',
+      store.invitations.splice(idx, 1);
+      appendSecurityLog(store, {
+        userId: caller.userId,
+        actor: `enterprise.${caller.email || 'console'}`,
+        eventType: 'CAMPAIGN_INVITATION_REVOKED',
+        targetEntity: `campaign_invitations/${invId}`,
+        status: 'SUCCESS',
+      });
+      return { status: 200 as const };
     });
-    writeStore(store);
+    if ('error' in outcome) {
+      return res.status(outcome.status).json({ error: outcome.error });
+    }
     void deleteInvitationInSupabase(invId);
     return res.json({ revoked: true, invitationId: invId });
   });
@@ -2383,9 +2630,8 @@ export function createApp(options: CreateAppOptions = {}) {
     });
   });
 
-  app.post('/api/admin/profile', apiRateLimiter(30, 60000), requireAdminSession, (req, res) => {
+  app.post('/api/admin/profile', apiRateLimiter(30, 60000), requireAdminSession, async (req, res) => {
     const body = req.body || {};
-    const store = readStore();
     const updatedOverride = {
       fullName: sanitizeInput(body.fullName, 120) || 'CogniSacra Platform Administrator',
       country: sanitizeInput(body.country, 80) || 'South Africa',
@@ -2404,24 +2650,26 @@ export function createApp(options: CreateAppOptions = {}) {
       consentDate: body.consentDate || new Date().toISOString(),
     };
 
-    store.adminProfileOverride = updatedOverride;
-    appendSecurityLog(store, {
-      userId: 'usr_superadmin_cognisacra',
-      actor: `admin.${ADMIN_EMAIL}`,
-      eventType: 'ADMIN_PROFILE_UPDATED',
-      targetEntity: 'profiles/usr_superadmin_cognisacra',
-      status: 'SUCCESS',
+    const profile = await storeManager.withMutation((store) => {
+      store.adminProfileOverride = updatedOverride;
+      appendSecurityLog(store, {
+        userId: 'usr_superadmin_cognisacra',
+        actor: `admin.${ADMIN_EMAIL}`,
+        eventType: 'ADMIN_PROFILE_UPDATED',
+        targetEntity: 'profiles/usr_superadmin_cognisacra',
+        status: 'SUCCESS',
+      });
+      writeStore(store);
+      return buildAdminProfilePayload();
     });
-    writeStore(store);
-    res.json({ profile: buildAdminProfilePayload() });
+    res.json({ profile });
   });
 
-  app.post('/api/admin/users', apiRateLimiter(60, 60000), requireAdminSession, (req, res) => {
+  app.post('/api/admin/users', apiRateLimiter(60, 60000), requireAdminSession, async (req, res) => {
     const user = req.body;
     if (!user || !user.email || !user.fullName) {
       return res.status(400).json({ error: 'Valid user record with fullName and email is required.' });
     }
-    const store = readStore();
     const id = user.id || `usr_${crypto.randomBytes(5).toString('hex')}`;
     const normalized = {
       ...user,
@@ -2429,137 +2677,147 @@ export function createApp(options: CreateAppOptions = {}) {
       createdAt: user.createdAt || new Date().toISOString(),
     };
 
-    const idx = store.users.findIndex((u: any) => u.id === id);
-    if (idx >= 0) {
-      store.users[idx] = normalized;
-    } else {
-      store.users.unshift(normalized);
-    }
+    await storeManager.withMutation((store) => {
+      const idx = store.users.findIndex((u: any) => u.id === id);
+      if (idx >= 0) {
+        store.users[idx] = normalized;
+      } else {
+        store.users.unshift(normalized);
+      }
 
-    appendSecurityLog(store, {
-      actor: `admin.${ADMIN_EMAIL}`,
-      eventType: 'ADMIN_USER_UPSERT',
-      targetEntity: `profiles/${id} (${normalized.role})`,
-      status: 'SUCCESS',
+      appendSecurityLog(store, {
+        actor: `admin.${ADMIN_EMAIL}`,
+        eventType: 'ADMIN_USER_UPSERT',
+        targetEntity: `profiles/${id} (${normalized.role})`,
+        status: 'SUCCESS',
+      });
+
+      writeStore(store);
     });
-
-    writeStore(store);
     void syncProfileToSupabase(normalized);
     res.json({ user: normalized });
   });
 
   // Admin-only user account status management (suspension / reactivation)
-  app.post('/api/admin/users/:id/status', apiRateLimiter(30, 60000), requireAdminSession, (req, res) => {
+  app.post('/api/admin/users/:id/status', apiRateLimiter(30, 60000), requireAdminSession, async (req, res) => {
     const targetId = sanitizeInput(req.params.id, 80);
     const nextStatus = req.body?.accountStatus;
     if (!['active', 'suspended', 'erased'].includes(nextStatus)) {
       return res.status(400).json({ error: 'Valid accountStatus (active, suspended, erased) is required.' });
     }
-    const store = readStore();
-    const idx = store.users.findIndex((u: any) => u.id === targetId);
-    if (idx < 0) {
+    const updatedUser = await storeManager.withMutation((store) => {
+      const idx = store.users.findIndex((u: any) => u.id === targetId);
+      if (idx < 0) return null;
+      store.users[idx] = {
+        ...store.users[idx],
+        accountStatus: nextStatus,
+        ...(typeof req.body?.consentAccepted === 'boolean'
+          ? { consentAccepted: req.body.consentAccepted }
+          : nextStatus === 'suspended'
+            ? { consentAccepted: false }
+            : {}),
+      };
+
+      appendSecurityLog(store, {
+        userId: targetId,
+        actor: `admin.${ADMIN_EMAIL}`,
+        eventType: 'ADMIN_ACCOUNT_STATUS_CHANGED',
+        targetEntity: `profiles/${targetId} -> ${nextStatus}`,
+        status: 'SUCCESS',
+      });
+      writeStore(store);
+      return store.users[idx];
+    });
+    if (!updatedUser) {
       return res.status(404).json({ error: 'User not found.' });
     }
-    store.users[idx] = {
-      ...store.users[idx],
-      accountStatus: nextStatus,
-      ...(typeof req.body?.consentAccepted === 'boolean'
-        ? { consentAccepted: req.body.consentAccepted }
-        : nextStatus === 'suspended'
-          ? { consentAccepted: false }
-          : {}),
-    };
-
-    appendSecurityLog(store, {
-      userId: targetId,
-      actor: `admin.${ADMIN_EMAIL}`,
-      eventType: 'ADMIN_ACCOUNT_STATUS_CHANGED',
-      targetEntity: `profiles/${targetId} -> ${nextStatus}`,
-      status: 'SUCCESS',
-    });
-    writeStore(store);
-    void syncProfileToSupabase(store.users[idx]);
-    return res.json({ user: store.users[idx] });
+    void syncProfileToSupabase(updatedUser);
+    return res.json({ user: updatedUser });
   });
 
-  app.post('/api/admin/users/:id/erase', apiRateLimiter(30, 60000), requireAdminSession, (req, res) => {
-    const targetId = req.params.id;
-    const store = readStore();
-    const idx = store.users.findIndex((u: any) => u.id === targetId);
-    if (idx < 0) {
+  app.post('/api/admin/users/:id/erase', apiRateLimiter(30, 60000), requireAdminSession, async (req, res) => {
+    const targetId = sanitizeInput(req.params.id, 80);
+    const erasedUser = await storeManager.withMutation((store) => {
+      const idx = store.users.findIndex((u: any) => u.id === targetId);
+      if (idx < 0) return null;
+
+      store.users[idx] = {
+        ...store.users[idx],
+        fullName: '[REDACTED_POPIA_ERASURE]',
+        email: `erased_${targetId.slice(0, 8)}@redacted.local`,
+        extractedSkills: [],
+        consentAccepted: false,
+        accountStatus: 'erased',
+      };
+
+      store.sessionSummaries = store.sessionSummaries.map((s: any) =>
+        s.userId === targetId
+          ? { ...s, candidateName: '[REDACTED_POPIA_ERASURE]', sha256Checksum: '0000000000000000' }
+          : s
+      );
+      store.assessmentResults = store.assessmentResults.filter((r: any) => r.userId !== targetId);
+      delete store.roadmaps[targetId];
+      store.intakeRequests = store.intakeRequests.map((reqItem: any) =>
+        reqItem.type === 'erasure_request' && reqItem.userId === targetId
+          ? { ...reqItem, status: 'resolved', contactName: '[REDACTED]', contactEmail: '[REDACTED]' }
+          : reqItem
+      );
+
+      appendSecurityLog(store, {
+        actor: `admin.${ADMIN_EMAIL}`,
+        eventType: 'RIGHT_TO_ERASURE',
+        targetEntity: `profiles/${targetId} (Cascade Purged)`,
+        recordDigest: '0000000000000000',
+        statutoryBasis: 'POPIA Section 24 & GDPR Art. 17',
+        status: 'PURGED',
+      });
+
+      writeStore(store);
+      return store.users[idx];
+    });
+    if (!erasedUser) {
       return res.status(404).json({ error: 'User not found.' });
     }
-
-    store.users[idx] = {
-      ...store.users[idx],
-      fullName: '[REDACTED_POPIA_ERASURE]',
-      email: `erased_${targetId.slice(0, 8)}@redacted.local`,
-      extractedSkills: [],
-      consentAccepted: false,
-      accountStatus: 'erased',
-    };
-
-    store.sessionSummaries = store.sessionSummaries.map((s: any) =>
-      s.userId === targetId
-        ? { ...s, candidateName: '[REDACTED_POPIA_ERASURE]', sha256Checksum: '0000000000000000' }
-        : s
-    );
-    store.assessmentResults = store.assessmentResults.filter((r: any) => r.userId !== targetId);
-    delete store.roadmaps[targetId];
-    store.intakeRequests = store.intakeRequests.map((reqItem: any) =>
-      reqItem.type === 'erasure_request' && reqItem.userId === targetId
-        ? { ...reqItem, status: 'resolved', contactName: '[REDACTED]', contactEmail: '[REDACTED]' }
-        : reqItem
-    );
-
-    appendSecurityLog(store, {
-      actor: `admin.${ADMIN_EMAIL}`,
-      eventType: 'RIGHT_TO_ERASURE',
-      targetEntity: `profiles/${targetId} (Cascade Purged)`,
-      recordDigest: '0000000000000000',
-      statutoryBasis: 'POPIA Section 24 & GDPR Art. 17',
-      status: 'PURGED',
-    });
-
-    writeStore(store);
-    void syncProfileToSupabase(store.users[idx]);
+    void syncProfileToSupabase(erasedUser);
     void purgeUserFromSupabase(targetId);
-    res.json({ user: store.users[idx] });
+    res.json({ user: erasedUser });
   });
 
-  app.post('/api/admin/intake/:id/status', apiRateLimiter(40, 60000), requireAdminSession, (req, res) => {
+  app.post('/api/admin/intake/:id/status', apiRateLimiter(40, 60000), requireAdminSession, async (req, res) => {
     const intakeId = sanitizeInput(req.params.id, 80);
     const nextStatus = req.body?.status;
     if (!['new', 'in_review', 'resolved'].includes(nextStatus)) {
       return res.status(400).json({ error: 'Valid status (new, in_review, resolved) is required.' });
     }
-    const store = readStore();
-    const item = store.intakeRequests.find((r: any) => r.id === intakeId);
-    if (!item) return res.status(404).json({ error: 'Intake request not found.' });
-    item.status = nextStatus;
-    if (req.body?.paymentStatus && ['pending', 'settled', 'verified'].includes(req.body.paymentStatus)) {
-      item.paymentStatus = req.body.paymentStatus;
-    }
-    if (typeof req.body?.notes === 'string' && req.body.notes.trim()) {
-      item.notes = sanitizeInput(req.body.notes, 1000);
-    }
-    appendSecurityLog(store, {
-      actor: `admin.${ADMIN_EMAIL}`,
-      eventType: 'ADMIN_INTAKE_STATUS_UPDATED',
-      targetEntity: `intake/${item.referenceId} -> ${nextStatus}`,
-      status: 'SUCCESS',
+    const item = await storeManager.withMutation((store) => {
+      const found = store.intakeRequests.find((r: any) => r.id === intakeId);
+      if (!found) return null;
+      found.status = nextStatus;
+      if (req.body?.paymentStatus && ['pending', 'settled', 'verified'].includes(req.body.paymentStatus)) {
+        found.paymentStatus = req.body.paymentStatus;
+      }
+      if (typeof req.body?.notes === 'string' && req.body.notes.trim()) {
+        found.notes = sanitizeInput(req.body.notes, 1000);
+      }
+      appendSecurityLog(store, {
+        actor: `admin.${ADMIN_EMAIL}`,
+        eventType: 'ADMIN_INTAKE_STATUS_UPDATED',
+        targetEntity: `intake/${found.referenceId} -> ${nextStatus}`,
+        status: 'SUCCESS',
+      });
+      writeStore(store);
+      return found;
     });
-    writeStore(store);
+    if (!item) return res.status(404).json({ error: 'Intake request not found.' });
     void syncCommercialIntakeToSupabase(item);
     return res.json({ item, request: item });
   });
 
-  app.post('/api/admin/organizations', apiRateLimiter(60, 60000), requireAdminSession, (req, res) => {
+  app.post('/api/admin/organizations', apiRateLimiter(60, 60000), requireAdminSession, async (req, res) => {
     const org = req.body;
     if (!org || !org.name) {
       return res.status(400).json({ error: 'Organization name is required.' });
     }
-    const store = readStore();
     const id = org.id || `org_${crypto.randomBytes(4).toString('hex')}`;
     const normalized = {
       ...org,
@@ -2567,31 +2825,32 @@ export function createApp(options: CreateAppOptions = {}) {
       createdAt: org.createdAt || new Date().toISOString(),
     };
 
-    const idx = store.organizations.findIndex((o: any) => o.id === id);
-    if (idx >= 0) {
-      store.organizations[idx] = normalized;
-    } else {
-      store.organizations.unshift(normalized);
-    }
+    await storeManager.withMutation((store) => {
+      const idx = store.organizations.findIndex((o: any) => o.id === id);
+      if (idx >= 0) {
+        store.organizations[idx] = normalized;
+      } else {
+        store.organizations.unshift(normalized);
+      }
 
-    appendSecurityLog(store, {
-      actor: `admin.${ADMIN_EMAIL}`,
-      eventType: 'ADMIN_ORG_UPSERT',
-      targetEntity: `organizations/${normalized.slug || id}`,
-      status: 'SUCCESS',
+      appendSecurityLog(store, {
+        actor: `admin.${ADMIN_EMAIL}`,
+        eventType: 'ADMIN_ORG_UPSERT',
+        targetEntity: `organizations/${normalized.slug || id}`,
+        status: 'SUCCESS',
+      });
+
+      writeStore(store);
     });
-
-    writeStore(store);
     void syncOrganizationToSupabase(normalized);
     res.json({ organization: normalized });
   });
 
-  app.post('/api/admin/org-members', apiRateLimiter(60, 60000), requireAdminSession, (req, res) => {
+  app.post('/api/admin/org-members', apiRateLimiter(60, 60000), requireAdminSession, async (req, res) => {
     const member = req.body;
     if (!member || !member.organizationId || !member.userId) {
       return res.status(400).json({ error: 'organizationId and userId are required.' });
     }
-    const store = readStore();
     const roleInOrg = ['owner', 'admin', 'member'].includes(member.roleInOrg)
       ? member.roleInOrg
       : 'admin';
@@ -2602,95 +2861,102 @@ export function createApp(options: CreateAppOptions = {}) {
       createdAt: member.createdAt || new Date().toISOString(),
     };
 
-    store.orgMembers.unshift(normalized);
-    const targetUser = store.users.find((u: any) => u.id === member.userId);
-    if (targetUser) {
-      targetUser.organizationId = member.organizationId;
-      if (roleInOrg === 'owner' || roleInOrg === 'admin') {
-        targetUser.role = 'institution_admin';
+    const updatedTargetUser = await storeManager.withMutation((store) => {
+      store.orgMembers.unshift(normalized);
+      const targetUser = store.users.find((u: any) => u.id === member.userId);
+      if (targetUser) {
+        targetUser.organizationId = member.organizationId;
+        if (roleInOrg === 'owner' || roleInOrg === 'admin') {
+          targetUser.role = 'institution_admin';
+        }
       }
-      void syncProfileToSupabase(targetUser);
-    }
 
-    appendSecurityLog(store, {
-      actor: `admin.${ADMIN_EMAIL}`,
-      eventType: 'ORG_MEMBER_ASSIGNED',
-      targetEntity: `organizations/${member.organizationId} <- ${member.userId}`,
-      status: 'SUCCESS',
+      appendSecurityLog(store, {
+        actor: `admin.${ADMIN_EMAIL}`,
+        eventType: 'ORG_MEMBER_ASSIGNED',
+        targetEntity: `organizations/${member.organizationId} <- ${member.userId}`,
+        status: 'SUCCESS',
+      });
+
+      writeStore(store);
+      return targetUser || null;
     });
-
-    writeStore(store);
+    if (updatedTargetUser) {
+      void syncProfileToSupabase(updatedTargetUser);
+    }
     void syncOrgMemberToSupabase(normalized);
     res.json({ member: normalized });
   });
 
-  app.post('/api/admin/sections', apiRateLimiter(60, 60000), requireAdminSession, (req, res) => {
+  app.post('/api/admin/sections', apiRateLimiter(60, 60000), requireAdminSession, async (req, res) => {
     const { sections } = req.body || {};
     if (!Array.isArray(sections)) {
       return res.status(400).json({ error: 'sections array is required.' });
     }
-    const store = readStore();
-    store.customSections = sections;
-    appendSecurityLog(store, {
-      actor: `admin.${ADMIN_EMAIL}`,
-      eventType: 'ADMIN_SECTIONS_UPDATED',
-      targetEntity: 'assessment_sections',
-      status: 'SUCCESS',
+    const saved = await storeManager.withMutation((store) => {
+      store.customSections = sections;
+      appendSecurityLog(store, {
+        actor: `admin.${ADMIN_EMAIL}`,
+        eventType: 'ADMIN_SECTIONS_UPDATED',
+        targetEntity: 'assessment_sections',
+        status: 'SUCCESS',
+      });
+      writeStore(store);
+      return store.customSections;
     });
-    writeStore(store);
-    res.json({ sections: store.customSections });
+    res.json({ sections: saved });
   });
 
-  app.post('/api/admin/sections/reset', apiRateLimiter(30, 60000), requireAdminSession, (_req, res) => {
-    const store = readStore();
-    store.customSections = null;
-    appendSecurityLog(store, {
-      actor: `admin.${ADMIN_EMAIL}`,
-      eventType: 'ADMIN_SECTIONS_RESET',
-      targetEntity: 'assessment_sections',
-      status: 'SUCCESS',
+  app.post('/api/admin/sections/reset', apiRateLimiter(30, 60000), requireAdminSession, async (_req, res) => {
+    await storeManager.withMutation((store) => {
+      store.customSections = null;
+      appendSecurityLog(store, {
+        actor: `admin.${ADMIN_EMAIL}`,
+        eventType: 'ADMIN_SECTIONS_RESET',
+        targetEntity: 'assessment_sections',
+        status: 'SUCCESS',
+      });
+      writeStore(store);
     });
-    writeStore(store);
     res.json({ reset: true, sections: null });
   });
 
-  app.post('/api/admin/occupations', apiRateLimiter(60, 60000), requireAdminSession, (req, res) => {
+  app.post('/api/admin/occupations', apiRateLimiter(60, 60000), requireAdminSession, async (req, res) => {
     const occ = req.body;
     if (!occ || !occ.title || !occ.iscoCode) {
       return res.status(400).json({ error: 'Occupation title and ISCO code are required.' });
     }
-    const store = readStore();
     const id = occ.id || `occ_${crypto.randomBytes(4).toString('hex')}`;
     const normalized = { ...occ, id };
-    const idx = store.occupations.findIndex((o: any) => o.id === id);
-    if (idx >= 0) {
-      store.occupations[idx] = normalized;
-    } else {
-      store.occupations.unshift(normalized);
-    }
-    appendSecurityLog(store, {
-      actor: `admin.${ADMIN_EMAIL}`,
-      eventType: 'ADMIN_OCCUPATION_UPSERT',
-      targetEntity: `occupations/${id}`,
-      status: 'SUCCESS',
+    await storeManager.withMutation((store) => {
+      const idx = store.occupations.findIndex((o: any) => o.id === id);
+      if (idx >= 0) {
+        store.occupations[idx] = normalized;
+      } else {
+        store.occupations.unshift(normalized);
+      }
+      appendSecurityLog(store, {
+        actor: `admin.${ADMIN_EMAIL}`,
+        eventType: 'ADMIN_OCCUPATION_UPSERT',
+        targetEntity: `occupations/${id}`,
+        status: 'SUCCESS',
+      });
+      writeStore(store);
     });
-    writeStore(store);
     void syncOccupationToSupabase(normalized);
     res.json({ occupation: normalized });
   });
 
-  app.post('/api/admin/occupations/bulk', apiRateLimiter(20, 60000), requireAdminSession, (req, res) => {
+  app.post('/api/admin/occupations/bulk', apiRateLimiter(20, 60000), requireAdminSession, async (req, res) => {
     const items = Array.isArray(req.body?.occupations) ? req.body.occupations : [];
     if (items.length === 0) {
       return res.status(400).json({ error: 'A non-empty occupations array is required.' });
     }
-    const store = readStore();
-    let importedCount = 0;
     const importedRows: any[] = [];
     for (const occ of items.slice(0, 250)) {
       if (!occ?.title || !occ?.iscoCode) continue;
       const id = sanitizeInput(occ.id, 60) || `occ_${crypto.randomBytes(4).toString('hex')}`;
-      const normalized = {
+      importedRows.push({
         id,
         title: sanitizeInput(occ.title, 120),
         iscoCode: sanitizeInput(occ.iscoCode, 20),
@@ -2726,133 +2992,143 @@ export function createApp(options: CreateAppOptions = {}) {
         personalityFitPct: 0,
         cognitiveSuitabilityPct: 0,
         skillsReadinessPct: 0,
-      };
-      const idx = store.occupations.findIndex((o: any) => o.id === id);
-      if (idx >= 0) store.occupations[idx] = normalized;
-      else store.occupations.unshift(normalized);
-      importedRows.push(normalized);
-      importedCount += 1;
+      });
     }
 
-    appendSecurityLog(store, {
-      actor: `admin.${ADMIN_EMAIL}`,
-      eventType: 'ADMIN_OCCUPATIONS_BULK_IMPORT',
-      targetEntity: `occupations/batch (${importedCount} rows)`,
-      status: 'SUCCESS',
+    const allOccupations = await storeManager.withMutation((store) => {
+      for (const normalized of importedRows) {
+        const idx = store.occupations.findIndex((o: any) => o.id === normalized.id);
+        if (idx >= 0) store.occupations[idx] = normalized;
+        else store.occupations.unshift(normalized);
+      }
+
+      appendSecurityLog(store, {
+        actor: `admin.${ADMIN_EMAIL}`,
+        eventType: 'ADMIN_OCCUPATIONS_BULK_IMPORT',
+        targetEntity: `occupations/batch (${importedRows.length} rows)`,
+        status: 'SUCCESS',
+      });
+      writeStore(store);
+      return [...store.occupations];
     });
-    writeStore(store);
     for (const row of importedRows) {
       void syncOccupationToSupabase(row);
     }
-    return res.json({ importedCount, occupations: store.occupations });
+    return res.json({ importedCount: importedRows.length, occupations: allOccupations });
   });
 
-  app.delete('/api/admin/occupations/:id', apiRateLimiter(60, 60000), requireAdminSession, (req, res) => {
-    const occId = req.params.id;
-    const store = readStore();
-    store.occupations = store.occupations.filter((o: any) => o.id !== occId);
-    appendSecurityLog(store, {
-      actor: `admin.${ADMIN_EMAIL}`,
-      eventType: 'ADMIN_OCCUPATION_DELETED',
-      targetEntity: `occupations/${occId}`,
-      status: 'SUCCESS',
+  app.delete('/api/admin/occupations/:id', apiRateLimiter(60, 60000), requireAdminSession, async (req, res) => {
+    const occId = sanitizeInput(req.params.id, 80);
+    await storeManager.withMutation((store) => {
+      store.occupations = store.occupations.filter((o: any) => o.id !== occId);
+      appendSecurityLog(store, {
+        actor: `admin.${ADMIN_EMAIL}`,
+        eventType: 'ADMIN_OCCUPATION_DELETED',
+        targetEntity: `occupations/${occId}`,
+        status: 'SUCCESS',
+      });
+      writeStore(store);
     });
-    writeStore(store);
     void deleteOccupationInSupabase(occId);
     res.json({ deleted: true });
   });
 
-  app.post('/api/admin/campaigns', apiRateLimiter(60, 60000), requireAdminSession, (req, res) => {
+  app.post('/api/admin/campaigns', apiRateLimiter(60, 60000), requireAdminSession, async (req, res) => {
     const camp = req.body;
     if (!camp || !camp.name) {
       return res.status(400).json({ error: 'Campaign name is required.' });
     }
-    const store = readStore();
     const id = camp.id || `camp_${crypto.randomBytes(4).toString('hex')}`;
     const normalized = { ...camp, id };
-    const idx = store.campaigns.findIndex((c: any) => c.id === id);
-    if (idx >= 0) {
-      store.campaigns[idx] = normalized;
-    } else {
-      store.campaigns.unshift(normalized);
-    }
-    appendSecurityLog(store, {
-      actor: `admin.${ADMIN_EMAIL}`,
-      eventType: 'ADMIN_CAMPAIGN_UPSERT',
-      targetEntity: `enterprise_campaigns/${id}`,
-      status: 'SUCCESS',
+    await storeManager.withMutation((store) => {
+      const idx = store.campaigns.findIndex((c: any) => c.id === id);
+      if (idx >= 0) {
+        store.campaigns[idx] = normalized;
+      } else {
+        store.campaigns.unshift(normalized);
+      }
+      appendSecurityLog(store, {
+        actor: `admin.${ADMIN_EMAIL}`,
+        eventType: 'ADMIN_CAMPAIGN_UPSERT',
+        targetEntity: `enterprise_campaigns/${id}`,
+        status: 'SUCCESS',
+      });
+      writeStore(store);
     });
-    writeStore(store);
     void syncCampaignToSupabase(normalized);
     res.json({ campaign: normalized });
   });
 
-  app.post('/api/admin/gov-indicators', apiRateLimiter(60, 60000), requireAdminSession, (req, res) => {
+  app.post('/api/admin/gov-indicators', apiRateLimiter(60, 60000), requireAdminSession, async (req, res) => {
     const { countryCode, metrics } = req.body || {};
     const cleanCode = sanitizeInput(countryCode, 40).toLowerCase().replace(/\s+/g, '_');
     if (!cleanCode || !metrics || !metrics.countryName) {
       return res.status(400).json({ error: 'Valid countryCode and metrics.countryName are required.' });
     }
-    const store = readStore();
-    store.govIndicators[cleanCode] = metrics;
-    appendSecurityLog(store, {
-      actor: `admin.${ADMIN_EMAIL}`,
-      eventType: 'ADMIN_B2G_INDICATOR_SYNC',
-      targetEntity: `government_workforce_indicators/${cleanCode}`,
-      status: 'SUCCESS',
+    await storeManager.withMutation((store) => {
+      store.govIndicators[cleanCode] = metrics;
+      appendSecurityLog(store, {
+        actor: `admin.${ADMIN_EMAIL}`,
+        eventType: 'ADMIN_B2G_INDICATOR_SYNC',
+        targetEntity: `government_workforce_indicators/${cleanCode}`,
+        status: 'SUCCESS',
+      });
+      writeStore(store);
     });
-    writeStore(store);
     void syncGovIndicatorToSupabase(cleanCode, metrics);
     res.json({ countryCode: cleanCode, metrics });
   });
 
-  app.post('/api/admin/gov-indicators/bulk', apiRateLimiter(20, 60000), requireAdminSession, (req, res) => {
+  app.post('/api/admin/gov-indicators/bulk', apiRateLimiter(20, 60000), requireAdminSession, async (req, res) => {
     const payload = req.body?.indicators;
     if (!payload || typeof payload !== 'object') {
       return res.status(400).json({ error: 'An indicators dictionary keyed by countryCode is required.' });
     }
-    const store = readStore();
-    let importedCount = 0;
     const importedEntries: Array<[string, any]> = [];
     for (const [rawCode, metrics] of Object.entries<any>(payload)) {
       const cleanCode = sanitizeInput(rawCode, 40).toLowerCase().replace(/\s+/g, '_');
       if (!cleanCode || !metrics?.countryName) continue;
-      store.govIndicators[cleanCode] = metrics;
       importedEntries.push([cleanCode, metrics]);
-      importedCount += 1;
     }
-    appendSecurityLog(store, {
-      actor: `admin.${ADMIN_EMAIL}`,
-      eventType: 'ADMIN_B2G_BULK_IMPORT',
-      targetEntity: `government_workforce_indicators (${importedCount} countries)`,
-      status: 'SUCCESS',
+    const govIndicators = await storeManager.withMutation((store) => {
+      for (const [code, metrics] of importedEntries) {
+        store.govIndicators[code] = metrics;
+      }
+      appendSecurityLog(store, {
+        actor: `admin.${ADMIN_EMAIL}`,
+        eventType: 'ADMIN_B2G_BULK_IMPORT',
+        targetEntity: `government_workforce_indicators (${importedEntries.length} countries)`,
+        status: 'SUCCESS',
+      });
+      writeStore(store);
+      return { ...store.govIndicators };
     });
-    writeStore(store);
     for (const [code, metrics] of importedEntries) {
       void syncGovIndicatorToSupabase(code, metrics);
     }
-    return res.json({ importedCount, govIndicators: store.govIndicators });
+    return res.json({ importedCount: importedEntries.length, govIndicators });
   });
 
-  app.post('/api/admin/dif-audits', apiRateLimiter(60, 60000), requireAdminSession, (req, res) => {
+  app.post('/api/admin/dif-audits', apiRateLimiter(60, 60000), requireAdminSession, async (req, res) => {
     const audit = req.body;
     if (!audit || !audit.itemId || !audit.focalGroup) {
       return res.status(400).json({ error: 'itemId and focalGroup are required.' });
     }
-    const store = readStore();
     const normalized = {
       ...audit,
       id: audit.id || `dif_${crypto.randomBytes(4).toString('hex')}`,
       auditTimestamp: audit.auditTimestamp || new Date().toISOString(),
     };
-    store.difAudits.unshift(normalized);
-    appendSecurityLog(store, {
-      actor: `admin.${ADMIN_EMAIL}`,
-      eventType: 'DIF_CALIBRATION_AUDIT',
-      targetEntity: `assessment_questions/${audit.itemId}`,
-      status: audit.invarianceConfirmed ? 'INVARIANT' : 'REVIEW',
+    await storeManager.withMutation((store) => {
+      store.difAudits.unshift(normalized);
+      appendSecurityLog(store, {
+        actor: `admin.${ADMIN_EMAIL}`,
+        eventType: 'DIF_CALIBRATION_AUDIT',
+        targetEntity: `assessment_questions/${audit.itemId}`,
+        status: audit.invarianceConfirmed ? 'INVARIANT' : 'REVIEW',
+      });
+      writeStore(store);
     });
-    writeStore(store);
     void syncDifAuditToSupabase(normalized);
     res.json({ audit: normalized });
   });
@@ -2898,19 +3174,77 @@ export function createApp(options: CreateAppOptions = {}) {
   });
 
   app.get('/api/security/posture', apiRateLimiter(30, 60000), (_req, res) => {
+    const store = readStore();
+    const cspHeader = String(res.getHeader('Content-Security-Policy') || '');
+    const frameOptions = String(res.getHeader('X-Frame-Options') || '');
+    const noSniffHeader = String(res.getHeader('X-Content-Type-Options') || '');
+    const referrerHeader = String(res.getHeader('Referrer-Policy') || '');
+    const permissionsHeader = String(res.getHeader('Permissions-Policy') || '');
+
+    const totalAssessments = store.assessmentResults.length;
+    let verifiedAssessmentCount = 0;
+    let tamperedAssessmentCount = 0;
+    for (const record of store.assessmentResults) {
+      if (verifyAssessmentIntegrityDigest(record, subkeys.resultIntegrityKey)) {
+        verifiedAssessmentCount += 1;
+      } else {
+        tamperedAssessmentCount += 1;
+      }
+    }
+
+    let verifiedBadgeCount = 0;
+    for (const badge of store.verifiedBadges) {
+      if (verifyBadgeDigest(badge, subkeys.badgeSigningKey)) {
+        verifiedBadgeCount += 1;
+      }
+    }
+
+    const rateLimiterBackend = options.rateLimitStore
+      ? 'injected_shared_store'
+      : !process.env.VITEST && isSupabaseAdminConfigured() && process.env.RATE_LIMIT_BACKEND !== 'memory'
+        ? 'supabase_postgres_rpc'
+        : 'bounded_in_memory';
+
+    const scriptDirective =
+      cspHeader
+        .split(';')
+        .map((d) => d.trim())
+        .find((d) => d.startsWith('script-src')) || '';
+    const cspNonceActive =
+      scriptDirective.includes("'nonce-") &&
+      !scriptDirective.includes("'unsafe-inline'") &&
+      !scriptDirective.includes("'unsafe-eval'");
+    const frameAncestorsDenied = cspHeader.includes("frame-ancestors 'none'") && frameOptions === 'DENY';
+
     res.json({
-      status: 'healthy',
-      owaspTop10Postured: true,
-      encryptionInTransit: 'TLS 1.3 enforced',
-      encryptionAtRest: 'AES-256 compliant',
-      tamperDetection: 'Keyed HMAC-SHA256 deterministic assessment & credential digests verified server-side',
-      adminSessionDefense: 'HMAC-SHA256 HttpOnly cookie + Scrypt timing-safe verification',
-      headers: {
-        nosniff: true,
-        cspEnforced: true,
-        referrerPolicy: 'strict-origin-when-cross-origin',
-        permissionsPolicy: 'camera=(), microphone=(), geolocation=()',
+      postureType: 'descriptive_runtime_summary',
+      advisoryNotice:
+        'Runtime configuration and cryptographic verification summary computed from live process state; not an external third-party compliance attestation.',
+      status: tamperedAssessmentCount === 0 ? 'healthy' : 'integrity_warning',
+      runtimeChecks: {
+        cspNonceMode: cspNonceActive ? 'per_request_nonce' : 'unverified',
+        frameAncestorsPolicy: frameAncestorsDenied ? 'deny_all' : 'permissive',
+        rateLimiterBackend,
+        trustedProxyConfigured: Boolean(trustedProxyConfig),
+        trustedProxyScope: Array.isArray(trustedProxyConfig) ? trustedProxyConfig : String(trustedProxyConfig),
+        adminCredentialConfigured: isAdminCredentialConfigured(),
+        supabaseServiceRoleConfigured: isSupabaseAdminConfigured(),
+        verifiedAssessmentCount,
+        tamperedAssessmentCount,
+        totalAssessmentCount: totalAssessments,
+        verifiedBadgeCount,
       },
+      headers: {
+        nosniff: noSniffHeader === 'nosniff',
+        cspEnforced: cspHeader.length > 0,
+        cspNonceEnforced: cspNonceActive,
+        frameOptions: frameOptions || null,
+        referrerPolicy: referrerHeader || null,
+        permissionsPolicy: permissionsHeader || null,
+      },
+      tamperDetection:
+        'Keyed HMAC-SHA256 deterministic assessment & credential digests verified at read time',
+      adminSessionDefense: 'HMAC-SHA256 HttpOnly cookie + Scrypt timing-safe verification',
       timestamp: new Date().toISOString(),
     });
   });
@@ -2926,12 +3260,42 @@ export function createApp(options: CreateAppOptions = {}) {
   });
 
   app.post('/api/admin/supabase/sync', apiRateLimiter(10, 60000), requireAdminSession, async (_req, res) => {
-    const store = readStore();
-    const hydrated = await hydrateStoreFromSupabase(store);
-    if (hydrated) {
-      writeStore(store);
-    }
-    const syncReport = await syncFullStoreToSupabase(store);
+    const snapshotForHydrate = structuredClone(readStore());
+    const hydrated = await hydrateStoreFromSupabase(snapshotForHydrate);
+    const storeToSync = await storeManager.withMutation((store) => {
+      if (hydrated) {
+        const mergeArrayById = (target: any[], incoming: any[]) => {
+          const seen = new Set(target.map((item: any) => item?.id).filter(Boolean));
+          for (const item of incoming) {
+            if (item?.id && !seen.has(item.id)) {
+              target.push(item);
+              seen.add(item.id);
+            }
+          }
+        };
+        mergeArrayById(store.users, snapshotForHydrate.users || []);
+        mergeArrayById(store.organizations, snapshotForHydrate.organizations || []);
+        mergeArrayById(store.orgMembers, snapshotForHydrate.orgMembers || []);
+        mergeArrayById(store.occupations, snapshotForHydrate.occupations || []);
+        mergeArrayById(store.campaigns, snapshotForHydrate.campaigns || []);
+        mergeArrayById(store.invitations, snapshotForHydrate.invitations || []);
+        mergeArrayById(store.intakeRequests, snapshotForHydrate.intakeRequests || []);
+        mergeArrayById(store.assessmentResults, snapshotForHydrate.assessmentResults || []);
+        mergeArrayById(store.sessionSummaries, snapshotForHydrate.sessionSummaries || []);
+        mergeArrayById(store.difAudits, snapshotForHydrate.difAudits || []);
+        mergeArrayById(store.verifiedBadges, snapshotForHydrate.verifiedBadges || []);
+        mergeArrayById(
+          (store.tremendousPayoutLedger ||= []),
+          snapshotForHydrate.tremendousPayoutLedger || []
+        );
+        if (!store.customSections && snapshotForHydrate.customSections) {
+          store.customSections = snapshotForHydrate.customSections;
+        }
+        writeStore(store);
+      }
+      return structuredClone(store);
+    });
+    const syncReport = await syncFullStoreToSupabase(storeToSync);
     const bridge = await verifySupabaseAdminBridge();
     return res.status(syncReport.configured ? 200 : 400).json({
       ...syncReport,
@@ -2949,7 +3313,7 @@ export function createApp(options: CreateAppOptions = {}) {
     '/api/commercial/institutional-checkout',
     apiRateLimiter(15, 60000),
     requireAuthenticatedCaller,
-    (req, res) => {
+    async (req, res) => {
       const caller = (req as any).callerAuth;
       const institutionName = sanitizeInput(req.body?.institutionName, 120);
       const billingEmail = sanitizeInput(req.body?.billingEmail || caller.email, 120).toLowerCase();
@@ -2985,69 +3349,72 @@ export function createApp(options: CreateAppOptions = {}) {
           .slice(0, 60) || `org-${crypto.randomBytes(3).toString('hex')}`;
       const domain = billingEmail.split('@')[1] || '';
 
-      const store = readStore();
-      let org = store.organizations.find(
-        (o: any) => o.slug === slug || (o.name && String(o.name).toLowerCase() === institutionName.toLowerCase())
-      );
-
-      // NEVER verify or expand seats on checkout creation — wait for verified gateway confirmation
-      if (!org) {
-        org = {
-          id: `org_${crypto.randomBytes(4).toString('hex')}`,
-          name: institutionName,
-          type: 'University',
-          slug,
-          domain,
-          country: currency === 'KES' ? 'Kenya' : currency === 'NGN' ? 'Nigeria' : 'South Africa',
-          city: '',
-          verified: false,
-          licenseTier: 'Pending Verification',
-          maxCohortSeats: 0,
-          activeCohortSeats: 0,
-          createdAt: new Date().toISOString(),
-        };
-        store.organizations.unshift(org);
-      }
-
       const transactionId = `VTG-TX-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
       const invoiceNumber = `INV-${new Date().getFullYear()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
       const issuedAt = new Date().toISOString();
 
-      const invoiceRecord = {
-        id: `in_${crypto.randomBytes(4).toString('hex')}`,
-        type: 'b2b_invoice',
-        referenceId: transactionId,
-        invoiceNumber,
-        organizationId: org.id,
-        title: `${institutionName} — ${plan.licenseTier}`,
-        contactName: billingEmail.split('@')[0],
-        contactEmail: billingEmail,
-        organizationName: institutionName,
-        country: org.country,
-        volumeOrTier: `${plan.maxSeats.toLocaleString()} seats`,
-        pendingMaxSeats: plan.maxSeats,
-        pendingLicenseTier: plan.licenseTier,
-        amount: expectedAmount,
-        expectedAmountUsd,
-        currency,
-        paymentMethod: method || 'eft',
-        paymentStatus: 'pending',
-        status: 'in_review',
-        tremendousInvoiceId: tremendousInvoiceId || null,
-        userId: caller.userId || null,
-        notes: `Invoice ${invoiceNumber} issued for ${plan.maxSeats.toLocaleString()} annual cohort seats (awaiting payment gateway confirmation).`,
-        createdAt: issuedAt,
-      };
-      store.intakeRequests.unshift(invoiceRecord);
+      const { org, invoiceRecord } = await storeManager.withMutation((store) => {
+        let foundOrg = store.organizations.find(
+          (o: any) => o.slug === slug || (o.name && String(o.name).toLowerCase() === institutionName.toLowerCase())
+        );
 
-      appendSecurityLog(store, {
-        userId: caller.userId,
-        actor: `billing.${billingEmail}`,
-        eventType: 'COMMERCIAL_CHECKOUT_INITIATED',
-        targetEntity: `organizations/${org.id} (${transactionId}, ${method || 'checkout'})`,
-        status: 'PENDING_GATEWAY',
+        // NEVER verify or expand seats on checkout creation — wait for verified gateway confirmation
+        if (!foundOrg) {
+          foundOrg = {
+            id: `org_${crypto.randomBytes(4).toString('hex')}`,
+            name: institutionName,
+            type: 'University',
+            slug,
+            domain,
+            country: currency === 'KES' ? 'Kenya' : currency === 'NGN' ? 'Nigeria' : 'South Africa',
+            city: '',
+            verified: false,
+            licenseTier: 'Pending Verification',
+            maxCohortSeats: 0,
+            activeCohortSeats: 0,
+            createdAt: issuedAt,
+          };
+          store.organizations.unshift(foundOrg);
+        }
+
+        const inv = {
+          id: `in_${crypto.randomBytes(4).toString('hex')}`,
+          type: 'b2b_invoice',
+          referenceId: transactionId,
+          invoiceNumber,
+          organizationId: foundOrg.id,
+          title: `${institutionName} — ${plan.licenseTier}`,
+          contactName: billingEmail.split('@')[0],
+          contactEmail: billingEmail,
+          organizationName: institutionName,
+          country: foundOrg.country,
+          volumeOrTier: `${plan.maxSeats.toLocaleString()} seats`,
+          pendingMaxSeats: plan.maxSeats,
+          pendingLicenseTier: plan.licenseTier,
+          amount: expectedAmount,
+          expectedAmountUsd,
+          currency,
+          paymentMethod: method || 'eft',
+          paymentStatus: 'pending',
+          status: 'in_review',
+          tremendousInvoiceId: tremendousInvoiceId || null,
+          userId: caller.userId || null,
+          notes: `Invoice ${invoiceNumber} issued for ${plan.maxSeats.toLocaleString()} annual cohort seats (awaiting payment gateway confirmation).`,
+          createdAt: issuedAt,
+        };
+        store.intakeRequests.unshift(inv);
+
+        appendSecurityLog(store, {
+          userId: caller.userId,
+          actor: `billing.${billingEmail}`,
+          eventType: 'COMMERCIAL_CHECKOUT_INITIATED',
+          targetEntity: `organizations/${foundOrg.id} (${transactionId}, ${method || 'checkout'})`,
+          status: 'PENDING_GATEWAY',
+        });
+        writeStore(store);
+        return { org: foundOrg, invoiceRecord: inv };
       });
-      writeStore(store);
+
       void syncOrganizationToSupabase(org);
       void syncCommercialIntakeToSupabase(invoiceRecord);
 
@@ -3128,7 +3495,7 @@ export function createApp(options: CreateAppOptions = {}) {
   }
 
   // Server-to-server gateway webhook endpoint (HMAC-SHA256 verified against raw body)
-  app.post('/api/commercial/gateway-webhook', apiRateLimiter(60, 60000), (req, res) => {
+  app.post('/api/commercial/gateway-webhook', apiRateLimiter(60, 60000), async (req, res) => {
     const webhookSecret = (
       options.paymentWebhookSecret !== undefined
         ? options.paymentWebhookSecret
@@ -3162,7 +3529,10 @@ export function createApp(options: CreateAppOptions = {}) {
     );
     const eventStatus = sanitizeInput(payload.status || payload.event || payload.data?.status, 40).toLowerCase();
     const paidAmount = Number(payload.paidAmount ?? payload.amount ?? payload.data?.amount);
-    const paidCurrency = sanitizeInput(payload.currency || payload.currency_code || payload.data?.currency, 10).toUpperCase();
+    const paidCurrency = sanitizeInput(
+      payload.currency || payload.currency_code || payload.currencyCode || payload.data?.currency || payload.data?.currency_code,
+      10
+    ).toUpperCase();
     const gatewayRef =
       sanitizeInput(payload.gatewayReference || payload.settlementId || payload.id, 80) ||
       `GW-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
@@ -3175,55 +3545,68 @@ export function createApp(options: CreateAppOptions = {}) {
       return res.status(200).json({ ignored: true, reason: `Non-settlement status: ${eventStatus}` });
     }
 
-    const store = readStore();
-    const inv = store.intakeRequests.find(
-      (r: any) => r.type === 'b2b_invoice' && r.referenceId === transactionId
-    );
-    if (!inv) {
-      return res.status(404).json({ error: 'Invoice transaction not found.' });
-    }
+    const outcome = await storeManager.withMutation((store) => {
+      const inv = store.intakeRequests.find(
+        (r: any) => r.type === 'b2b_invoice' && r.referenceId === transactionId
+      );
+      if (!inv) {
+        return { kind: 'not_found' as const };
+      }
 
-    if (inv.paymentStatus === 'verified') {
-      return res.json({ settled: true, idempotent: true, transactionId, paymentStatus: inv.paymentStatus });
-    }
+      if (inv.paymentStatus === 'verified') {
+        return { kind: 'idempotent' as const, paymentStatus: inv.paymentStatus };
+      }
 
-    const expectedCurrency = String(inv.currency || 'USD').toUpperCase();
-    const expectedAmount = Number(inv.amount || 0);
-    if (
-      !Number.isFinite(paidAmount) ||
-      paidAmount + 0.001 < expectedAmount ||
-      (paidCurrency && paidCurrency !== expectedCurrency)
-    ) {
+      const expectedCurrency = String(inv.currency || 'USD').toUpperCase();
+      const expectedAmount = Number(inv.amount || 0);
+      if (
+        !paidCurrency ||
+        paidCurrency !== expectedCurrency ||
+        !Number.isFinite(paidAmount) ||
+        Math.abs(paidAmount - expectedAmount) > 0.01
+      ) {
+        appendSecurityLog(store, {
+          userId: inv.userId || undefined,
+          actor: 'gateway.webhook',
+          eventType: 'COMMERCIAL_PAYMENT_MISMATCH',
+          targetEntity: `invoices/${transactionId}`,
+          status: 'REJECTED',
+        });
+        writeStore(store);
+        return { kind: 'mismatch' as const };
+      }
+
+      const org = activateOrganizationFromSettledInvoice(store, inv, gatewayRef);
       appendSecurityLog(store, {
         userId: inv.userId || undefined,
         actor: 'gateway.webhook',
-        eventType: 'COMMERCIAL_PAYMENT_MISMATCH',
-        targetEntity: `invoices/${transactionId}`,
-        status: 'REJECTED',
+        eventType: 'COMMERCIAL_PAYMENT_VERIFIED',
+        targetEntity: `invoices/${transactionId} (${gatewayRef})`,
+        status: 'VERIFIED',
       });
       writeStore(store);
+      return { kind: 'settled' as const, inv, org };
+    });
+
+    if (outcome.kind === 'not_found') {
+      return res.status(404).json({ error: 'Invoice transaction not found.' });
+    }
+    if (outcome.kind === 'idempotent') {
+      return res.json({ settled: true, idempotent: true, transactionId, paymentStatus: outcome.paymentStatus });
+    }
+    if (outcome.kind === 'mismatch') {
       return res.status(422).json({
         error: 'Gateway payment amount or currency does not match server invoice.',
       });
     }
 
-    const org = activateOrganizationFromSettledInvoice(store, inv, gatewayRef);
-    appendSecurityLog(store, {
-      userId: inv.userId || undefined,
-      actor: 'gateway.webhook',
-      eventType: 'COMMERCIAL_PAYMENT_VERIFIED',
-      targetEntity: `invoices/${transactionId} (${gatewayRef})`,
-      status: 'VERIFIED',
-    });
-    writeStore(store);
-    void syncCommercialIntakeToSupabase(inv);
-
+    void syncCommercialIntakeToSupabase(outcome.inv);
     return res.json({
       settled: true,
       transactionId,
-      paymentStatus: inv.paymentStatus,
-      organizationVerified: Boolean(org?.verified),
-      maxCohortSeats: org?.maxCohortSeats || 0,
+      paymentStatus: outcome.inv.paymentStatus,
+      organizationVerified: Boolean(outcome.org?.verified),
+      maxCohortSeats: outcome.org?.maxCohortSeats || 0,
     });
   });
 
@@ -3239,26 +3622,57 @@ export function createApp(options: CreateAppOptions = {}) {
         return res.status(400).json({ error: 'transactionId is required.' });
       }
 
-      const store = readStore();
-      const inv = store.intakeRequests.find(
+      const snapshot = readStore();
+      const invSnapshot = snapshot.intakeRequests.find(
         (r: any) => r.type === 'b2b_invoice' && r.referenceId === transactionId
       );
-      if (!inv) {
+      if (!invSnapshot) {
         return res.status(404).json({ error: 'Invoice transaction not found.' });
       }
 
       const isOwnerOrAdmin =
         caller.isAdmin ||
-        (inv.userId && caller.userId === inv.userId) ||
-        (caller.email && inv.contactEmail && caller.email.toLowerCase() === String(inv.contactEmail).toLowerCase());
+        (invSnapshot.userId && caller.userId === invSnapshot.userId) ||
+        (caller.email &&
+          invSnapshot.contactEmail &&
+          caller.email.toLowerCase() === String(invSnapshot.contactEmail).toLowerCase());
       if (!isOwnerOrAdmin) {
         return res.status(403).json({ error: 'Forbidden: cannot query another tenant invoice status.' });
       }
 
-      // If linked to an upstream Tremendous invoice and still pending, verify status server-to-server
-      if (inv.paymentStatus !== 'verified' && inv.tremendousInvoiceId) {
-        const upstream = await fetchTremendousInvoiceStatus(inv.tremendousInvoiceId);
-        if (upstream.paid && Number(upstream.amount || 0) >= Number(inv.expectedAmountUsd || 0)) {
+      // Query upstream payment gateway OUTSIDE store mutation lock
+      const invoiceFetcher = options.tremendousInvoiceFetcher || fetchTremendousInvoiceStatus;
+      let upstreamResult: Awaited<ReturnType<typeof fetchTremendousInvoiceStatus>> | null = null;
+      if (invSnapshot.paymentStatus !== 'verified' && invSnapshot.tremendousInvoiceId) {
+        upstreamResult = await invoiceFetcher(invSnapshot.tremendousInvoiceId);
+      }
+
+      const result = await storeManager.withMutation((store) => {
+        const inv = store.intakeRequests.find(
+          (r: any) => r.type === 'b2b_invoice' && r.referenceId === transactionId
+        );
+        if (!inv) return { kind: 'not_found' as const };
+
+        if (inv.paymentStatus !== 'verified' && inv.tremendousInvoiceId && upstreamResult?.paid) {
+          const expectedCurrency = String(inv.currency || 'USD').toUpperCase();
+          const expectedAmount = Number(inv.amount || 0);
+          const upstreamCurrency = String(upstreamResult.currencyCode || '').toUpperCase();
+          const upstreamAmount = Number(upstreamResult.amount);
+          const currencyMatches = Boolean(upstreamCurrency) && upstreamCurrency === expectedCurrency;
+          const amountMatches = Number.isFinite(upstreamAmount) && Math.abs(upstreamAmount - expectedAmount) <= 0.01;
+
+          if (!currencyMatches || !amountMatches) {
+            appendSecurityLog(store, {
+              userId: caller.userId,
+              actor: 'gateway.tremendous',
+              eventType: 'COMMERCIAL_PAYMENT_MISMATCH',
+              targetEntity: `invoices/${transactionId}`,
+              status: 'REJECTED',
+            });
+            writeStore(store);
+            return { kind: 'mismatch' as const };
+          }
+
           const org = activateOrganizationFromSettledInvoice(
             store,
             inv,
@@ -3272,23 +3686,38 @@ export function createApp(options: CreateAppOptions = {}) {
             status: 'VERIFIED',
           });
           writeStore(store);
-          void syncCommercialIntakeToSupabase(inv);
-          return res.json({
-            verified: true,
-            transactionId,
-            paymentStatus: inv.paymentStatus,
-            organizationVerified: Boolean(org?.verified),
-          });
+          return { kind: 'verified_now' as const, inv, org };
         }
+
+        const org = store.organizations.find((o: any) => o.id === inv.organizationId);
+        return { kind: 'status' as const, inv, org };
+      });
+
+      if (result.kind === 'not_found') {
+        return res.status(404).json({ error: 'Invoice transaction not found.' });
+      }
+      if (result.kind === 'mismatch') {
+        return res.status(422).json({
+          verified: false,
+          error: 'Gateway invoice payment amount or currency does not match server invoice.',
+        });
+      }
+      if (result.kind === 'verified_now') {
+        void syncCommercialIntakeToSupabase(result.inv);
+        return res.json({
+          verified: true,
+          transactionId,
+          paymentStatus: result.inv.paymentStatus,
+          organizationVerified: Boolean(result.org?.verified),
+        });
       }
 
-      const org = store.organizations.find((o: any) => o.id === inv.organizationId);
-      const isAlreadySettled = inv.paymentStatus === 'verified';
+      const isAlreadySettled = result.inv.paymentStatus === 'verified';
       return res.json({
         verified: isAlreadySettled,
         transactionId,
-        paymentStatus: inv.paymentStatus,
-        organizationVerified: Boolean(org?.verified),
+        paymentStatus: result.inv.paymentStatus,
+        organizationVerified: Boolean(result.org?.verified),
         message: isAlreadySettled
           ? 'Payment confirmed by gateway.'
           : 'Awaiting verified payment gateway webhook confirmation.',
@@ -3309,7 +3738,7 @@ export function createApp(options: CreateAppOptions = {}) {
     return res.json({ intakeRequests: list.slice(0, 100) });
   });
 
-  app.post('/api/commercial/government-consultation', apiRateLimiter(15, 60000), (req, res) => {
+  app.post('/api/commercial/government-consultation', apiRateLimiter(15, 60000), async (req, res) => {
     const officialName = sanitizeInput(req.body?.officialName, 100);
     const ministryOrAgency = sanitizeInput(req.body?.ministryOrAgency, 120);
     const governmentEmail = sanitizeInput(req.body?.governmentEmail, 120).toLowerCase();
@@ -3320,7 +3749,6 @@ export function createApp(options: CreateAppOptions = {}) {
       return res.status(400).json({ error: 'Official name, agency, and valid government email are required.' });
     }
 
-    const store = readStore();
     const referenceId = `GOV-REQ-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
     const loggedAt = new Date().toISOString();
     const caller = extractCallerAuth(req);
@@ -3340,17 +3768,19 @@ export function createApp(options: CreateAppOptions = {}) {
       notes: scope || 'National youth/TVET labour intelligence consultation request.',
       createdAt: loggedAt,
     };
-    store.intakeRequests.unshift(govIntake);
 
-    appendSecurityLog(store, {
-      userId: caller.userId,
-      actor: `gov.${governmentEmail}`,
-      eventType: 'GOV_CONSULTATION_REQUEST',
-      targetEntity: `${ministryOrAgency} (${country || 'Unspecified'}) [${referenceId}]`,
-      statutoryBasis: 'B2G Sovereign Intake Protocol',
-      status: 'LOGGED',
+    await storeManager.withMutation((store) => {
+      store.intakeRequests.unshift(govIntake);
+      appendSecurityLog(store, {
+        userId: caller.userId,
+        actor: `gov.${governmentEmail}`,
+        eventType: 'GOV_CONSULTATION_REQUEST',
+        targetEntity: `${ministryOrAgency} (${country || 'Unspecified'}) [${referenceId}]`,
+        statutoryBasis: 'B2G Sovereign Intake Protocol',
+        status: 'LOGGED',
+      });
+      writeStore(store);
     });
-    writeStore(store);
     void syncCommercialIntakeToSupabase(govIntake);
 
     return res.json({
@@ -3363,7 +3793,7 @@ export function createApp(options: CreateAppOptions = {}) {
     });
   });
 
-  app.post('/api/commercial/rfp', apiRateLimiter(15, 60000), (req, res) => {
+  app.post('/api/commercial/rfp', apiRateLimiter(15, 60000), async (req, res) => {
     const contactName = sanitizeInput(req.body?.contactName, 100);
     const organizationName = sanitizeInput(req.body?.organizationName, 140);
     const workEmail = sanitizeInput(req.body?.workEmail, 120).toLowerCase();
@@ -3373,7 +3803,6 @@ export function createApp(options: CreateAppOptions = {}) {
       return res.status(400).json({ error: 'Contact name, institution name, and valid work email are required.' });
     }
 
-    const store = readStore();
     const referenceId = `RFP-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
     const loggedAt = new Date().toISOString();
     const caller = extractCallerAuth(req);
@@ -3392,17 +3821,19 @@ export function createApp(options: CreateAppOptions = {}) {
       notes: 'Enterprise licensing RFP submission.',
       createdAt: loggedAt,
     };
-    store.intakeRequests.unshift(rfpIntake);
 
-    appendSecurityLog(store, {
-      userId: caller.userId,
-      actor: `b2b.${workEmail}`,
-      eventType: 'B2B_RFP_REQUEST',
-      targetEntity: `${organizationName} (${candidateVolume || 'Standard Cohort'}) [${referenceId}]`,
-      statutoryBasis: 'Enterprise Licensing Procurement',
-      status: 'LOGGED',
+    await storeManager.withMutation((store) => {
+      store.intakeRequests.unshift(rfpIntake);
+      appendSecurityLog(store, {
+        userId: caller.userId,
+        actor: `b2b.${workEmail}`,
+        eventType: 'B2B_RFP_REQUEST',
+        targetEntity: `${organizationName} (${candidateVolume || 'Standard Cohort'}) [${referenceId}]`,
+        statutoryBasis: 'Enterprise Licensing Procurement',
+        status: 'LOGGED',
+      });
+      writeStore(store);
     });
-    writeStore(store);
     void syncCommercialIntakeToSupabase(rfpIntake);
 
     return res.json({
@@ -3935,29 +4366,30 @@ Requirements:
           updatedAt: nowIso,
         };
 
-        const freshStore = readStore();
-        if (!Array.isArray(freshStore.mockInterviewSessions)) {
-          freshStore.mockInterviewSessions = [];
-        }
-        freshStore.mockInterviewSessions.unshift(sessionRecord);
+        await storeManager.withMutation((freshStore) => {
+          if (!Array.isArray(freshStore.mockInterviewSessions)) {
+            freshStore.mockInterviewSessions = [];
+          }
+          freshStore.mockInterviewSessions.unshift(sessionRecord);
 
-        // Keep up to 20 most recent sessions per user to keep store lean
-        let callerCount = 0;
-        freshStore.mockInterviewSessions = freshStore.mockInterviewSessions.filter((s: any) => {
-          if (s.userId !== caller.userId) return true;
-          callerCount += 1;
-          return callerCount <= 20;
-        });
+          // Keep up to 20 most recent sessions per user to keep store lean
+          let callerCount = 0;
+          freshStore.mockInterviewSessions = freshStore.mockInterviewSessions.filter((s: any) => {
+            if (s.userId !== caller.userId) return true;
+            callerCount += 1;
+            return callerCount <= 20;
+          });
 
-        appendSecurityLog(freshStore, {
-          userId: caller.userId,
-          actor: caller.email,
-          eventType: 'MOCK_INTERVIEW_SESSION_STARTED',
-          targetEntity: `${careerTitle} (${sessionRecord.id})`,
-          statutoryBasis: 'Candidate Career Development & AI Coaching',
-          status: 'CREATED',
+          appendSecurityLog(freshStore, {
+            userId: caller.userId,
+            actor: caller.email,
+            eventType: 'MOCK_INTERVIEW_SESSION_STARTED',
+            targetEntity: `${careerTitle} (${sessionRecord.id})`,
+            statutoryBasis: 'Candidate Career Development & AI Coaching',
+            status: 'CREATED',
+          });
+          writeStore(freshStore);
         });
-        writeStore(freshStore);
 
         return res.status(201).json({ session: sessionRecord });
       } catch (error: any) {
@@ -4144,26 +4576,30 @@ Scoring Rules:
           evaluatedAt: new Date().toISOString(),
         };
 
-        const freshStore = readStore();
-        const targetSession = (freshStore.mockInterviewSessions || []).find(
-          (s: any) => s.id === sessionId && s.userId === caller.userId
-        );
+        const targetSession = await storeManager.withMutation((freshStore) => {
+          const found = (freshStore.mockInterviewSessions || []).find(
+            (s: any) => s.id === sessionId && s.userId === caller.userId
+          );
+          if (!found) return null;
+
+          if (!found.answers || typeof found.answers !== 'object') {
+            found.answers = {};
+          }
+          found.answers[questionId] = evaluation;
+          const scores = Object.values(found.answers)
+            .map((a: any) => Number(a?.overallScore))
+            .filter((n) => Number.isFinite(n));
+          found.averageScore =
+            scores.length > 0 ? Math.round(scores.reduce((acc, s) => acc + s, 0) / scores.length) : null;
+          found.updatedAt = new Date().toISOString();
+
+          writeStore(freshStore);
+          return found;
+        });
         if (!targetSession) {
           return res.status(404).json({ error: 'Mock interview session not found.' });
         }
 
-        if (!targetSession.answers || typeof targetSession.answers !== 'object') {
-          targetSession.answers = {};
-        }
-        targetSession.answers[questionId] = evaluation;
-        const scores = Object.values(targetSession.answers)
-          .map((a: any) => Number(a?.overallScore))
-          .filter((n) => Number.isFinite(n));
-        targetSession.averageScore =
-          scores.length > 0 ? Math.round(scores.reduce((acc, s) => acc + s, 0) / scores.length) : null;
-        targetSession.updatedAt = new Date().toISOString();
-
-        writeStore(freshStore);
         return res.json({ evaluation, session: targetSession });
       } catch (error: any) {
         console.error('Error evaluating mock interview answer:', error?.message || error);
@@ -4330,16 +4766,19 @@ Requirements:
           generatedAt: new Date().toISOString(),
         };
 
-        const freshStore = readStore();
-        const targetSession = (freshStore.mockInterviewSessions || []).find(
-          (s: any) => s.id === sessionId && s.userId === caller.userId
-        );
+        const targetSession = await storeManager.withMutation((freshStore) => {
+          const found = (freshStore.mockInterviewSessions || []).find(
+            (s: any) => s.id === sessionId && s.userId === caller.userId
+          );
+          if (!found) return null;
+          found.debrief = debrief;
+          found.updatedAt = new Date().toISOString();
+          writeStore(freshStore);
+          return found;
+        });
         if (!targetSession) {
           return res.status(404).json({ error: 'Mock interview session not found.' });
         }
-        targetSession.debrief = debrief;
-        targetSession.updatedAt = new Date().toISOString();
-        writeStore(freshStore);
 
         return res.json({ debrief, session: targetSession });
       } catch (error: any) {
@@ -4628,21 +5067,23 @@ Constraints:
           enginesUsed,
         };
 
-        store.verifiedBadges.unshift(badgeRecord);
-        if (store.verifiedBadges.length > 500) {
-          store.verifiedBadges = store.verifiedBadges.slice(0, 500);
-        }
+        await storeManager.withMutation((freshStore) => {
+          freshStore.verifiedBadges.unshift(badgeRecord);
+          if (freshStore.verifiedBadges.length > 500) {
+            freshStore.verifiedBadges = freshStore.verifiedBadges.slice(0, 500);
+          }
 
-        appendSecurityLog(store, {
-          userId: caller.userId,
-          actor: candidateName,
-          eventType: 'VANTAGE_SUCCESS_BADGE_ISSUED',
-          targetEntity: `badges/${verificationId} (${hollandCode})`,
-          recordDigest: digest.slice(0, 16),
-          statutoryBasis: 'Cryptographic Credential Verification',
-          status: 'VERIFIED',
+          appendSecurityLog(freshStore, {
+            userId: caller.userId,
+            actor: candidateName,
+            eventType: 'VANTAGE_SUCCESS_BADGE_ISSUED',
+            targetEntity: `badges/${verificationId} (${hollandCode})`,
+            recordDigest: digest.slice(0, 16),
+            statutoryBasis: 'Cryptographic Credential Verification',
+            status: 'VERIFIED',
+          });
+          writeStore(freshStore);
         });
-        writeStore(store);
         void syncVerifiedBadgeToSupabase(badgeRecord);
 
         const { ownerEmail: _omitEmail, ...publicBadge } = badgeRecord;
@@ -4732,6 +5173,13 @@ Constraints:
       requireAuthenticatedCaller,
       readStore,
       writeStore,
+      withMutation: (fn) => storeManager.withMutation(fn),
+      hasVerifiedOrgAdminAccess,
+      currencyRates: CURRENCY_RATES,
+      onPayoutLedgerChanged: (entry) => {
+        void syncTremendousPayoutToSupabase(entry);
+      },
+      executeRequest: options.tremendousExecuteRequest,
       appendSecurityLog,
       sanitizeInput,
     })
@@ -4744,6 +5192,9 @@ Constraints:
       requireAuthenticatedCaller,
       readStore,
       writeStore,
+      withMutation: (fn) => storeManager.withMutation(fn),
+      hasVerifiedOrgAdminAccess,
+      executeRequest: options.visaExecuteRequest,
       appendSecurityLog,
       sanitizeInput,
       onVisaTxRecorded: (tx) => {
@@ -4891,7 +5342,8 @@ export async function startServer() {
           transformed,
           req.path,
           searchStr,
-          getRequestOrigin(req)
+          getRequestOrigin(req),
+          (res.locals as any).cspNonce
         );
         res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(injected);
       } catch (err) {
@@ -4912,7 +5364,8 @@ export async function startServer() {
         distIndex,
         req.path,
         searchStr,
-        getRequestOrigin(req)
+        getRequestOrigin(req),
+        (res.locals as any).cspNonce
       );
       res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).send(injected);
     });

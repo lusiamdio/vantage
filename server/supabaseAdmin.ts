@@ -415,19 +415,82 @@ export async function syncCommercialIntakeToSupabase(item: any): Promise<boolean
         contact_name: String(item.contactName || 'Unknown'),
         contact_email: String(item.contactEmail || 'noreply@vantage.local').toLowerCase(),
         organization_name: String(item.organizationName || 'Independent'),
+        organization_id: item.organizationId ? toDeterministicUuid(item.organizationId) : null,
         country: item.country || null,
         volume_or_tier: item.volumeOrTier || null,
+        pending_max_seats: Number.isFinite(Number(item.pendingMaxSeats)) ? Number(item.pendingMaxSeats) : null,
+        pending_license_tier: item.pendingLicenseTier || null,
         amount: Number.isFinite(Number(item.amount)) ? Number(item.amount) : null,
+        expected_amount_usd: Number.isFinite(Number(item.expectedAmountUsd))
+          ? Number(item.expectedAmountUsd)
+          : null,
         currency: item.currency || null,
         payment_method: item.paymentMethod || null,
         payment_status: item.paymentStatus || 'pending',
         status: item.status || 'new',
+        tremendous_invoice_id: item.tremendousInvoiceId || null,
+        gateway_settlement_id: item.gatewaySettlementId || null,
+        settled_at: item.settledAt || null,
         user_id: isValidUuid(item.userId) ? item.userId : null,
         notes: item.notes || null,
       },
       { onConflict: 'reference_id' }
     );
   });
+}
+
+export async function syncTremendousPayoutToSupabase(entry: any): Promise<boolean> {
+  if (!entry || !entry.correlationId) return false;
+  return safeSync('tremendous_payout_ledger', async (client) => {
+    const validStatus = ['reserved', 'disbursed', 'canceled', 'failed'].includes(entry.status)
+      ? entry.status
+      : 'reserved';
+    return await client.from('tremendous_payout_ledger').upsert(
+      {
+        id: toDeterministicUuid(entry.id || entry.correlationId),
+        organization_id: entry.organizationId ? toDeterministicUuid(entry.organizationId) : null,
+        invoice_reference_id: entry.invoiceReferenceId || null,
+        tremendous_order_id: entry.tremendousOrderId || null,
+        tremendous_reward_id: entry.tremendousRewardId || null,
+        recipient_email: String(entry.recipientEmail || '').toLowerCase(),
+        recipient_name: String(entry.recipientName || 'Candidate'),
+        amount: Math.max(0.01, Number(entry.amount) || 0.01),
+        currency_code: String(entry.currencyCode || 'USD').toUpperCase(),
+        amount_usd: Math.max(0.01, Number(entry.amountUsd) || 0.01),
+        status: validStatus,
+        correlation_id: String(entry.correlationId),
+        actor_user_id: isValidUuid(entry.actorUserId) ? entry.actorUserId : null,
+        actor_email: entry.actorEmail ? String(entry.actorEmail).toLowerCase() : null,
+      },
+      { onConflict: 'correlation_id' }
+    );
+  });
+}
+
+export async function consumeSharedRateLimitInSupabase(
+  bucketKey: string,
+  maxRequests: number,
+  windowMs: number
+): Promise<{ allowed: boolean; remaining: number; retryAfterSeconds: number } | null> {
+  const client = getSupabaseAdminClient();
+  if (!client) return null;
+  try {
+    const { data, error } = await client.rpc('consume_rate_limit', {
+      p_bucket_key: bucketKey,
+      p_max_requests: maxRequests,
+      p_window_ms: windowMs,
+    });
+    if (error || !data) return null;
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!row || typeof row.allowed !== 'boolean') return null;
+    return {
+      allowed: row.allowed,
+      remaining: Number(row.remaining ?? 0),
+      retryAfterSeconds: Number(row.retry_after_seconds ?? 0),
+    };
+  } catch {
+    return null;
+  }
 }
 
 export async function syncVerifiedBadgeToSupabase(badge: any): Promise<boolean> {
@@ -797,6 +860,9 @@ export async function syncFullStoreToSupabase(store: any): Promise<{
   for (const intake of store.intakeRequests || []) {
     if (await syncCommercialIntakeToSupabase(intake)) counts.intakeRequests += 1;
   }
+  for (const payout of store.tremendousPayoutLedger || []) {
+    await syncTremendousPayoutToSupabase(payout);
+  }
   for (const [uid, occMaps] of Object.entries(store.roadmaps || {})) {
     if (occMaps && typeof occMaps === 'object') {
       for (const [occId, milestones] of Object.entries(occMaps as Record<string, any[]>)) {
@@ -966,16 +1032,54 @@ export async function hydrateStoreFromSupabase(store: any): Promise<boolean> {
           contactName: r.contact_name,
           contactEmail: r.contact_email,
           organizationName: r.organization_name,
+          organizationId: r.organization_id || null,
           country: r.country,
           volumeOrTier: r.volume_or_tier,
+          pendingMaxSeats: r.pending_max_seats ?? undefined,
+          pendingLicenseTier: r.pending_license_tier || undefined,
           amount: r.amount !== null && r.amount !== undefined ? Number(r.amount) : undefined,
+          expectedAmountUsd:
+            r.expected_amount_usd !== null && r.expected_amount_usd !== undefined
+              ? Number(r.expected_amount_usd)
+              : undefined,
           currency: r.currency,
           paymentMethod: r.payment_method,
           paymentStatus: r.payment_status,
           status: r.status,
+          tremendousInvoiceId: r.tremendous_invoice_id || null,
+          gatewaySettlementId: r.gateway_settlement_id || undefined,
+          settledAt: r.settled_at || undefined,
           userId: r.user_id,
           notes: r.notes,
           createdAt: r.created_at,
+        }));
+        mutated = true;
+      }
+    }
+
+    if (!Array.isArray(store.tremendousPayoutLedger) || store.tremendousPayoutLedger.length === 0) {
+      const { data: payouts } = await client
+        .from('tremendous_payout_ledger')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(500);
+      if (Array.isArray(payouts) && payouts.length > 0) {
+        store.tremendousPayoutLedger = payouts.map((p: any) => ({
+          id: p.id,
+          organizationId: p.organization_id || null,
+          invoiceReferenceId: p.invoice_reference_id || null,
+          tremendousOrderId: p.tremendous_order_id || null,
+          tremendousRewardId: p.tremendous_reward_id || null,
+          recipientEmail: String(p.recipient_email || '').toLowerCase(),
+          recipientName: p.recipient_name,
+          amount: Number(p.amount),
+          currencyCode: p.currency_code,
+          amountUsd: Number(p.amount_usd),
+          status: p.status,
+          correlationId: p.correlation_id,
+          actorUserId: p.actor_user_id || null,
+          actorEmail: p.actor_email || null,
+          createdAt: p.created_at,
         }));
         mutated = true;
       }
