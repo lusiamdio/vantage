@@ -6,15 +6,15 @@
  * with multi-currency conversion for African and international institutions.
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useI18n } from '../../../services/i18nContext';
 import {
-  fetchTremendousFundingSources,
-  createTremendousInvoice,
-} from '../../../services/tremendousClient';
+  fetchStripeBalance,
+  createStripeInvoice,
+} from '../../../services/stripeClient';
 import { getAuthRequestHeaders } from '../../../services/supabase';
 
-type PaymentMethodType = 'mpesa' | 'eft' | 'bank_transfer' | 'google_pay' | 'tremendous';
+type PaymentMethodType = 'stripe' | 'mpesa' | 'eft' | 'bank_transfer' | 'google_pay';
 type CurrencyType = 'USD' | 'ZAR' | 'KES' | 'NGN';
 
 interface InstitutionalPaymentPageProps {
@@ -27,15 +27,16 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
   onPaymentSuccess,
 }) => {
   const { tr } = useI18n();
-  const [selectedMethod, setSelectedMethod] = useState<PaymentMethodType>('mpesa');
+  const [selectedMethod, setSelectedMethod] = useState<PaymentMethodType>('stripe');
   const [currency, setCurrency] = useState<CurrencyType>('USD');
   const [candidateScale, setCandidateScale] = useState<'1000' | '2500' | '5000'>('1000');
   const [isProcessing, setIsProcessing] = useState(false);
   const [paymentCompleted, setPaymentCompleted] = useState(false);
   const [transactionId, setTransactionId] = useState<string>('');
+  const [stripeCheckoutUrl, setStripeCheckoutUrl] = useState<string | null>(null);
   const [serverAmount, setServerAmount] = useState<number | null>(null);
   const [invoiceRecord, setInvoiceRecord] = useState<any>(null);
-  const [tremendousInvoiceId, setTremendousInvoiceId] = useState<string>('');
+  const [stripeInvoiceId, setStripeInvoiceId] = useState<string>('');
   const [verificationStatus, setVerificationStatus] = useState<string | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [authRequiredError, setAuthRequiredError] = useState(false);
@@ -45,14 +46,48 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
   const [billingEmail, setBillingEmail] = useState('');
   const [mpesaPhone, setMpesaPhone] = useState('');
   const [bankReference, setBankReference] = useState('');
-  const [tremendousPoNumber, setTremendousPoNumber] = useState('');
-  const [tremendousMemo, setTremendousMemo] = useState('');
-  const [tremendousCheckLoading, setTremendousCheckLoading] = useState(false);
-  const [tremendousCheckFeedback, setTremendousCheckFeedback] = useState<{
+  const [stripePoNumber, setStripePoNumber] = useState('');
+  const [stripeMemo, setStripeMemo] = useState('');
+  const [stripeCheckLoading, setStripeCheckLoading] = useState(false);
+  const [stripeCheckFeedback, setStripeCheckFeedback] = useState<{
     ok: boolean;
     message: string;
     detail?: string;
   } | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const returnedTx = params.get('stripe_tx');
+    const returnedSession = params.get('stripe_session_id');
+    if (returnedTx && returnedSession) {
+      setTransactionId(returnedTx);
+      setPaymentCompleted(true);
+      setVerificationStatus('verifying');
+      fetch('/api/commercial/payment-verify', {
+        method: 'POST',
+        headers: getAuthRequestHeaders({ 'Content-Type': 'application/json' }),
+        credentials: 'include',
+        body: JSON.stringify({ transactionId: returnedTx }),
+      })
+        .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
+        .then(({ ok, d }) => {
+          if (ok && d?.verified) {
+            setVerificationStatus('settled');
+            if (onPaymentSuccess) onPaymentSuccess();
+          } else {
+            setVerificationStatus(
+              d?.message ||
+                tr(
+                  'Awaiting verified Stripe webhook confirmation.',
+                  'En attente de confirmation du webhook Stripe.',
+                  'A aguardar confirmação verificada do webhook Stripe.'
+                )
+            );
+          }
+        })
+        .catch(() => setVerificationStatus('pending'));
+    }
+  }, [onPaymentSuccess, tr]);
 
   // Display estimate calculations (authoritative pricing is computed on the server)
   const basePriceUsd = candidateScale === '1000' ? 3500 : candidateScale === '2500' ? 7500 : 12000;
@@ -84,7 +119,7 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
           method: selectedMethod,
           currency,
           candidateScale: Number(candidateScale),
-          ...(tremendousInvoiceId ? { tremendousInvoiceId } : {}),
+          ...(stripeInvoiceId ? { stripeInvoiceId } : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -103,6 +138,7 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
         return;
       }
       setTransactionId(data.transactionId || '');
+      setStripeCheckoutUrl(data.checkoutUrl || null);
       setServerAmount(typeof data.amount === 'number' ? data.amount : null);
       setInvoiceRecord(data.invoice || null);
       setVerificationStatus(data.paymentStatus === 'verified' ? 'settled' : 'pending');
@@ -123,68 +159,71 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
     }
   };
 
-  const handleRunTremendousAction = async (mode: 'sources' | 'invoice') => {
-    setTremendousCheckLoading(true);
-    setTremendousCheckFeedback(null);
+  const handleRunStripeAction = async (mode: 'balance' | 'invoice') => {
+    setStripeCheckLoading(true);
+    setStripeCheckFeedback(null);
     try {
       const res =
-        mode === 'sources'
-          ? await fetchTremendousFundingSources()
-          : await createTremendousInvoice({
-              amount: basePriceUsd,
-              po_number: tremendousPoNumber.trim() || undefined,
+        mode === 'balance'
+          ? await fetchStripeBalance()
+          : await createStripeInvoice({
+              amount: calculatedAmount,
+              currency,
+              po_number: stripePoNumber.trim() || undefined,
               memo:
-                tremendousMemo.trim() ||
+                stripeMemo.trim() ||
                 `Vantage Institutional License (${institutionName || 'Enterprise'} · ${candidateScale} seats)`,
+              customer_email: billingEmail.trim() || undefined,
             });
 
       if (res.status === 401) {
-        setTremendousCheckFeedback({
+        setStripeCheckFeedback({
           ok: false,
           message: tr(
-            'Sign in to your Vantage account to execute authenticated Tremendous treasury calls.',
-            'Connectez-vous à votre compte Vantage pour exécuter les appels Tremendous authentifiés.',
-            'Inicie sessão na sua conta Vantage para executar chamadas Tremendous autenticadas.'
+            'Sign in to your Vantage account to execute authenticated Stripe treasury calls.',
+            'Connectez-vous à votre compte Vantage pour exécuter les appels Stripe authentifiés.',
+            'Inicie sessão na sua conta Vantage para executar chamadas Stripe autenticadas.'
           ),
         });
       } else if (res.unconfigured) {
-        setTremendousCheckFeedback({
+        setStripeCheckFeedback({
           ok: false,
           message: tr(
-            'Tremendous API key is not configured on the server yet. Invoice provisioning can still proceed.',
-            'La clé API Tremendous n’est pas encore configurée côté serveur. La facturation peut tout de même continuer.',
-            'A chave API Tremendous ainda não está configurada no servidor. O provisionamento da fatura pode continuar.'
+            'Stripe secret key is not configured on the server yet. Invoice provisioning can still proceed.',
+            'La clé secrète Stripe n’est pas encore configurée côté serveur. La facturation peut continuer.',
+            'A chave secreta Stripe ainda não está configurada no servidor. A faturação pode continuar.'
           ),
           detail: res.missingEnvVars?.join(', '),
         });
       } else if (res.ok) {
-        if (mode === 'invoice' && res.data?.invoice?.id) {
-          setTremendousInvoiceId(String(res.data.invoice.id));
+        const createdId = res.data?.id || res.data?.invoice?.id;
+        if (mode === 'invoice' && createdId) {
+          setStripeInvoiceId(String(createdId));
         }
-        setTremendousCheckFeedback({
+        setStripeCheckFeedback({
           ok: true,
           message:
-            mode === 'sources'
+            mode === 'balance'
               ? tr(
-                  'Tremendous funding sources verified.',
-                  'Sources de financement Tremendous vérifiées.',
-                  'Fontes de financiamento Tremendous verificadas.'
+                  'Stripe treasury connection verified.',
+                  'Connexion trésorerie Stripe vérifiée.',
+                  'Ligação de tesouraria Stripe verificada.'
                 )
               : tr(
-                  'Tremendous B2B pre-funding invoice created.',
-                  'Facture de financement B2B Tremendous créée.',
-                  'Fatura de pré-financiamento B2B Tremendous criada.'
+                  'Stripe B2B invoice created and finalized.',
+                  'Facture B2B Stripe créée et finalisée.',
+                  'Fatura B2B Stripe criada e finalizada.'
                 ),
           detail: JSON.stringify(res.data || {}),
         });
       } else {
-        setTremendousCheckFeedback({
+        setStripeCheckFeedback({
           ok: false,
-          message: res.message || res.error || 'Tremendous API returned an error.',
+          message: res.message || res.error || 'Stripe API returned an error.',
         });
       }
     } finally {
-      setTremendousCheckLoading(false);
+      setStripeCheckLoading(false);
     }
   };
 
@@ -360,24 +399,36 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
                 </span>
                 <p className="text-[11px] text-slate-400 mt-0.5">
                   {tr(
-                    'Settlement is confirmed exclusively via signed server-to-server payment gateway webhooks or verified treasury invoice checks.',
-                    'Le règlement est confirmé exclusivement via les webhooks signés de la passerelle de paiement.',
-                    'A liquidação é confirmada exclusivamente através de webhooks assinados pelo gateway de pagamento.'
+                    'Settlement is confirmed exclusively via signed server-to-server Stripe webhooks or verified Stripe Checkout session checks.',
+                    'Le règlement est confirmé exclusivement via les webhooks signés Stripe ou la vérification de session Checkout.',
+                    'A liquidação é confirmada exclusivamente através de webhooks assinados Stripe ou verificação da sessão Checkout.'
                   )}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={handleVerifySettlement}
-                disabled={verificationStatus === 'verifying' || verificationStatus === 'settled'}
-                className="px-4 py-2 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 disabled:opacity-60 rounded-xl transition-colors whitespace-nowrap shrink-0"
-              >
-                {verificationStatus === 'settled'
-                  ? tr('✓ Settlement Verified', '✓ Règlement vérifié', '✓ Liquidação Verificada')
-                  : verificationStatus === 'verifying'
-                  ? tr('Checking Gateway...', 'Vérification...', 'A verificar...')
-                  : tr('Check Gateway Payment Status', 'Vérifier le statut du paiement', 'Verificar Estado do Pagamento')}
-              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {stripeCheckoutUrl && verificationStatus !== 'settled' && (
+                  <a
+                    href={stripeCheckoutUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-4 py-2 text-xs font-bold text-white bg-indigo-500 hover:bg-indigo-400 rounded-xl transition-colors whitespace-nowrap"
+                  >
+                    {tr('Complete Payment on Stripe →', 'Payer sur Stripe →', 'Pagar no Stripe →')}
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={handleVerifySettlement}
+                  disabled={verificationStatus === 'verifying' || verificationStatus === 'settled'}
+                  className="px-4 py-2 text-xs font-bold text-slate-950 bg-teal-400 hover:bg-teal-300 disabled:opacity-60 rounded-xl transition-colors whitespace-nowrap"
+                >
+                  {verificationStatus === 'settled'
+                    ? tr('✓ Settlement Verified', '✓ Règlement vérifié', '✓ Liquidação Verificada')
+                    : verificationStatus === 'verifying'
+                    ? tr('Checking Stripe...', 'Vérification...', 'A verificar...')
+                    : tr('Check Stripe Payment Status', 'Vérifier le statut Stripe', 'Verificar Estado Stripe')}
+                </button>
+              </div>
             </div>
             {verificationStatus && verificationStatus !== 'settled' && verificationStatus !== 'pending' && verificationStatus !== 'verifying' && (
               <p className="text-xs text-amber-300">{verificationStatus}</p>
@@ -520,21 +571,21 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
                 <span className="text-[10px] text-slate-500">{tr('1-Click Pay', 'Paiement 1 clic', 'Pagamento 1 Clique')}</span>
               </button>
 
-              {/* Tremendous Treasury & Payouts */}
+              {/* Stripe Checkout & B2B Invoicing */}
               <button
                 type="button"
-                onClick={() => setSelectedMethod('tremendous')}
+                onClick={() => setSelectedMethod('stripe')}
                 className={`p-3.5 rounded-2xl flex flex-col items-center justify-center text-center gap-2 transition-all ${
-                  selectedMethod === 'tremendous'
+                  selectedMethod === 'stripe'
                     ? 'bg-indigo-950/60 ring-2 ring-teal-400 text-white'
                     : 'bg-slate-950 text-slate-400 hover:text-white'
                 }`}
               >
-                <span className="text-xs font-black font-mono tracking-wider text-teal-300 h-6 flex items-center">
-                  TREMENDOUS
+                <span className="text-sm font-black font-mono tracking-wider text-indigo-300 h-6 flex items-center">
+                  STRIPE
                 </span>
-                <span className="text-xs font-bold font-mono">{tr('Tremendous', 'Tremendous', 'Tremendous')}</span>
-                <span className="text-[10px] text-slate-500">Treasury · Invoices</span>
+                <span className="text-xs font-bold font-mono">{tr('Stripe', 'Stripe', 'Stripe')}</span>
+                <span className="text-[10px] text-slate-500">Cards · Invoices</span>
               </button>
             </div>
 
@@ -706,32 +757,39 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
                 </div>
               )}
 
-              {selectedMethod === 'tremendous' && (
+              {selectedMethod === 'stripe' && (
                 <div className="p-4 bg-slate-950/80 rounded-2xl space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-teal-300 font-bold text-xs">
                       {tr(
-                        'Tremendous Institutional Treasury & Invoice Settlement',
-                        'Règlement Trésorerie & Facture Tremendous',
-                        'Liquidação de Tesouraria e Fatura Tremendous'
+                        'Stripe Global Checkout & Institutional B2B Invoicing',
+                        'Stripe Checkout Mondial & Facturation B2B',
+                        'Stripe Checkout Global e Faturação B2B'
                       )}
                     </span>
                     <span className="text-[10px] font-mono text-slate-400">
-                      API v2 · /funding_sources · /invoices
+                      Stripe API v1 · Checkout · Invoices
                     </span>
                   </div>
+                  <p className="text-[11px] text-slate-400">
+                    {tr(
+                      'Generate a hosted Stripe Checkout session for instant card, Apple Pay, or Google Pay settlement, or issue a finalized Stripe B2B invoice.',
+                      'Générez une session Stripe Checkout sécurisée pour paiement par carte, Apple Pay ou Google Pay, ou émettez une facture B2B Stripe.',
+                      'Gere uma sessão Stripe Checkout segura para pagamento imediato ou emita uma fatura B2B Stripe.'
+                    )}
+                  </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <input
                       type="text"
-                      value={tremendousPoNumber}
-                      onChange={(e) => setTremendousPoNumber(e.target.value)}
+                      value={stripePoNumber}
+                      onChange={(e) => setStripePoNumber(e.target.value)}
                       placeholder={tr('Purchase Order / Reference (Optional)', 'N° Bon de Commande (Optionnel)', 'Ordem de Compra (Opcional)')}
                       className="bg-slate-900 text-white font-mono rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-teal-400"
                     />
                     <input
                       type="text"
-                      value={tremendousMemo}
-                      onChange={(e) => setTremendousMemo(e.target.value)}
+                      value={stripeMemo}
+                      onChange={(e) => setStripeMemo(e.target.value)}
                       placeholder={tr('Invoice Memo (Optional)', 'Libellé Facture (Optionnel)', 'Nota da Fatura (Opcional)')}
                       className="bg-slate-900 text-white rounded-xl px-3 py-2 text-xs focus:outline-none"
                     />
@@ -739,33 +797,33 @@ export const InstitutionalPaymentPage: React.FC<InstitutionalPaymentPageProps> =
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      disabled={tremendousCheckLoading}
-                      onClick={() => handleRunTremendousAction('sources')}
+                      disabled={stripeCheckLoading}
+                      onClick={() => handleRunStripeAction('balance')}
                       className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-teal-300 disabled:opacity-50"
                     >
-                      {tr('Verify Funding Sources', 'Vérifier Sources', 'Verificar Fontes')}
+                      {tr('Verify Stripe Gateway', 'Vérifier Stripe', 'Verificar Stripe')}
                     </button>
                     <button
                       type="button"
-                      disabled={tremendousCheckLoading}
-                      onClick={() => handleRunTremendousAction('invoice')}
+                      disabled={stripeCheckLoading}
+                      onClick={() => handleRunStripeAction('invoice')}
                       className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white disabled:opacity-50"
                     >
-                      {tr('Create Tremendous Invoice', 'Créer Facture Tremendous', 'Criar Fatura Tremendous')}
+                      {tr('Create Stripe B2B Invoice', 'Créer Facture Stripe', 'Criar Fatura Stripe')}
                     </button>
                   </div>
-                  {tremendousCheckFeedback && (
+                  {stripeCheckFeedback && (
                     <div
                       className={`p-3 rounded-xl text-xs space-y-1 ${
-                        tremendousCheckFeedback.ok
+                        stripeCheckFeedback.ok
                           ? 'bg-emerald-950/40 text-emerald-200'
                           : 'bg-amber-950/40 text-amber-200'
                       }`}
                     >
-                      <div>{tremendousCheckFeedback.message}</div>
-                      {tremendousCheckFeedback.detail && (
+                      <div>{stripeCheckFeedback.message}</div>
+                      {stripeCheckFeedback.detail && (
                         <div className="font-mono text-[10px] text-slate-300 break-all max-h-32 overflow-y-auto">
-                          {tremendousCheckFeedback.detail}
+                          {stripeCheckFeedback.detail}
                         </div>
                       )}
                     </div>

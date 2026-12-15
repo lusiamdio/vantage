@@ -12,10 +12,13 @@ import { calculatePsychometricScores, NORM_GROUP_CALIBRATIONS } from './src/serv
 import type { AssessmentCategory, AssessmentResultRecord, CandidateResponse } from './src/types';
 import { createVisaRouter, getVisaCredentials } from './server/visaService';
 import {
-  createTremendousRouter,
-  fetchTremendousInvoiceStatus,
-  getTremendousCredentials,
-} from './server/tremendousService';
+  createStripeCheckoutSession,
+  createStripeRouter,
+  fetchStripePaymentStatus,
+  fromStripeMinorUnits,
+  getStripeCredentials,
+  verifyStripeWebhookSignature,
+} from './server/stripeService';
 import { PlatformStore, PlatformStoreManager } from './server/platformStore';
 import {
   consumeSharedRateLimitInSupabase,
@@ -38,7 +41,7 @@ import {
   syncProfileToSupabase,
   syncRoadmapToSupabase,
   syncSecurityAuditLogToSupabase,
-  syncTremendousPayoutToSupabase,
+  syncStripePayoutToSupabase,
   syncVerifiedBadgeToSupabase,
   syncVisaRotationToSupabase,
   syncVisaTransactionToSupabase,
@@ -134,20 +137,21 @@ export interface CreateAppOptions {
   supabaseTokenVerifier?: (
     accessToken: string
   ) => Promise<{ userId: string; email: string } | null>;
-  tremendousExecuteRequest?: (
+  stripeExecuteRequest?: (
     baseUrl: string,
-    apiKey: string,
+    secretKey: string,
     method: 'GET' | 'POST',
     upstreamPath: string,
     payload?: unknown
   ) => Promise<{ status: number; data: any }>;
-  tremendousInvoiceFetcher?: (invoiceId: string) => Promise<{
+  stripePaymentFetcher?: (identifier: string) => Promise<{
     configured: boolean;
     ok: boolean;
     paid: boolean;
     status?: string;
     amount?: number;
     currencyCode?: string;
+    gatewayRef?: string;
     error?: string;
   }>;
   visaExecuteRequest?: (opts: {
@@ -588,15 +592,43 @@ export function createApp(options: CreateAppOptions = {}) {
     })
   );
 
+  const AI_STUDIO_FRAME_ANCESTORS = [
+    "'self'",
+    'https://aistudio.google.com',
+    'https://makersuite.google.com',
+    'https://aistudio.corp.google.com',
+    'https://aistudio-prod.corp.google.com',
+    'https://aistudio-preprod.corp.google.com',
+    'https://aistudio-staging.corp.google.com',
+    'https://aistudio-autopush.corp.google.com',
+    'https://aistudio-dev.corp.google.com',
+    'https://aistudio-internal.corp.google.com',
+    'https://aistudio-preprod-internal.corp.google.com',
+    'https://aistudio-staging-internal.corp.google.com',
+    'https://aistudio-autopush-internal.corp.google.com',
+    'https://aistudio-dev-internal.corp.google.com',
+    'https://localhost.corp.google.com:26001',
+  ].join(' ');
+
   app.use((req, res, next) => {
     const cspNonce = crypto.randomBytes(16).toString('base64');
     res.locals.cspNonce = cspNonce;
+    const reqHostname = (req.hostname || '').toLowerCase();
+    const isAiStudioPreviewHost = /^ais-(?:dev|pre)-[a-z0-9.-]+\.run\.app$/i.test(reqHostname);
+    const frameAncestorsDirective = isAiStudioPreviewHost
+      ? `frame-ancestors ${AI_STUDIO_FRAME_ANCESTORS}`
+      : "frame-ancestors 'none'";
+
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
     res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
-    res.setHeader('X-Frame-Options', 'DENY');
+    if (!isAiStudioPreviewHost) {
+      res.setHeader('X-Frame-Options', 'DENY');
+    } else {
+      res.removeHeader('X-Frame-Options');
+    }
     res.setHeader(
       'Content-Security-Policy',
       [
@@ -606,7 +638,7 @@ export function createApp(options: CreateAppOptions = {}) {
         "font-src 'self' https://fonts.gstatic.com data:",
         "img-src 'self' data: blob: https:",
         "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://generativelanguage.googleapis.com",
-        "frame-ancestors 'none'",
+        frameAncestorsDirective,
         "base-uri 'self'",
         "object-src 'none'",
       ].join('; ')
@@ -3146,7 +3178,7 @@ export function createApp(options: CreateAppOptions = {}) {
     const store = readStore();
     const activeSlot = store?.visaKeyRotation?.activeSlot === 'secondary' ? 'secondary' : 'primary';
     const visaCreds = getVisaCredentials(activeSlot);
-    const tremendousCreds = getTremendousCredentials();
+    const stripeCreds = getStripeCredentials();
     res.json({
       status: 'ok',
       platform: 'Vantage Psychometric Platform',
@@ -3154,11 +3186,14 @@ export function createApp(options: CreateAppOptions = {}) {
       geminiConfigured: !!ai,
       openaiConfigured: Boolean(openaiApiKey),
       supabaseServiceRoleConfigured: isSupabaseAdminConfigured(),
-      activePayoutProvider: tremendousCreds.configured
-        ? 'tremendous'
+      stripeConfigured: stripeCreds.configured,
+      stripeWebhookConfigured: stripeCreds.webhookConfigured,
+      stripeEnvironment: stripeCreds.environment,
+      activePayoutProvider: stripeCreds.configured
+        ? 'stripe'
         : visaCreds.configured
           ? 'visa'
-          : 'tremendous_pending',
+          : 'stripe_pending',
       security: {
         headersEnforced: true,
         rateLimitingActive: true,
@@ -3215,6 +3250,10 @@ export function createApp(options: CreateAppOptions = {}) {
       !scriptDirective.includes("'unsafe-inline'") &&
       !scriptDirective.includes("'unsafe-eval'");
     const frameAncestorsDenied = cspHeader.includes("frame-ancestors 'none'") && frameOptions === 'DENY';
+    const frameAncestorsAllowlisted =
+      cspHeader.includes('frame-ancestors ') &&
+      cspHeader.includes('https://aistudio.google.com') &&
+      !cspHeader.includes('frame-ancestors *');
 
     res.json({
       postureType: 'descriptive_runtime_summary',
@@ -3223,7 +3262,11 @@ export function createApp(options: CreateAppOptions = {}) {
       status: tamperedAssessmentCount === 0 ? 'healthy' : 'integrity_warning',
       runtimeChecks: {
         cspNonceMode: cspNonceActive ? 'per_request_nonce' : 'unverified',
-        frameAncestorsPolicy: frameAncestorsDenied ? 'deny_all' : 'permissive',
+        frameAncestorsPolicy: frameAncestorsDenied
+          ? 'deny_all'
+          : frameAncestorsAllowlisted
+            ? 'allowlisted_studio_ancestors'
+            : 'permissive',
         rateLimiterBackend,
         trustedProxyConfigured: Boolean(trustedProxyConfig),
         trustedProxyScope: Array.isArray(trustedProxyConfig) ? trustedProxyConfig : String(trustedProxyConfig),
@@ -3285,8 +3328,8 @@ export function createApp(options: CreateAppOptions = {}) {
         mergeArrayById(store.difAudits, snapshotForHydrate.difAudits || []);
         mergeArrayById(store.verifiedBadges, snapshotForHydrate.verifiedBadges || []);
         mergeArrayById(
-          (store.tremendousPayoutLedger ||= []),
-          snapshotForHydrate.tremendousPayoutLedger || []
+          (store.stripePayoutLedger ||= []),
+          snapshotForHydrate.stripePayoutLedger || snapshotForHydrate.tremendousPayoutLedger || []
         );
         if (!store.customSections && snapshotForHydrate.customSections) {
           store.customSections = snapshotForHydrate.customSections;
@@ -3320,7 +3363,8 @@ export function createApp(options: CreateAppOptions = {}) {
       const method = sanitizeInput(req.body?.method, 30).toLowerCase();
       const rawCurrency = sanitizeInput(req.body?.currency, 10).toUpperCase();
       const rawScale = String(req.body?.candidateScale ?? '1000').trim();
-      const tremendousInvoiceId = sanitizeInput(req.body?.tremendousInvoiceId, 80) || undefined;
+      const stripeInvoiceId = sanitizeInput(req.body?.stripeInvoiceId, 100) || undefined;
+      const requestedStripeSessionId = sanitizeInput(req.body?.stripeSessionId, 100) || undefined;
 
       if (
         !institutionName ||
@@ -3394,10 +3438,11 @@ export function createApp(options: CreateAppOptions = {}) {
           amount: expectedAmount,
           expectedAmountUsd,
           currency,
-          paymentMethod: method || 'eft',
+          paymentMethod: method || 'stripe',
           paymentStatus: 'pending',
           status: 'in_review',
-          tremendousInvoiceId: tremendousInvoiceId || null,
+          stripeInvoiceId: stripeInvoiceId || null,
+          stripeSessionId: requestedStripeSessionId || null,
           userId: caller.userId || null,
           notes: `Invoice ${invoiceNumber} issued for ${plan.maxSeats.toLocaleString()} annual cohort seats (awaiting payment gateway confirmation).`,
           createdAt: issuedAt,
@@ -3415,6 +3460,43 @@ export function createApp(options: CreateAppOptions = {}) {
         return { org: foundOrg, invoiceRecord: inv };
       });
 
+      // Optionally create a real hosted Stripe Checkout Session when paying via Stripe / Card / Google Pay
+      let stripeSessionId: string | null = invoiceRecord.stripeSessionId || null;
+      let checkoutUrl: string | null = null;
+      const stripeCreds = getStripeCredentials();
+      if (
+        !stripeSessionId &&
+        !stripeInvoiceId &&
+        stripeCreds.configured &&
+        (method === 'stripe' || method === 'google_pay') &&
+        !process.env.VITEST
+      ) {
+        const createdSession = await createStripeCheckoutSession({
+          transactionId,
+          institutionName,
+          billingEmail,
+          amount: expectedAmount,
+          currency,
+          maxSeats: plan.maxSeats,
+          licenseTier: plan.licenseTier,
+          organizationId: org.id,
+          origin: getRequestOrigin(req),
+        });
+        if (createdSession.ok && createdSession.sessionId) {
+          stripeSessionId = createdSession.sessionId;
+          checkoutUrl = createdSession.checkoutUrl || null;
+          await storeManager.withMutation((store) => {
+            const targetInv = store.intakeRequests.find((r: any) => r.referenceId === transactionId);
+            if (targetInv) {
+              targetInv.stripeSessionId = stripeSessionId;
+              targetInv.checkoutUrl = checkoutUrl;
+            }
+            writeStore(store);
+          });
+          invoiceRecord.stripeSessionId = stripeSessionId;
+        }
+      }
+
       void syncOrganizationToSupabase(org);
       void syncCommercialIntakeToSupabase(invoiceRecord);
 
@@ -3425,6 +3507,8 @@ export function createApp(options: CreateAppOptions = {}) {
         transactionId,
         invoiceNumber,
         checkoutProofToken,
+        stripeSessionId,
+        checkoutUrl,
         paymentStatus: invoiceRecord.paymentStatus,
         institutionName,
         billingEmail,
@@ -3494,67 +3578,142 @@ export function createApp(options: CreateAppOptions = {}) {
     return org;
   }
 
-  // Server-to-server gateway webhook endpoint (HMAC-SHA256 verified against raw body)
-  app.post('/api/commercial/gateway-webhook', apiRateLimiter(60, 60000), async (req, res) => {
+  // Server-to-server gateway & Stripe webhook handler (HMAC-SHA256 verified against raw body)
+  const handleVerifiedGatewayWebhook: express.RequestHandler = async (req, res) => {
+    const stripeCreds = getStripeCredentials();
     const webhookSecret = (
       options.paymentWebhookSecret !== undefined
         ? options.paymentWebhookSecret
-        : process.env.PAYMENT_GATEWAY_WEBHOOK_SECRET || process.env.TREMENDOUS_WEBHOOK_SECRET || ''
+        : stripeCreds.webhookSecret || process.env.PAYMENT_GATEWAY_WEBHOOK_SECRET || ''
     ).trim();
 
     if (isPlaceholderSecret(webhookSecret)) {
-      return res.status(503).json({ error: 'Payment gateway webhook secret is not configured.' });
+      return res.status(503).json({ error: 'Stripe / payment gateway webhook secret is not configured.' });
     }
 
-    const sigHeader = String(
-      req.headers['x-gateway-signature'] ||
-        req.headers['x-tremendous-signature'] ||
-        req.headers['x-signature'] ||
-        ''
-    ).trim();
-    const cleanedSig = sigHeader.replace(/^sha256=/i, '').toLowerCase();
     const rawBuf: Buffer = (req as any).rawBody || Buffer.from(JSON.stringify(req.body || {}), 'utf8');
-    const expectedSig = crypto.createHmac('sha256', webhookSecret).update(rawBuf).digest('hex').toLowerCase();
+    const stripeSigHeader = String(req.headers['stripe-signature'] || '').trim();
+    const genericSigHeader = String(
+      req.headers['x-gateway-signature'] || req.headers['x-signature'] || ''
+    ).trim();
 
-    const sigBuf = Buffer.from(cleanedSig, 'utf8');
-    const expBuf = Buffer.from(expectedSig, 'utf8');
-    if (!cleanedSig || sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    let signatureVerified = false;
+    if (stripeSigHeader) {
+      signatureVerified = verifyStripeWebhookSignature(rawBuf, stripeSigHeader, webhookSecret).valid;
+    } else if (genericSigHeader) {
+      const cleanedSig = genericSigHeader.replace(/^sha256=/i, '').toLowerCase();
+      const expectedSig = crypto
+        .createHmac('sha256', webhookSecret)
+        .update(rawBuf)
+        .digest('hex')
+        .toLowerCase();
+      const sigBuf = Buffer.from(cleanedSig, 'utf8');
+      const expBuf = Buffer.from(expectedSig, 'utf8');
+      signatureVerified = sigBuf.length === expBuf.length && crypto.timingSafeEqual(sigBuf, expBuf);
+    }
+
+    if (!signatureVerified) {
       return res.status(401).json({ error: 'Invalid payment gateway webhook signature.' });
     }
 
     const payload = req.body || {};
-    const transactionId = sanitizeInput(
-      payload.transactionId || payload.external_id || payload.data?.transactionId,
+    const stripeObj = payload?.data?.object;
+    const isStripeEvent = Boolean(
+      typeof payload?.type === 'string' && stripeObj && typeof stripeObj === 'object'
+    );
+
+    const eventType = sanitizeInput(
+      payload.type || payload.status || payload.event || payload.data?.status,
+      60
+    ).toLowerCase();
+
+    let transactionId = sanitizeInput(
+      stripeObj?.metadata?.transactionId ||
+        stripeObj?.client_reference_id ||
+        payload.transactionId ||
+        payload.external_id ||
+        payload.data?.transactionId,
       80
     );
-    const eventStatus = sanitizeInput(payload.status || payload.event || payload.data?.status, 40).toLowerCase();
-    const paidAmount = Number(payload.paidAmount ?? payload.amount ?? payload.data?.amount);
-    const paidCurrency = sanitizeInput(
-      payload.currency || payload.currency_code || payload.currencyCode || payload.data?.currency || payload.data?.currency_code,
+    const stripeSessionId = isStripeEvent && String(stripeObj.id || '').startsWith('cs_')
+      ? sanitizeInput(stripeObj.id, 100)
+      : undefined;
+    const stripeInvoiceId = isStripeEvent && String(stripeObj.id || '').startsWith('in_')
+      ? sanitizeInput(stripeObj.id, 100)
+      : undefined;
+
+    let paidCurrency = sanitizeInput(
+      stripeObj?.currency ||
+        payload.currency ||
+        payload.currency_code ||
+        payload.currencyCode ||
+        payload.data?.currency ||
+        payload.data?.currency_code,
       10
     ).toUpperCase();
-    const gatewayRef =
-      sanitizeInput(payload.gatewayReference || payload.settlementId || payload.id, 80) ||
-      `GW-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
 
-    if (!transactionId) {
-      return res.status(400).json({ error: 'transactionId is required in webhook payload.' });
+    let paidAmount: number;
+    if (isStripeEvent) {
+      const minorRaw =
+        stripeObj.amount_total ?? stripeObj.amount_paid ?? stripeObj.amount_received ?? stripeObj.amount;
+      paidAmount = Number.isFinite(Number(minorRaw)) && paidCurrency
+        ? fromStripeMinorUnits(Number(minorRaw), paidCurrency)
+        : NaN;
+    } else {
+      paidAmount = Number(payload.paidAmount ?? payload.amount ?? payload.data?.amount);
     }
 
-    if (!['paid', 'settled', 'succeeded', 'payment.succeeded', 'invoice.paid'].includes(eventStatus)) {
-      return res.status(200).json({ ignored: true, reason: `Non-settlement status: ${eventStatus}` });
+    const gatewayRef =
+      sanitizeInput(
+        stripeObj?.payment_intent || stripeObj?.charge || stripeObj?.id || payload.gatewayReference || payload.settlementId || payload.id,
+        80
+      ) || `STR-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+
+    const isStripeCheckoutCompleted =
+      eventType === 'checkout.session.completed' &&
+      String(stripeObj?.payment_status || '').toLowerCase() === 'paid';
+    const isStripeInvoicePaid =
+      eventType === 'invoice.paid' &&
+      (String(stripeObj?.status || '').toLowerCase() === 'paid' || Boolean(stripeObj?.paid));
+    const isStripeIntentSucceeded = eventType === 'payment_intent.succeeded';
+    const isGenericSettlement = [
+      'paid',
+      'settled',
+      'succeeded',
+      'payment.succeeded',
+      'invoice.paid',
+    ].includes(eventType);
+
+    if (
+      isStripeEvent &&
+      !isStripeCheckoutCompleted &&
+      !isStripeInvoicePaid &&
+      !isStripeIntentSucceeded
+    ) {
+      return res.status(200).json({ ignored: true, reason: `Non-settlement Stripe event: ${eventType}` });
+    }
+    if (!isStripeEvent && !isGenericSettlement) {
+      return res.status(200).json({ ignored: true, reason: `Non-settlement status: ${eventType}` });
+    }
+
+    if (!transactionId && !stripeSessionId && !stripeInvoiceId) {
+      return res.status(400).json({ error: 'transactionId is required in webhook payload.' });
     }
 
     const outcome = await storeManager.withMutation((store) => {
       const inv = store.intakeRequests.find(
-        (r: any) => r.type === 'b2b_invoice' && r.referenceId === transactionId
+        (r: any) =>
+          (r.type === 'b2b_invoice' || r.type === 'b2b_prefund_invoice') &&
+          ((transactionId && r.referenceId === transactionId) ||
+            (stripeSessionId && r.stripeSessionId === stripeSessionId) ||
+            (stripeInvoiceId && r.stripeInvoiceId === stripeInvoiceId))
       );
       if (!inv) {
         return { kind: 'not_found' as const };
       }
 
       if (inv.paymentStatus === 'verified') {
-        return { kind: 'idempotent' as const, paymentStatus: inv.paymentStatus };
+        return { kind: 'idempotent' as const, paymentStatus: inv.paymentStatus, transactionId: inv.referenceId };
       }
 
       const expectedCurrency = String(inv.currency || 'USD').toUpperCase();
@@ -3567,9 +3726,9 @@ export function createApp(options: CreateAppOptions = {}) {
       ) {
         appendSecurityLog(store, {
           userId: inv.userId || undefined,
-          actor: 'gateway.webhook',
+          actor: isStripeEvent ? 'gateway.stripe.webhook' : 'gateway.webhook',
           eventType: 'COMMERCIAL_PAYMENT_MISMATCH',
-          targetEntity: `invoices/${transactionId}`,
+          targetEntity: `invoices/${inv.referenceId}`,
           status: 'REJECTED',
         });
         writeStore(store);
@@ -3579,9 +3738,9 @@ export function createApp(options: CreateAppOptions = {}) {
       const org = activateOrganizationFromSettledInvoice(store, inv, gatewayRef);
       appendSecurityLog(store, {
         userId: inv.userId || undefined,
-        actor: 'gateway.webhook',
+        actor: isStripeEvent ? 'gateway.stripe.webhook' : 'gateway.webhook',
         eventType: 'COMMERCIAL_PAYMENT_VERIFIED',
-        targetEntity: `invoices/${transactionId} (${gatewayRef})`,
+        targetEntity: `invoices/${inv.referenceId} (${gatewayRef})`,
         status: 'VERIFIED',
       });
       writeStore(store);
@@ -3592,7 +3751,12 @@ export function createApp(options: CreateAppOptions = {}) {
       return res.status(404).json({ error: 'Invoice transaction not found.' });
     }
     if (outcome.kind === 'idempotent') {
-      return res.json({ settled: true, idempotent: true, transactionId, paymentStatus: outcome.paymentStatus });
+      return res.json({
+        settled: true,
+        idempotent: true,
+        transactionId: outcome.transactionId,
+        paymentStatus: outcome.paymentStatus,
+      });
     }
     if (outcome.kind === 'mismatch') {
       return res.status(422).json({
@@ -3603,12 +3767,15 @@ export function createApp(options: CreateAppOptions = {}) {
     void syncCommercialIntakeToSupabase(outcome.inv);
     return res.json({
       settled: true,
-      transactionId,
+      transactionId: outcome.inv.referenceId,
       paymentStatus: outcome.inv.paymentStatus,
       organizationVerified: Boolean(outcome.org?.verified),
       maxCohortSeats: outcome.org?.maxCohortSeats || 0,
     });
-  });
+  };
+
+  app.post('/api/commercial/gateway-webhook', apiRateLimiter(60, 60000), handleVerifiedGatewayWebhook);
+  app.post('/api/stripe/webhook', apiRateLimiter(60, 60000), handleVerifiedGatewayWebhook);
 
   // Payment status verification — NEVER accepts free-text client settlementReference or self-settles
   app.post(
@@ -3640,11 +3807,13 @@ export function createApp(options: CreateAppOptions = {}) {
         return res.status(403).json({ error: 'Forbidden: cannot query another tenant invoice status.' });
       }
 
-      // Query upstream payment gateway OUTSIDE store mutation lock
-      const invoiceFetcher = options.tremendousInvoiceFetcher || fetchTremendousInvoiceStatus;
-      let upstreamResult: Awaited<ReturnType<typeof fetchTremendousInvoiceStatus>> | null = null;
-      if (invSnapshot.paymentStatus !== 'verified' && invSnapshot.tremendousInvoiceId) {
-        upstreamResult = await invoiceFetcher(invSnapshot.tremendousInvoiceId);
+      // Query Stripe API OUTSIDE store mutation lock using server-stored stripeSessionId / stripeInvoiceId
+      const stripeIdToCheck =
+        invSnapshot.stripeSessionId || invSnapshot.stripeInvoiceId || invSnapshot.tremendousInvoiceId;
+      const paymentFetcher = options.stripePaymentFetcher || fetchStripePaymentStatus;
+      let upstreamResult: Awaited<ReturnType<typeof fetchStripePaymentStatus>> | null = null;
+      if (invSnapshot.paymentStatus !== 'verified' && stripeIdToCheck) {
+        upstreamResult = await paymentFetcher(stripeIdToCheck);
       }
 
       const result = await storeManager.withMutation((store) => {
@@ -3653,7 +3822,8 @@ export function createApp(options: CreateAppOptions = {}) {
         );
         if (!inv) return { kind: 'not_found' as const };
 
-        if (inv.paymentStatus !== 'verified' && inv.tremendousInvoiceId && upstreamResult?.paid) {
+        const storedGatewayId = inv.stripeSessionId || inv.stripeInvoiceId || inv.tremendousInvoiceId;
+        if (inv.paymentStatus !== 'verified' && storedGatewayId && upstreamResult?.paid) {
           const expectedCurrency = String(inv.currency || 'USD').toUpperCase();
           const expectedAmount = Number(inv.amount || 0);
           const upstreamCurrency = String(upstreamResult.currencyCode || '').toUpperCase();
@@ -3664,7 +3834,7 @@ export function createApp(options: CreateAppOptions = {}) {
           if (!currencyMatches || !amountMatches) {
             appendSecurityLog(store, {
               userId: caller.userId,
-              actor: 'gateway.tremendous',
+              actor: 'gateway.stripe',
               eventType: 'COMMERCIAL_PAYMENT_MISMATCH',
               targetEntity: `invoices/${transactionId}`,
               status: 'REJECTED',
@@ -3673,16 +3843,13 @@ export function createApp(options: CreateAppOptions = {}) {
             return { kind: 'mismatch' as const };
           }
 
-          const org = activateOrganizationFromSettledInvoice(
-            store,
-            inv,
-            `TRM-${inv.tremendousInvoiceId}`
-          );
+          const gatewayRef = upstreamResult.gatewayRef || `STR-${storedGatewayId}`;
+          const org = activateOrganizationFromSettledInvoice(store, inv, gatewayRef);
           appendSecurityLog(store, {
             userId: caller.userId,
-            actor: 'gateway.tremendous',
+            actor: 'gateway.stripe',
             eventType: 'COMMERCIAL_PAYMENT_VERIFIED',
-            targetEntity: `invoices/${transactionId}`,
+            targetEntity: `invoices/${transactionId} (${gatewayRef})`,
             status: 'VERIFIED',
           });
           writeStore(store);
@@ -3699,7 +3866,7 @@ export function createApp(options: CreateAppOptions = {}) {
       if (result.kind === 'mismatch') {
         return res.status(422).json({
           verified: false,
-          error: 'Gateway invoice payment amount or currency does not match server invoice.',
+          error: 'Stripe payment amount or currency does not match server invoice.',
         });
       }
       if (result.kind === 'verified_now') {
@@ -3719,8 +3886,8 @@ export function createApp(options: CreateAppOptions = {}) {
         paymentStatus: result.inv.paymentStatus,
         organizationVerified: Boolean(result.org?.verified),
         message: isAlreadySettled
-          ? 'Payment confirmed by gateway.'
-          : 'Awaiting verified payment gateway webhook confirmation.',
+          ? 'Payment confirmed by Stripe.'
+          : 'Awaiting verified Stripe webhook or checkout confirmation.',
       });
     }
   );
@@ -5165,10 +5332,10 @@ Constraints:
     });
   });
 
-  // Mount Tremendous & Visa Developer Sandbox Routers
+  // Mount Stripe & Visa Developer Sandbox Routers
   app.use(
-    '/api/tremendous',
-    createTremendousRouter({
+    '/api/stripe',
+    createStripeRouter({
       apiRateLimiter,
       requireAuthenticatedCaller,
       readStore,
@@ -5177,9 +5344,9 @@ Constraints:
       hasVerifiedOrgAdminAccess,
       currencyRates: CURRENCY_RATES,
       onPayoutLedgerChanged: (entry) => {
-        void syncTremendousPayoutToSupabase(entry);
+        void syncStripePayoutToSupabase(entry);
       },
-      executeRequest: options.tremendousExecuteRequest,
+      executeRequest: options.stripeExecuteRequest,
       appendSecurityLog,
       sanitizeInput,
     })

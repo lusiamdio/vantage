@@ -237,65 +237,74 @@ describe('Vantage Server & Database Security Trust Boundaries', () => {
         }
         return null;
       },
-      tremendousInvoiceFetcher: async (invoiceId: string) => {
-        if (invoiceId === 'INV_KES_MISMATCH') {
-          // Simulates upstream invoice paid with numeric USD figure or wrong currency
+      stripePaymentFetcher: async (identifier: string) => {
+        if (identifier === 'cs_KES_MISMATCH') {
           return { configured: true, ok: true, paid: true, status: 'paid', amount: 3500, currencyCode: 'KES' };
         }
-        if (invoiceId === 'INV_PARTIAL_ZAR') {
+        if (identifier === 'cs_PARTIAL_ZAR') {
           return { configured: true, ok: true, paid: true, status: 'paid', amount: 3500, currencyCode: 'ZAR' };
         }
-        if (invoiceId === 'INV_EXACT_ZAR') {
+        if (identifier === 'cs_EXACT_ZAR') {
           return { configured: true, ok: true, paid: true, status: 'paid', amount: 64750, currencyCode: 'ZAR' };
         }
-        return { configured: true, ok: true, paid: false, status: 'open', amount: 3500, currencyCode: 'USD' };
+        return { configured: true, ok: true, paid: false, status: 'unpaid', amount: 3500, currencyCode: 'USD' };
       },
-      tremendousExecuteRequest: async (_baseUrl, _apiKey, method, upstreamPath, payload: any) => {
-        if (method === 'GET' && upstreamPath === '/funding_sources') {
+      stripeExecuteRequest: async (_baseUrl, _apiKey, method, upstreamPath, payload: any) => {
+        if (method === 'GET' && upstreamPath === '/balance') {
           return {
             status: 200,
             data: {
-              funding_sources: [
-                { id: 'fs_1', method: 'balance', available_cents: 2500000 },
+              object: 'balance',
+              available: [{ amount: 2500000, currency: 'usd' }],
+              pending: [{ amount: 0, currency: 'usd' }],
+            },
+          };
+        }
+        if (method === 'GET' && upstreamPath.startsWith('/transfers')) {
+          return {
+            status: 200,
+            data: {
+              object: 'list',
+              data: [
+                {
+                  id: 'tr_tenant_a',
+                  amount: 5000,
+                  currency: 'usd',
+                  metadata: {
+                    recipientEmail: 'cohort-a@alpha.edu',
+                    organizationId: 'org_seed_alpha',
+                  },
+                },
+                {
+                  id: 'tr_tenant_b',
+                  amount: 20000,
+                  currency: 'usd',
+                  metadata: {
+                    recipientEmail: 'secret@beta.edu',
+                    organizationId: 'org_seed_beta',
+                  },
+                },
               ],
             },
           };
         }
-        if (method === 'GET' && upstreamPath === '/orders') {
+        if (method === 'POST' && upstreamPath === '/transfers') {
           return {
             status: 200,
             data: {
-              orders: [
-                {
-                  id: 'ord_tenant_a',
-                  external_id: 'VTG-ORD-ALPHA-1',
-                  rewards: [{ id: 'rew_a', recipient: { email: 'cohort-a@alpha.edu', name: 'Cohort A' }, value: { denomination: 50, currency_code: 'USD' } }],
-                },
-                {
-                  id: 'ord_tenant_b',
-                  external_id: 'VTG-ORD-BETA-1',
-                  rewards: [{ id: 'rew_b', recipient: { email: 'secret@beta.edu', name: 'Secret Beta' }, value: { denomination: 200, currency_code: 'USD' } }],
-                },
-              ],
-            },
-          };
-        }
-        if (method === 'POST' && upstreamPath === '/orders') {
-          const email = payload?.reward?.recipient?.email || 'student@alpha.edu';
-          const amount = Number(payload?.reward?.value?.denomination || 50);
-          return {
-            status: 200,
-            data: {
-              order: {
-                id: `ord_${crypto.randomBytes(3).toString('hex')}`,
-                external_id: payload?.external_id,
-                status: 'EXECUTED',
-                rewards: [{ id: 'rew_issued_1', recipient: { email }, value: { denomination: amount, currency_code: 'USD' } }],
+              id: `tr_${crypto.randomBytes(4).toString('hex')}`,
+              object: 'transfer',
+              amount: Number(payload?.amount || 5000),
+              currency: String(payload?.currency || 'usd'),
+              destination: String(payload?.destination || 'acct_test_recipient'),
+              metadata: {
+                recipientEmail: payload?.['metadata[recipientEmail]'] || 'student@alpha.edu',
+                organizationId: payload?.['metadata[organizationId]'] || 'platform',
               },
             },
           };
         }
-        return { status: 200, data: { rewards: [], campaigns: [], invoices: [] } };
+        return { status: 200, data: { object: 'list', data: [] } };
       },
       visaExecuteRequest: async () => ({
         statusCode: 200,
@@ -1088,6 +1097,24 @@ describe('Vantage Server & Database Security Trust Boundaries', () => {
     const scriptDirective = csp1.split(';').find((d) => d.trim().startsWith('script-src')) || '';
     expect(scriptDirective).not.toContain("'unsafe-inline'");
     expect(csp1).not.toBe(csp2);
+
+    // AI Studio preview host allows only explicit AI Studio ancestor origins (no X-Frame-Options DENY, no wildcard *)
+    const studioRes = await fetch(`${baseUrl}/api/security/posture`, {
+      headers: { 'x-forwarded-host': 'ais-dev-preview123.europe-west2.run.app' },
+    });
+    const studioCsp = studioRes.headers.get('content-security-policy') || '';
+    expect(studioRes.headers.get('x-frame-options')).toBeNull();
+    expect(studioCsp).toContain("frame-ancestors 'self' https://aistudio.google.com");
+    expect(studioCsp).not.toContain('frame-ancestors *');
+    const studioPosture = await studioRes.json();
+    expect(studioPosture.runtimeChecks.frameAncestorsPolicy).toBe('allowlisted_studio_ancestors');
+
+    // Arbitrary host still gets strict deny_all
+    const otherRes = await fetch(`${baseUrl}/api/health`, {
+      headers: { 'x-forwarded-host': 'app.example.com' },
+    });
+    expect(otherRes.headers.get('x-frame-options')).toBe('DENY');
+    expect(otherRes.headers.get('content-security-policy') || '').toContain("frame-ancestors 'none'");
   });
 
   it('15. rejects fabricated questionIds, invalid optionIds, duplicates, and incomplete (<6 module) batteries', async () => {
@@ -1143,7 +1170,7 @@ describe('Vantage Server & Database Security Trust Boundaries', () => {
     expect(badOptRes.status).toBe(400);
   });
 
-  it('16. requires exact currencyCode and exact amount match on gateway webhook and Tremendous payment-verify', async () => {
+  it('16. requires exact currencyCode, exact minor-unit amount, and valid Stripe-Signature on webhook & payment-verify', async () => {
     const zarBuyer = await registerUser('bursar@uct-test.ac.za', 'UCT Bursar');
     const checkoutRes = await fetch(`${baseUrl}/api/commercial/institutional-checkout`, {
       method: 'POST',
@@ -1154,10 +1181,10 @@ describe('Vantage Server & Database Security Trust Boundaries', () => {
       body: JSON.stringify({
         institutionName: 'Cape Precision University',
         billingEmail: 'bursar@uct-test.ac.za',
-        method: 'eft',
+        method: 'stripe',
         currency: 'ZAR',
         candidateScale: 1000,
-        tremendousInvoiceId: 'INV_PARTIAL_ZAR',
+        stripeSessionId: 'cs_PARTIAL_ZAR',
       }),
     });
     expect(checkoutRes.status).toBe(200);
@@ -1175,7 +1202,7 @@ describe('Vantage Server & Database Security Trust Boundaries', () => {
     });
     expect(partialZarVerify.status).toBe(422);
 
-    // Webhook omitting currencyCode must also reject with 422
+    // Webhook omitting currencyCode must reject with 422
     const noCurrPayload = JSON.stringify({
       transactionId: checkout.transactionId,
       status: 'paid',
@@ -1192,43 +1219,67 @@ describe('Vantage Server & Database Security Trust Boundaries', () => {
     });
     expect(noCurrRes.status).toBe(422);
 
-    // Webhook with exact currency + wrong amount rejected (422), exact currency + exact amount settles
-    const exactPayload = JSON.stringify({
-      transactionId: checkout.transactionId,
-      status: 'paid',
-      paidAmount: 64750,
-      currency: 'ZAR',
-      gatewayReference: 'GW-ZAR-EXACT',
+    // Invalid Stripe-Signature rejected with 401
+    const stripeEventPayload = JSON.stringify({
+      id: 'evt_zar_exact_1',
+      type: 'checkout.session.completed',
+      data: {
+        object: {
+          id: 'cs_PARTIAL_ZAR',
+          payment_status: 'paid',
+          currency: 'zar',
+          amount_total: 6475000, // 64750 ZAR in cents
+          payment_intent: 'pi_zar_exact_1',
+          metadata: { transactionId: checkout.transactionId },
+        },
+      },
     });
-    const exactSig = crypto.createHmac('sha256', WEBHOOK_SECRET).update(exactPayload).digest('hex');
-    const exactRes = await fetch(`${baseUrl}/api/commercial/gateway-webhook`, {
+    const badStripeRes = await fetch(`${baseUrl}/api/stripe/webhook`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-gateway-signature': `sha256=${exactSig}`,
+        'Stripe-Signature': `t=${Math.floor(Date.now() / 1000)},v1=${'a'.repeat(64)}`,
       },
-      body: exactPayload,
+      body: stripeEventPayload,
+    });
+    expect(badStripeRes.status).toBe(401);
+
+    // Valid Stripe-Signature checkout.session.completed settles exact minor-unit ZAR invoice
+    const ts = Math.floor(Date.now() / 1000);
+    const v1 = crypto
+      .createHmac('sha256', WEBHOOK_SECRET)
+      .update(`${ts}.${stripeEventPayload}`)
+      .digest('hex');
+    const exactRes = await fetch(`${baseUrl}/api/stripe/webhook`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Stripe-Signature': `t=${ts},v1=${v1}`,
+      },
+      body: stripeEventPayload,
     });
     expect(exactRes.status).toBe(200);
-    expect((await exactRes.json()).settled).toBe(true);
+    const settledJson = await exactRes.json();
+    expect(settledJson.settled).toBe(true);
+    expect(settledJson.organizationVerified).toBe(true);
   });
 
-  it('17. locks down Tremendous GET ledger, scopes orders to verified org cohort/budget, and caps disbursements', async () => {
-    const prevKey = process.env.TREMENDOUS_API_KEY;
-    process.env.TREMENDOUS_API_KEY = 'TEST_unit_test_tremendous_key';
+  it('17. locks down Stripe GET ledger, scopes transfers to verified org cohort/budget, and caps disbursements', async () => {
+    const prevKey = process.env.STRIPE_SECRET_KEY;
+    process.env.STRIPE_SECRET_KEY = 'sk_test_unit_test_stripe_key';
     try {
-      const regularUser = await registerUser('regular-trm@example.org', 'Regular Learner');
-      // Regular user blocked from ALL Tremendous GET endpoints (403)
+      const regularUser = await registerUser('regular-str@example.org', 'Regular Learner');
+      // Regular user blocked from ALL Stripe treasury GET endpoints (403)
       expect(
         (
-          await fetch(`${baseUrl}/api/tremendous/funding-sources`, {
+          await fetch(`${baseUrl}/api/stripe/balance`, {
             headers: { 'x-vantage-session': regularUser.token },
           })
         ).status
       ).toBe(403);
       expect(
         (
-          await fetch(`${baseUrl}/api/tremendous/orders`, {
+          await fetch(`${baseUrl}/api/stripe/transfers`, {
             headers: { 'x-vantage-session': regularUser.token },
           })
         ).status
@@ -1244,7 +1295,7 @@ describe('Vantage Server & Database Security Trust Boundaries', () => {
           body: JSON.stringify({
             institutionName: 'Alpha Partner University',
             billingEmail: 'treasury@alpha.edu',
-            method: 'eft',
+            method: 'stripe',
             currency: 'USD',
             candidateScale: 1000,
           }),
@@ -1256,7 +1307,7 @@ describe('Vantage Server & Database Security Trust Boundaries', () => {
         status: 'paid',
         paidAmount: 3500,
         currency: 'USD',
-        gatewayReference: 'GW-ALPHA-1',
+        gatewayReference: 'STR-ALPHA-1',
       });
       const settleSig = crypto.createHmac('sha256', WEBHOOK_SECRET).update(settleBody).digest('hex');
       expect(
@@ -1281,81 +1332,86 @@ describe('Vantage Server & Database Security Trust Boundaries', () => {
         }),
       });
 
-      // Org admin only sees own org's ledger orders on GET /orders
-      const orgOrdersRes = await fetch(`${baseUrl}/api/tremendous/orders`, {
+      // Org admin only sees own org's ledger transfers on GET /api/stripe/transfers
+      const orgTransfersRes = await fetch(`${baseUrl}/api/stripe/transfers`, {
         headers: { 'x-vantage-session': orgBuyer.token },
       });
-      expect(orgOrdersRes.status).toBe(200);
-      const orgOrdersJson = await orgOrdersRes.json();
-      expect(JSON.stringify(orgOrdersJson)).not.toContain('secret@beta.edu');
+      expect(orgTransfersRes.status).toBe(200);
+      const orgTransfersJson = await orgTransfersRes.json();
+      expect(JSON.stringify(orgTransfersJson)).not.toContain('secret@beta.edu');
 
-      // Org admin blocked from sending reward to non-cohort stranger email (403)
-      const strangerOrder = await fetch(`${baseUrl}/api/tremendous/orders`, {
+      // Org admin blocked from sending transfer to non-cohort stranger email (403)
+      const strangerTransfer = await fetch(`${baseUrl}/api/stripe/transfers`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-vantage-session': orgBuyer.token },
         body: JSON.stringify({
           recipientEmail: 'stranger@outside.org',
           recipientName: 'Outside Stranger',
+          destination: 'acct_1Stranger001',
           amount: 50,
-          currencyCode: 'USD',
+          currency: 'USD',
         }),
       });
-      expect(strangerOrder.status).toBe(403);
+      expect(strangerTransfer.status).toBe(403);
 
       // Org admin blocked from sending above single-payout cap ($500) -> 400
-      const oversizedOrder = await fetch(`${baseUrl}/api/tremendous/orders`, {
+      const oversizedTransfer = await fetch(`${baseUrl}/api/stripe/transfers`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-vantage-session': orgBuyer.token },
         body: JSON.stringify({
           recipientEmail: 'cohort-a@alpha.edu',
           recipientName: 'Alpha Cohort Student',
+          destination: 'acct_1AlphaStudent01',
           amount: 600,
-          currencyCode: 'USD',
+          currency: 'USD',
         }),
       });
-      expect(oversizedOrder.status).toBe(400);
+      expect(oversizedTransfer.status).toBe(400);
 
       // Valid payout to verified cohort student ($400) succeeds & deducts org budget ($875 -> $475)
-      const okOrder = await fetch(`${baseUrl}/api/tremendous/orders`, {
+      const okTransfer = await fetch(`${baseUrl}/api/stripe/transfers`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-vantage-session': orgBuyer.token },
         body: JSON.stringify({
           recipientEmail: 'cohort-a@alpha.edu',
           recipientName: 'Alpha Cohort Student',
+          destination: 'acct_1AlphaStudent01',
           amount: 400,
-          currencyCode: 'USD',
+          currency: 'USD',
         }),
       });
-      expect(okOrder.status).toBe(200);
+      expect(okTransfer.status).toBe(200);
 
-      // Concurrent 2x $400 payouts against $475 remaining budget: at least one must fail 402
+      // Concurrent 2x $400 payouts against $475 remaining budget: one succeeds (200), one blocked (422)
       const [c1, c2] = await Promise.all([
-        fetch(`${baseUrl}/api/tremendous/orders`, {
+        fetch(`${baseUrl}/api/stripe/transfers`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-vantage-session': orgBuyer.token },
           body: JSON.stringify({
             recipientEmail: 'cohort-a@alpha.edu',
             recipientName: 'Alpha Cohort Student',
+            destination: 'acct_1AlphaStudent01',
             amount: 400,
-            currencyCode: 'USD',
+            currency: 'USD',
           }),
         }),
-        fetch(`${baseUrl}/api/tremendous/orders`, {
+        fetch(`${baseUrl}/api/stripe/transfers`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-vantage-session': orgBuyer.token },
           body: JSON.stringify({
             recipientEmail: 'cohort-a@alpha.edu',
             recipientName: 'Alpha Cohort Student',
+            destination: 'acct_1AlphaStudent01',
             amount: 400,
-            currencyCode: 'USD',
+            currency: 'USD',
           }),
         }),
       ]);
       const statuses = [c1.status, c2.status].sort();
       expect(statuses).toEqual([200, 422]);
     } finally {
-      if (prevKey === undefined) delete process.env.TREMENDOUS_API_KEY;
-      else process.env.TREMENDOUS_API_KEY = prevKey;
+      if (prevKey === undefined) delete process.env.STRIPE_SECRET_KEY;
+      else process.env.STRIPE_SECRET_KEY = prevKey;
     }
   });
 

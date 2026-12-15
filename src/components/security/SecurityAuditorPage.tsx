@@ -291,7 +291,9 @@ export const SecurityAuditorPage: React.FC<SecurityAuditorPageProps> = ({
             <span className="text-[10px] text-teal-400 block font-mono">
               {serverPosture?.runtimeChecks?.frameAncestorsPolicy === 'deny_all'
                 ? "frame-ancestors 'none'"
-                : 'CSP header active'}
+                : serverPosture?.runtimeChecks?.frameAncestorsPolicy === 'allowlisted_studio_ancestors'
+                  ? "frame-ancestors 'self' aistudio.google.com"
+                  : 'CSP header active'}
             </span>
           </div>
           <div className="p-5 bg-slate-900 rounded-2xl space-y-1">

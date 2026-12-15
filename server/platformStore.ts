@@ -31,6 +31,8 @@ export interface PlatformStore {
   difAudits: any[];
   securityLogs: any[];
   verifiedBadges: any[];
+  stripeTransactions?: any[];
+  stripePayoutLedger?: any[];
   tremendousTransactions?: any[];
   tremendousPayoutLedger?: any[];
   visaTransactions?: any[];
@@ -62,6 +64,8 @@ export function createEmptyStore(): PlatformStore {
     difAudits: [],
     securityLogs: [],
     verifiedBadges: [],
+    stripeTransactions: [],
+    stripePayoutLedger: [],
     tremendousTransactions: [],
     tremendousPayoutLedger: [],
     visaTransactions: [],
@@ -111,6 +115,14 @@ function normalizeParsedStore(parsed: any): PlatformStore {
     verifiedBadges: Array.isArray(parsed?.verifiedBadges)
       ? parsed.verifiedBadges
       : empty.verifiedBadges,
+    stripeTransactions: Array.isArray(parsed?.stripeTransactions)
+      ? parsed.stripeTransactions
+      : empty.stripeTransactions,
+    stripePayoutLedger: Array.isArray(parsed?.stripePayoutLedger)
+      ? parsed.stripePayoutLedger
+      : Array.isArray(parsed?.tremendousPayoutLedger)
+        ? parsed.tremendousPayoutLedger
+        : empty.stripePayoutLedger,
     tremendousTransactions: Array.isArray(parsed?.tremendousTransactions)
       ? parsed.tremendousTransactions
       : empty.tremendousTransactions,

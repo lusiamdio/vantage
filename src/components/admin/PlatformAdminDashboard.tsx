@@ -58,7 +58,7 @@ import { AdminOccupationsPanel } from './AdminOccupationsPanel';
 import { AdminCampaignsPanel, AdminGovernmentPanel } from './AdminCampaignsAndGovPanel';
 import { AdminGovernancePanel } from './AdminGovernancePanel';
 import { AdminIntakePanel } from './AdminIntakePanel';
-import { TremendousPayoutsConsole } from '../payments/TremendousPayoutsConsole';
+import { StripeTreasuryConsole } from '../payments/StripeTreasuryConsole';
 import {
   LayoutDashboard,
   Users,
@@ -466,7 +466,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
     { id: 'campaigns', label: tr('B2B Campaigns', 'Campagnes B2B', 'Campanhas B2B'), icon: <ClipboardList className="w-4 h-4" />, count: campaigns.length },
     { id: 'government', label: tr('B2G Indicators', 'Indicateurs B2G', 'Indicadores B2G'), icon: <Globe2 className="w-4 h-4" />, count: Object.keys(govIndicators).length },
     { id: 'intake', label: tr('Commercial Intake & POPIA', 'Demandes et POPIA', 'Solicitações e POPIA'), icon: <Inbox className="w-4 h-4" />, count: intakeRequests.length },
-    { id: 'visa_treasury', label: tr('Tremendous Payouts & B2B', 'Paiements Tremendous & B2B', 'Pagamentos Tremendous e B2B'), icon: <CreditCard className="w-4 h-4" /> },
+    { id: 'visa_treasury', label: tr('Stripe Payments & Treasury', 'Paiements Stripe & Trésorerie', 'Pagamentos Stripe e Tesouraria'), icon: <CreditCard className="w-4 h-4" /> },
     { id: 'governance', label: tr('DIF & Security Logs', 'Journaux DIF et sécurité', 'Logs DIF e segurança'), icon: <ShieldCheck className="w-4 h-4" />, count: difAudits.length },
   ];
 
@@ -1054,7 +1054,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
           />
         )}
 
-        {activeTab === 'visa_treasury' && <TremendousPayoutsConsole />}
+        {activeTab === 'visa_treasury' && <StripeTreasuryConsole />}
 
         {activeTab === 'governance' && (
           <AdminGovernancePanel

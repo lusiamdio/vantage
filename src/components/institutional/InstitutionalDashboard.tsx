@@ -19,7 +19,7 @@ import {
 } from '../../services/supabase';
 import { getTranslator, SupportedLanguage } from '../../services/i18n';
 import { useI18n } from '../../services/i18nContext';
-import { TremendousPayoutsConsole } from '../payments/TremendousPayoutsConsole';
+import { StripeTreasuryConsole } from '../payments/StripeTreasuryConsole';
 
 interface InstitutionalDashboardProps {
   campaigns?: EnterpriseCampaignRecord[];
@@ -469,7 +469,7 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
                 activeSection === 'visa_b2b' ? 'bg-teal-400 text-slate-950' : 'text-slate-300 hover:text-white'
               }`}
             >
-              {tr('Tremendous B2B & Payouts', 'Tremendous B2B & Paiements', 'Tremendous B2B e Pagamentos')}
+              {tr('Stripe B2B & Treasury', 'Stripe B2B & Trésorerie', 'Stripe B2B e Tesouraria')}
             </button>
           </div>
           {activeSection === 'cohort' && (
@@ -498,7 +498,7 @@ export const InstitutionalDashboard: React.FC<InstitutionalDashboardProps> = ({
       </div>
 
       {activeSection === 'visa_b2b' ? (
-        <TremendousPayoutsConsole defaultTab="funding_invoices" />
+        <StripeTreasuryConsole defaultTab="balance_invoices" />
       ) : (
         <>
       {/* KPI Cards Row */}

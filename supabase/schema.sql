@@ -463,11 +463,13 @@ ALTER TABLE public.commercial_intake_requests
   ADD COLUMN IF NOT EXISTS pending_license_tier TEXT,
   ADD COLUMN IF NOT EXISTS expected_amount_usd NUMERIC(12,2),
   ADD COLUMN IF NOT EXISTS tremendous_invoice_id TEXT,
+  ADD COLUMN IF NOT EXISTS stripe_session_id TEXT,
+  ADD COLUMN IF NOT EXISTS stripe_invoice_id TEXT,
   ADD COLUMN IF NOT EXISTS gateway_settlement_id TEXT,
   ADD COLUMN IF NOT EXISTS settled_at TIMESTAMPTZ;
 
 -- -----------------------------------------------------------------------------
--- 13B-2. TREMENDOUS TENANT PAYOUT & STIPEND LEDGER (SERVER SERVICE ROLE ONLY)
+-- 13B-2. STRIPE & INSTITUTIONAL TENANT PAYOUT LEDGER (SERVER SERVICE ROLE ONLY)
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.tremendous_payout_ledger (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -487,6 +489,10 @@ CREATE TABLE IF NOT EXISTS public.tremendous_payout_ledger (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.tremendous_payout_ledger
+  ADD COLUMN IF NOT EXISTS stripe_transfer_id TEXT,
+  ADD COLUMN IF NOT EXISTS stripe_payout_id TEXT;
 
 -- -----------------------------------------------------------------------------
 -- 13B-3. SHARED DISTRIBUTED RATE LIMIT BUCKETS (SERVER SERVICE ROLE ONLY)

@@ -428,7 +428,8 @@ export async function syncCommercialIntakeToSupabase(item: any): Promise<boolean
         payment_method: item.paymentMethod || null,
         payment_status: item.paymentStatus || 'pending',
         status: item.status || 'new',
-        tremendous_invoice_id: item.tremendousInvoiceId || null,
+        tremendous_invoice_id:
+          item.stripeSessionId || item.stripeInvoiceId || item.tremendousInvoiceId || null,
         gateway_settlement_id: item.gatewaySettlementId || null,
         settled_at: item.settledAt || null,
         user_id: isValidUuid(item.userId) ? item.userId : null,
@@ -439,7 +440,7 @@ export async function syncCommercialIntakeToSupabase(item: any): Promise<boolean
   });
 }
 
-export async function syncTremendousPayoutToSupabase(entry: any): Promise<boolean> {
+export async function syncStripePayoutToSupabase(entry: any): Promise<boolean> {
   if (!entry || !entry.correlationId) return false;
   return safeSync('tremendous_payout_ledger', async (client) => {
     const validStatus = ['reserved', 'disbursed', 'canceled', 'failed'].includes(entry.status)
@@ -450,8 +451,8 @@ export async function syncTremendousPayoutToSupabase(entry: any): Promise<boolea
         id: toDeterministicUuid(entry.id || entry.correlationId),
         organization_id: entry.organizationId ? toDeterministicUuid(entry.organizationId) : null,
         invoice_reference_id: entry.invoiceReferenceId || null,
-        tremendous_order_id: entry.tremendousOrderId || null,
-        tremendous_reward_id: entry.tremendousRewardId || null,
+        tremendous_order_id: entry.stripeTransferId || entry.tremendousOrderId || null,
+        tremendous_reward_id: entry.stripePayoutId || entry.tremendousRewardId || null,
         recipient_email: String(entry.recipientEmail || '').toLowerCase(),
         recipient_name: String(entry.recipientName || 'Candidate'),
         amount: Math.max(0.01, Number(entry.amount) || 0.01),
@@ -466,6 +467,8 @@ export async function syncTremendousPayoutToSupabase(entry: any): Promise<boolea
     );
   });
 }
+
+export const syncTremendousPayoutToSupabase = syncStripePayoutToSupabase;
 
 export async function consumeSharedRateLimitInSupabase(
   bucketKey: string,
@@ -860,8 +863,8 @@ export async function syncFullStoreToSupabase(store: any): Promise<{
   for (const intake of store.intakeRequests || []) {
     if (await syncCommercialIntakeToSupabase(intake)) counts.intakeRequests += 1;
   }
-  for (const payout of store.tremendousPayoutLedger || []) {
-    await syncTremendousPayoutToSupabase(payout);
+  for (const payout of store.stripePayoutLedger || store.tremendousPayoutLedger || []) {
+    await syncStripePayoutToSupabase(payout);
   }
   for (const [uid, occMaps] of Object.entries(store.roadmaps || {})) {
     if (occMaps && typeof occMaps === 'object') {
@@ -1046,6 +1049,14 @@ export async function hydrateStoreFromSupabase(store: any): Promise<boolean> {
           paymentMethod: r.payment_method,
           paymentStatus: r.payment_status,
           status: r.status,
+          stripeSessionId:
+            typeof r.tremendous_invoice_id === 'string' && r.tremendous_invoice_id.startsWith('cs_')
+              ? r.tremendous_invoice_id
+              : undefined,
+          stripeInvoiceId:
+            typeof r.tremendous_invoice_id === 'string' && r.tremendous_invoice_id.startsWith('in_')
+              ? r.tremendous_invoice_id
+              : undefined,
           tremendousInvoiceId: r.tremendous_invoice_id || null,
           gatewaySettlementId: r.gateway_settlement_id || undefined,
           settledAt: r.settled_at || undefined,
@@ -1057,17 +1068,22 @@ export async function hydrateStoreFromSupabase(store: any): Promise<boolean> {
       }
     }
 
-    if (!Array.isArray(store.tremendousPayoutLedger) || store.tremendousPayoutLedger.length === 0) {
+    if (
+      (!Array.isArray(store.stripePayoutLedger) || store.stripePayoutLedger.length === 0) &&
+      (!Array.isArray(store.tremendousPayoutLedger) || store.tremendousPayoutLedger.length === 0)
+    ) {
       const { data: payouts } = await client
         .from('tremendous_payout_ledger')
         .select('*')
         .order('created_at', { ascending: false })
         .limit(500);
       if (Array.isArray(payouts) && payouts.length > 0) {
-        store.tremendousPayoutLedger = payouts.map((p: any) => ({
+        const mapped = payouts.map((p: any) => ({
           id: p.id,
           organizationId: p.organization_id || null,
           invoiceReferenceId: p.invoice_reference_id || null,
+          stripeTransferId: p.tremendous_order_id || null,
+          stripePayoutId: p.tremendous_reward_id || null,
           tremendousOrderId: p.tremendous_order_id || null,
           tremendousRewardId: p.tremendous_reward_id || null,
           recipientEmail: String(p.recipient_email || '').toLowerCase(),
@@ -1081,6 +1097,8 @@ export async function hydrateStoreFromSupabase(store: any): Promise<boolean> {
           actorEmail: p.actor_email || null,
           createdAt: p.created_at,
         }));
+        store.stripePayoutLedger = mapped;
+        store.tremendousPayoutLedger = mapped;
         mutated = true;
       }
     }

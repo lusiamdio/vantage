@@ -321,7 +321,7 @@ export const ROUTE_REGISTRY: Record<string, RouteSeoEntry> = {
     path: '/plans/institutional-licensing',
     title: 'University & Enterprise Talent Licensing (B2B) | Vantage',
     description:
-      'Deploy cohort skills-gap analytics, bulk graduate recruitment campaigns, LTI 1.3 LMS integration, and Tremendous B2B treasury workflows.',
+      'Deploy cohort skills-gap analytics, bulk graduate recruitment campaigns, LTI 1.3 LMS integration, and Stripe B2B treasury workflows.',
     keywords: ['university talent analytics', 'corporate HR psychometric testing', 'cohort employability', 'LTI 1.3 assessment'],
     breadcrumb: 'Institutional Licensing (B2B)',
     breadcrumbFr: 'Licences Institutionnelles (B2B)',
@@ -349,10 +349,10 @@ export const ROUTE_REGISTRY: Record<string, RouteSeoEntry> = {
   institutional_payment: {
     view: 'institutional_payment',
     path: '/checkout/institutional',
-    title: 'Institutional License Checkout & Tremendous B2B | Vantage',
+    title: 'Institutional License Checkout & Stripe B2B | Vantage',
     description:
-      'Complete institutional licensing via Tremendous treasury invoicing, M-Pesa, EFT bank wire, or corporate procurement authorization.',
-    keywords: ['institutional license checkout', 'Tremendous B2B checkout', 'M-Pesa enterprise payment'],
+      'Complete institutional licensing via Stripe Checkout, Stripe B2B invoicing, M-Pesa, EFT bank wire, or corporate procurement authorization.',
+    keywords: ['institutional license checkout', 'Stripe B2B checkout', 'M-Pesa enterprise payment'],
     breadcrumb: 'Institutional Checkout',
     breadcrumbFr: 'Paiement Institutionnel',
     breadcrumbPt: 'Checkout Institucional',
@@ -457,8 +457,8 @@ export const ROUTE_REGISTRY: Record<string, RouteSeoEntry> = {
     path: '/institutional',
     title: 'Institutional Talent & Cohort Analytics | Vantage',
     description:
-      'University and corporate HR workspace for cohort skills-gap diagnostics, bulk invitations, and Tremendous B2B treasury payouts.',
-    keywords: ['institutional console', 'university cohort dashboard', 'Tremendous B2B treasury'],
+      'University and corporate HR workspace for cohort skills-gap diagnostics, bulk invitations, and Stripe B2B treasury payouts.',
+    keywords: ['institutional console', 'university cohort dashboard', 'Stripe B2B treasury'],
     breadcrumb: 'Institutional Console',
     breadcrumbFr: 'Console Institutionnelle',
     breadcrumbPt: 'Consola Institucional',
@@ -487,7 +487,7 @@ export const ROUTE_REGISTRY: Record<string, RouteSeoEntry> = {
     path: '/admin',
     title: 'Psychometrics & Governance Admin Console | Vantage',
     description:
-      'Authorized superadmin console for 2PL-IRT calibration, DIF quarantine audits, occupation taxonomy, and Tremendous treasury controls.',
+      'Authorized superadmin console for 2PL-IRT calibration, DIF quarantine audits, occupation taxonomy, and Stripe treasury controls.',
     keywords: ['Vantage admin console'],
     breadcrumb: 'Admin Console',
     breadcrumbFr: 'Console Admin',

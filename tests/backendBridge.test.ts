@@ -8,9 +8,10 @@ import {
 } from '../server/supabaseAdmin';
 import { VISA_ENDPOINT_CATALOG, getVisaCredentials } from '../server/visaService';
 import {
-  TREMENDOUS_ENDPOINT_CATALOG,
-  getTremendousCredentials,
-} from '../server/tremendousService';
+  STRIPE_ENDPOINT_CATALOG,
+  getStripeCredentials,
+  verifyStripeWebhookSignature,
+} from '../server/stripeService';
 
 describe('Server Backend Bridge & Security Contracts', () => {
   it('deterministically maps legacy string IDs to valid RFC 4122 UUIDs', () => {
@@ -52,25 +53,33 @@ describe('Server Backend Bridge & Security Contracts', () => {
     }
   });
 
-  it('detects Tremendous Sandbox (TEST_) vs Production (PROD_) credentials with safe HTTPS host enforcement', () => {
-    const origTrm = process.env.TREMENDOUS_API_KEY;
+  it('detects Stripe Test (sk_test_) vs Live (sk_live_) credentials and verifies Stripe-Signature HMAC', () => {
+    const origKey = process.env.STRIPE_SECRET_KEY;
     try {
-      process.env.TREMENDOUS_API_KEY = '"TEST_1234567890abcdef"';
-      const sandbox = getTremendousCredentials();
-      expect(sandbox.configured).toBe(true);
-      expect(sandbox.environment).toBe('sandbox');
-      expect(sandbox.baseUrl).toBe('https://testflight.tremendous.com/api/v2');
+      process.env.STRIPE_SECRET_KEY = '"sk_test_1234567890abcdef"';
+      const testCreds = getStripeCredentials();
+      expect(testCreds.configured).toBe(true);
+      expect(testCreds.environment).toBe('test');
+      expect(testCreds.baseUrl).toBe('https://api.stripe.com/v1');
 
-      process.env.TREMENDOUS_API_KEY = 'PROD_1234567890abcdef';
-      const prod = getTremendousCredentials();
-      expect(prod.configured).toBe(true);
-      expect(prod.environment).toBe('production');
-      expect(prod.baseUrl).toBe('https://api.tremendous.com/api/v2');
+      process.env.STRIPE_SECRET_KEY = 'sk_live_1234567890abcdef';
+      const liveCreds = getStripeCredentials();
+      expect(liveCreds.configured).toBe(true);
+      expect(liveCreds.environment).toBe('live');
+      expect(liveCreds.baseUrl).toBe('https://api.stripe.com/v1');
 
-      expect(TREMENDOUS_ENDPOINT_CATALOG.length).toBeGreaterThanOrEqual(10);
+      expect(STRIPE_ENDPOINT_CATALOG.length).toBeGreaterThanOrEqual(9);
+
+      const rawBody = Buffer.from('{"id":"evt_1","type":"checkout.session.completed"}', 'utf8');
+      const secret = 'whsec_test_signing_secret_123';
+      const ts = Math.floor(Date.now() / 1000);
+      const crypto = require('crypto');
+      const sig = crypto.createHmac('sha256', secret).update(`${ts}.${rawBody.toString('utf8')}`).digest('hex');
+      expect(verifyStripeWebhookSignature(rawBody, `t=${ts},v1=${sig}`, secret).valid).toBe(true);
+      expect(verifyStripeWebhookSignature(rawBody, `t=${ts},v1=${'0'.repeat(64)}`, secret).valid).toBe(false);
     } finally {
-      if (origTrm === undefined) delete process.env.TREMENDOUS_API_KEY;
-      else process.env.TREMENDOUS_API_KEY = origTrm;
+      if (origKey === undefined) delete process.env.STRIPE_SECRET_KEY;
+      else process.env.STRIPE_SECRET_KEY = origKey;
     }
   });
 
