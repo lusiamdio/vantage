@@ -179,7 +179,8 @@ export class PlatformStoreManager {
       this.storePath = null;
       this.dataDir = null;
     } else {
-      const resolved = storePath || path.resolve(process.cwd(), '.data', 'platform-store.json');
+      const baseDir = process.env.VERCEL ? '/tmp' : process.cwd();
+      const resolved = storePath || path.resolve(baseDir, '.data', 'platform-store.json');
       this.storePath = resolved;
       this.dataDir = path.dirname(resolved);
     }

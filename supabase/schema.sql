@@ -619,16 +619,21 @@ CREATE TRIGGER tr_visa_rotation_updated
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER AS $$
 DECLARE
-  default_role user_role := 'individual';
+  default_role public.user_role := 'individual';
   assigned_name TEXT;
+  assigned_email TEXT;
+  assigned_country TEXT;
 BEGIN
   -- Security: Never honor client-supplied role or organization claims in raw_user_meta_data.
   -- All self-registered accounts start as 'individual' with no organization tenant.
+  assigned_email := COALESCE(NULLIF(TRIM(NEW.email), ''), NEW.id::TEXT || '@pending.invalid');
   assigned_name := COALESCE(
-    NEW.raw_user_meta_data->>'full_name',
-    NEW.raw_user_meta_data->>'name',
-    split_part(NEW.email, '@', 1)
+    NULLIF(TRIM(NEW.raw_user_meta_data->>'full_name'), ''),
+    NULLIF(TRIM(NEW.raw_user_meta_data->>'name'), ''),
+    NULLIF(split_part(assigned_email, '@', 1), ''),
+    'Vantage Member'
   );
+  assigned_country := COALESCE(NULLIF(TRIM(NEW.raw_user_meta_data->>'country'), ''), 'Ghana');
 
   INSERT INTO public.profiles (
     id,
@@ -642,33 +647,37 @@ BEGIN
     NEW.id,
     default_role,
     assigned_name,
-    NEW.email,
-    COALESCE(NEW.raw_user_meta_data->>'country', 'Ghana'),
+    assigned_email,
+    assigned_country,
     TRUE,
     NOW()
   )
   ON CONFLICT (id) DO UPDATE SET
     email = EXCLUDED.email,
-    full_name = COALESCE(EXCLUDED.full_name, profiles.full_name);
+    full_name = COALESCE(NULLIF(TRIM(EXCLUDED.full_name), ''), public.profiles.full_name);
 
-  -- Log audit record
-  INSERT INTO public.security_audit_logs (
-    user_id,
-    actor,
-    event_type,
-    target_entity,
-    status
-  ) VALUES (
-    NEW.id,
-    'auth.provisioning',
-    'USER_REGISTERED',
-    'profiles/' || NEW.id::text,
-    'SUCCESS'
-  );
+  -- Log audit record without blocking account provisioning if audit logging warns
+  BEGIN
+    INSERT INTO public.security_audit_logs (
+      user_id,
+      actor,
+      event_type,
+      target_entity,
+      status
+    ) VALUES (
+      NEW.id,
+      'auth.provisioning',
+      'USER_REGISTERED',
+      'profiles/' || NEW.id::TEXT,
+      'SUCCESS'
+    );
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'handle_new_user audit log skipped: %', SQLERRM;
+  END;
 
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions;
 
 -- Wire auth.users trigger
 DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
@@ -694,7 +703,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions;
 
 DROP TRIGGER IF EXISTS tr_profiles_protect_privileged_cols ON public.profiles;
 CREATE TRIGGER tr_profiles_protect_privileged_cols
@@ -733,7 +742,7 @@ BEGIN
 
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, extensions;
 
 DROP TRIGGER IF EXISTS tr_assessment_results_sha256 ON public.assessment_results;
 CREATE TRIGGER tr_assessment_results_sha256
@@ -742,14 +751,14 @@ CREATE TRIGGER tr_assessment_results_sha256
 
 -- Security Helper Functions for RLS
 CREATE OR REPLACE FUNCTION public.get_current_user_role()
-RETURNS user_role AS $$
+RETURNS public.user_role AS $$
   SELECT role FROM public.profiles WHERE id = auth.uid();
-$$ LANGUAGE sql STABLE SECURITY DEFINER;
+$$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, extensions;
 
 CREATE OR REPLACE FUNCTION public.get_current_user_org_id()
 RETURNS UUID AS $$
   SELECT organization_id FROM public.profiles WHERE id = auth.uid();
-$$ LANGUAGE sql STABLE SECURITY DEFINER;
+$$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, extensions;
 
 CREATE OR REPLACE FUNCTION public.is_superadmin()
 RETURNS BOOLEAN AS $$
@@ -757,7 +766,7 @@ RETURNS BOOLEAN AS $$
     SELECT 1 FROM public.profiles 
     WHERE id = auth.uid() AND role = 'platform_superadmin'
   );
-$$ LANGUAGE sql STABLE SECURITY DEFINER;
+$$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, extensions;
 
 CREATE OR REPLACE FUNCTION public.is_verified_org_admin(target_org_id UUID)
 RETURNS BOOLEAN AS $$
@@ -770,7 +779,7 @@ RETURNS BOOLEAN AS $$
       AND om.role_in_org IN ('owner', 'admin')
       AND o.verified = TRUE
   );
-$$ LANGUAGE sql STABLE SECURITY DEFINER;
+$$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, extensions;
 
 -- Stored Procedure: Aggregated Cohort Analytics with k-anonymity (k >= 5)
 CREATE OR REPLACE FUNCTION public.get_cohort_analytics(

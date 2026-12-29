@@ -5550,7 +5550,7 @@ export async function startServer() {
   });
 }
 
-if (!process.env.VITEST) {
+if (!process.env.VITEST && !process.env.VERCEL) {
   startServer().catch((err) => {
     console.error(err?.message || err);
     process.exit(1);

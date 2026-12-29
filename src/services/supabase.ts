@@ -27,15 +27,38 @@ import {
   UserPlatformSettings,
 } from '../types';
 
+function sanitizeClientEnv(value: string | undefined, fallback: string): string {
+  const cleaned = String(value ?? '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
+  return cleaned || fallback;
+}
+
+function normalizeSupabaseNetworkError(err: unknown, fallbackMessage: string): Error {
+  const message =
+    err instanceof Error ? err.message : typeof err === 'string' ? err : '';
+  if (/failed to fetch|load failed|networkerror/i.test(message)) {
+    return new Error(
+      'Unable to reach the authentication service. Please check your internet connection, disable any strict ad-blocker, and confirm VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are configured cleanly in your hosting environment.'
+    );
+  }
+  return new Error(message || fallbackMessage);
+}
+
 // Supabase Project Credentials
-export const SUPABASE_URL =
-  import.meta.env.VITE_SUPABASE_URL || 'https://xlsyepfvlwwwaovivlaw.supabase.co';
-export const SUPABASE_ANON_KEY =
-  import.meta.env.VITE_SUPABASE_ANON_KEY ||
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inhsc3llcGZ2bHd3d2Fvdml2bGF3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQzMTcxODksImV4cCI6MjEwOTg5MzE4OX0.O7Qs5mKxYs_LLGK-9Kw57TvBYl42LUWjLSU89MRVAc0';
-export const SUPABASE_PUBLISHABLE_KEY =
-  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
-  'sb_publishable_xWC-LRds0LCnXdNAWAzz1w_J5WwluaD';
+export const SUPABASE_URL = sanitizeClientEnv(
+  import.meta.env.VITE_SUPABASE_URL,
+  'https://xlsyepfvlwwwaovivlaw.supabase.co'
+).replace(/\/+$/, '');
+export const SUPABASE_ANON_KEY = sanitizeClientEnv(
+  import.meta.env.VITE_SUPABASE_ANON_KEY,
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inhsc3llcGZ2bHd3d2Fvdml2bGF3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQzMTcxODksImV4cCI6MjEwOTg5MzE4OX0.O7Qs5mKxYs_LLGK-9Kw57TvBYl42LUWjLSU89MRVAc0'
+);
+export const SUPABASE_PUBLISHABLE_KEY = sanitizeClientEnv(
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+  'sb_publishable_xWC-LRds0LCnXdNAWAzz1w_J5WwluaD'
+);
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
@@ -330,7 +353,12 @@ export async function supabaseSignUp(payload: AuthSignUpPayload): Promise<{
     });
 
     if (error) {
-      return { user: null, profile: null, requiresEmailConfirmation: false, error };
+      return {
+        user: null,
+        profile: null,
+        requiresEmailConfirmation: false,
+        error: normalizeSupabaseNetworkError(error, 'Registration failed.'),
+      };
     }
 
     const requiresEmailConfirmation = !data.session;
@@ -384,7 +412,7 @@ export async function supabaseSignUp(payload: AuthSignUpPayload): Promise<{
       user: null,
       profile: null,
       requiresEmailConfirmation: false,
-      error: new Error(err?.message || 'Registration failed.'),
+      error: normalizeSupabaseNetworkError(err, 'Registration failed.'),
     };
   }
 }
@@ -403,7 +431,12 @@ export async function supabaseSignIn(
     });
 
     if (error) {
-      return { user: null, profile: null, role: 'individual', error };
+      return {
+        user: null,
+        profile: null,
+        role: 'individual',
+        error: normalizeSupabaseNetworkError(error, 'Sign-in failed.'),
+      };
     }
 
     // Trust ONLY the authoritative database profiles.role column (never client user_metadata)
@@ -471,7 +504,7 @@ export async function supabaseSignIn(
       user: null,
       profile: null,
       role: 'individual',
-      error: new Error(err?.message || 'Sign-in failed.'),
+      error: normalizeSupabaseNetworkError(err, 'Sign-in failed.'),
     };
   }
 }
